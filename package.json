@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node server.js",
+    "start": "NODE_ENV=production node server.js",
     "build": "vite build",
     "preview": "vite preview",
     "db:migrate": "node db/migrate.js",
@@ -35,6 +36,7 @@
     "verify": "npm test && npm run check:api && npm run build"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.5.8",
     "@zxing/browser": "^0.2.1",
     "bcryptjs": "^2.4.3",
     "cloudinary": "^2.5.1",
@@ -49,7 +51,6 @@
     "livekit-client": "^2.23.0"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.5.8",
     "@vitejs/plugin-react": "^4.3.1",
     "autoprefixer": "^10.4.20",
     "playwright": "^1.58.2",

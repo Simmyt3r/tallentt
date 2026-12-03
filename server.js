@@ -1,0 +1,189 @@
+import http from 'node:http'
+import crypto from 'node:crypto'
+import { readFile, stat } from 'node:fs/promises'
+import { extname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { getPool } from './api/_lib/db.js'
+
+import authHandler from './api/auth/index.js'
+import adminHandler from './api/admin/index.js'
+import escrowsHandler from './api/escrows/index.js'
+import escrowActionHandler from './api/escrows/[id]/[action].js'
+import hatsHandler from './api/hats/index.js'
+import hatByIdHandler from './api/hats/[id].js'
+import liveHandler from './api/live/index.js'
+import showroomHandler from './api/showroom/index.js'
+import userByUsernameHandler from './api/users/[username].js'
+import vibesHandler from './api/vibes/index.js'
+
+if (!process.env.JWT_SECRET) {
+  process.env.JWT_SECRET = crypto.randomBytes(32).toString('hex')
+}
+
+const __dirname = fileURLToPath(new URL('.', import.meta.url))
+const distDir = resolve(__dirname, 'dist')
+const isProd = process.env.NODE_ENV === 'production'
+const port = Number(process.env.PORT) || 3000
+const host = '0.0.0.0'
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+}
+
+function adaptResponseForIframeCookies(req, res) {
+  const proto = String(req.headers['x-forwarded-proto'] || '').toLowerCase()
+  const isHttps = proto === 'https' || req.socket?.encrypted === true
+  if (!isHttps) return
+  const origSetHeader = res.setHeader.bind(res)
+  res.setHeader = (name, value) => {
+    if (String(name).toLowerCase() === 'set-cookie') {
+      const rewrite = (cookie) => {
+        let updated = String(cookie).replace(/SameSite=Lax/gi, 'SameSite=None')
+        if (!/;\s*Secure\b/i.test(updated)) updated += '; Secure'
+        return updated
+      }
+      value = Array.isArray(value) ? value.map(rewrite) : rewrite(value)
+    }
+    return origSetHeader(name, value)
+  }
+}
+
+async function routeApi(req, res, pathname, url) {
+  req.query = Object.fromEntries(url.searchParams)
+  res.status = (code) => {
+    res.statusCode = code
+    return res
+  }
+  res.json = (body) => {
+    if (!res.headersSent) res.setHeader('Content-Type', 'application/json; charset=utf-8')
+    res.end(JSON.stringify(body))
+  }
+
+  adaptResponseForIframeCookies(req, res)
+
+  if (pathname === '/api/auth') return authHandler(req, res)
+  if (pathname === '/api/admin') return adminHandler(req, res)
+  if (pathname === '/api/escrows') return escrowsHandler(req, res)
+  const escrowMatch = pathname.match(/^\/api\/escrows\/([^/]+)\/([^/]+)$/)
+  if (escrowMatch) {
+    req.query.id = decodeURIComponent(escrowMatch[1])
+    req.query.action = decodeURIComponent(escrowMatch[2])
+    return escrowActionHandler(req, res)
+  }
+  if (pathname === '/api/hats') return hatsHandler(req, res)
+  const hatMatch = pathname.match(/^\/api\/hats\/([^/]+)$/)
+  if (hatMatch) {
+    req.query.id = decodeURIComponent(hatMatch[1])
+    return hatByIdHandler(req, res)
+  }
+  if (pathname === '/api/live') return liveHandler(req, res)
+  if (pathname === '/api/showroom') return showroomHandler(req, res)
+  const userMatch = pathname.match(/^\/api\/users\/([^/]+)$/)
+  if (userMatch) {
+    req.query.username = decodeURIComponent(userMatch[1])
+    return userByUsernameHandler(req, res)
+  }
+  if (pathname === '/api/vibes') return vibesHandler(req, res)
+
+  res.statusCode = 404
+  res.setHeader('Content-Type', 'application/json; charset=utf-8')
+  res.end(JSON.stringify({ error: 'API route not found' }))
+}
+
+async function serveDistStatic(req, res, pathname) {
+  const safePath = pathname === '/' ? '/index.html' : pathname
+  const candidate = resolve(join(distDir, safePath))
+  if (candidate.startsWith(distDir)) {
+    try {
+      const info = await stat(candidate)
+      if (info.isFile()) {
+        const ext = extname(candidate).toLowerCase()
+        res.statusCode = 200
+        res.setHeader('Content-Type', MIME_TYPES[ext] || 'application/octet-stream')
+        res.end(await readFile(candidate))
+        return
+      }
+    } catch {
+      // fall through to SPA index.html
+    }
+  }
+  const indexHtml = await readFile(join(distDir, 'index.html'))
+  res.statusCode = 200
+  res.setHeader('Content-Type', 'text/html; charset=utf-8')
+  res.end(indexHtml)
+}
+
+async function start() {
+  await getPool()
+
+  let vite = null
+  if (!isProd) {
+    const { createServer } = await import('vite')
+    vite = await createServer({
+      server: { middlewareMode: true, allowedHosts: true, hmr: false },
+      appType: 'spa',
+    })
+  }
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost:3000'}`)
+      const pathname = url.pathname.replace(/\/+$/, '') || '/'
+
+      if (pathname === '/api' || pathname.startsWith('/api/')) {
+        await routeApi(req, res, pathname, url)
+        return
+      }
+
+      if (vite) {
+        vite.middlewares(req, res, () => {
+          res.statusCode = 404
+          res.end('Not found')
+        })
+        return
+      }
+
+      await serveDistStatic(req, res, url.pathname)
+    } catch (err) {
+      console.error('Server error:', err)
+      if (!res.headersSent) {
+        res.statusCode = 500
+        res.setHeader('Content-Type', 'application/json; charset=utf-8')
+        res.end(JSON.stringify({ error: 'Internal server error' }))
+      }
+    }
+  })
+
+  server.listen(port, host, () => {
+    console.log(`ChombuTar listening on http://${host}:${port}`)
+  })
+
+  const shutdown = async () => {
+    await new Promise((resolveClose) => server.close(resolveClose))
+    if (vite) await vite.close()
+    process.exit(0)
+  }
+  process.once('SIGTERM', shutdown)
+  process.once('SIGINT', shutdown)
+}
+
+start().catch((err) => {
+  console.error('Failed to start server:', err)
+  process.exit(1)
+})
