@@ -6,19 +6,24 @@ const { Pool } = pg
 
 let initPromise = null
 
-function createPgPool() {
+function createPgPool(timeoutMs) {
   return new Pool({
     connectionString: process.env.DATABASE_URL,
     ssl: { rejectUnauthorized: false },
     max: 1,
-    connectionTimeoutMillis: 2500,
+    ...(timeoutMs ? { connectionTimeoutMillis: timeoutMs } : {}),
   })
 }
 
 async function initDefaultPool() {
   const dbUrl = String(process.env.DATABASE_URL || '').trim()
   if (dbUrl) {
-    const pgPool = createPgPool()
+    if (process.env.VERCEL || process.env.VERCEL_ENV) {
+      const pgPool = createPgPool()
+      global.__tworldPool = pgPool
+      return pgPool
+    }
+    const pgPool = createPgPool(2500)
     try {
       await pgPool.query('SELECT 1')
       global.__tworldPool = pgPool
