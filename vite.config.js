@@ -24,6 +24,7 @@ export default defineConfig({
         ],
       },
       workbox: {
+        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         runtimeCaching: [
           {
             // Opt-in offline copies only; ordinary video playback does not
@@ -68,8 +69,9 @@ export default defineConfig({
     }),
   ],
   server: {
-    proxy: {
-      '/api': 'http://localhost:3000',
-    },
+    host: '0.0.0.0',
+    port: 3000,
+    allowedHosts: true,
+    hmr: false,
   },
 })

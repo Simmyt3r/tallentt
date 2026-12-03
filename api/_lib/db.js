@@ -1,32 +1,140 @@
+import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import pg from 'pg'
 
 const { Pool } = pg
 
-// Serverless functions spin up per-request, so keep the pool tiny (Neon's
-// pooled connection string already does the heavy pooling on their side).
-// We cache the pool on `global` so warm invocations reuse it instead of
-// opening a fresh connection every time.
-let pool = global.__tworldPool
+let initPromise = null
 
-if (!pool) {
-  if (!process.env.DATABASE_URL) {
-    throw new Error('DATABASE_URL is not set. Add it in Vercel → Settings → Environment Variables.')
-  }
-  pool = new Pool({
+function createPgPool(timeoutMs) {
+  return new Pool({
     connectionString: process.env.DATABASE_URL,
     ssl: { rejectUnauthorized: false },
     max: 1,
+    ...(timeoutMs ? { connectionTimeoutMillis: timeoutMs } : {}),
   })
-  global.__tworldPool = pool
 }
 
-export function query(text, params) {
+async function initDefaultPool() {
+  const dbUrl = String(process.env.DATABASE_URL || '').trim()
+  if (dbUrl) {
+    if (process.env.VERCEL || process.env.VERCEL_ENV) {
+      const pgPool = createPgPool()
+      global.__tworldPool = pgPool
+      return pgPool
+    }
+    const pgPool = createPgPool(2500)
+    try {
+      await pgPool.query('SELECT 1')
+      global.__tworldPool = pgPool
+      return pgPool
+    } catch (err) {
+      console.warn(`[AI Studio] External DATABASE_URL unreachable (${err.code || err.message}) — falling back to embedded in-memory PostgreSQL (PGlite).`)
+      await pgPool.end().catch(() => {})
+    }
+  }
+  return createEmbeddedPool()
+}
+
+async function createEmbeddedPool() {
+  console.warn('[AI Studio] Starting embedded in-memory PostgreSQL (PGlite). Data resets on container sleep.')
+  const { PGlite } = await import('@electric-sql/pglite')
+  const { pgcrypto } = await import('@electric-sql/pglite/contrib/pgcrypto')
+  const db = new PGlite({ extensions: { pgcrypto } })
+
+  let tail = Promise.resolve()
+  const pool = {
+    async connect() {
+      const previous = tail
+      let release
+      tail = new Promise((resolve) => { release = resolve })
+      await previous
+      return {
+        query: async (sql, params) => {
+          if (!params && sql.includes(';')) {
+            const results = await db.exec(sql)
+            return results.at(-1) || { rows: [] }
+          }
+          const result = await db.query(sql, params)
+          return { ...result, rowCount: result.affectedRows }
+        },
+        release,
+      }
+    },
+    async query(sql, params) {
+      const client = await pool.connect()
+      try {
+        return await client.query(sql, params)
+      } finally {
+        client.release()
+      }
+    },
+    async end() {
+      await db.close()
+    },
+  }
+
+  global.__tworldPool = pool
+
+  const schemaSql = readFileSync(new URL('../../db/schema.sql', import.meta.url), 'utf8')
+  await db.exec(schemaSql)
+
+  const liveSupportUrl = new URL('../../db/live-support.sql', import.meta.url)
+  const liveSupportSql = readFileSync(liveSupportUrl, 'utf8')
+  await db.exec(liveSupportSql)
+
+  await db.exec(`CREATE TABLE IF NOT EXISTS chombutar_schema_migrations (
+    migration_id TEXT PRIMARY KEY,
+    checksum TEXT NOT NULL,
+    applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    applied_by UUID REFERENCES users(id) ON DELETE SET NULL
+  )`)
+
+  const sha256 = (s) => createHash('sha256').update(s).digest('hex')
+  await db.query(
+    `INSERT INTO chombutar_schema_migrations (migration_id, checksum) VALUES ($1, $2) ON CONFLICT (migration_id) DO NOTHING`,
+    ['live-support-2026-10', sha256(liveSupportSql)],
+  )
+
+  const { MIGRATION_CATALOG } = await import('./adminMigrations.js')
+  const ordered = [...MIGRATION_CATALOG]
+    .reverse()
+    .filter((m) => !['test-completed-commissions-2026-11', 'live-support-2026-10'].includes(m.id))
+
+  for (const migration of ordered) {
+    try {
+      const sql = readFileSync(migration.path, 'utf8')
+      await db.exec(sql)
+      await db.query(
+        `INSERT INTO chombutar_schema_migrations (migration_id, checksum) VALUES ($1, $2) ON CONFLICT (migration_id) DO NOTHING`,
+        [migration.id, sha256(sql)],
+      )
+    } catch (err) {
+      await db.exec('ROLLBACK;').catch(() => {})
+      console.warn(`[AI Studio] Skipped optional migration ${migration.id}:`, err.message)
+    }
+  }
+
+  return pool
+}
+
+export async function getPool() {
+  if (global.__tworldPool) return global.__tworldPool
+  if (!initPromise) {
+    initPromise = initDefaultPool().catch((err) => {
+      initPromise = null
+      throw err
+    })
+  }
+  return initPromise
+}
+
+export async function query(text, params) {
+  const pool = await getPool()
   return pool.query(text, params)
 }
 
-// Checks out a dedicated client for multi-statement transactions (e.g.
-// updating a user's username and cascading it to their hats atomically).
-// Callers must always release() the client, even on error.
-export function getClient() {
+export async function getClient() {
+  const pool = await getPool()
   return pool.connect()
 }

@@ -1,0 +1,8 @@
+{
+  "name": "ChombuTar",
+  "description": "ChombuTar — Own your spotlight. Talent marketplace with escrow protection.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ]
+}

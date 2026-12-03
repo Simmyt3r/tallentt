@@ -1,69 +1,240 @@
 /* One landing stage shared by Showroom, Bento and Hits & Vibes. */
-.ct-guest-stage-control{display:grid;width:40px;height:40px;place-items:center;border-radius:999px;background:#fff9;border:1px solid #0002;transition:background .2s}
-.ct-guest-stage-control:hover{background:white}
-.ct-guest-stage-control:focus-visible,.ct-guest-slide a:focus-visible,.ct-guest-slide button:focus-visible{outline:3px solid #624500;outline-offset:2px}
-.ct-guest-slide{position:absolute;inset:0;overflow:hidden}
-.ct-guest-slide-in{animation:ctGuestEnter .62s cubic-bezier(.19,.7,.25,1) both}
-.ct-guest-slide-out{animation:ctGuestExit .62s cubic-bezier(.19,.7,.25,1) both;pointer-events:none}
-@keyframes ctGuestEnter{0%{transform:translateX(104%);opacity:.7}100%{transform:translateX(0);opacity:1}}
-@keyframes ctGuestExit{0%{transform:translateX(0);opacity:1}100%{transform:translateX(-104%);opacity:.65}}
-@media(prefers-reduced-motion:reduce){
- .ct-guest-slide-in,.ct-guest-slide-out{animation:none}
- .ct-guest-slide-out{display:none}
+.ct-guest-stage-control {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #0A13E6;
+  border: 1px solid rgba(10, 19, 230, 0.16);
+  transition: background 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms cubic-bezier(0.16, 1, 0.3, 1), transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ct-guest-stage-control:hover {
+  background: #edf0ff;
+  border-color: rgba(10, 19, 230, 0.38);
+}
+.ct-guest-stage-control:active {
+  transform: scale(0.96);
+}
+.ct-guest-stage-control:focus-visible,
+.ct-guest-slide a:focus-visible,
+.ct-guest-slide button:focus-visible {
+  outline: 2px solid #0A13E6;
+  outline-offset: 2px;
 }
 
-/* Marketing page uses the same blue / cream identity as the product shell. */
-.ct-landing{position:relative;isolation:isolate;overflow:hidden;background:#F7F3EB;color:#111827;background-image:radial-gradient(ellipse 58% 30% at 50% 4%,rgba(10,19,230,.065),transparent 80%),radial-gradient(ellipse 45% 35% at 100% 62%,rgba(10,19,230,.035),transparent 85%),linear-gradient(165deg,#F7F3EB 0%,#fffdf8 56%,#F5F3EF 100%)}
-.ct-landing:before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:.28;background-image:linear-gradient(rgba(10,19,230,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(10,19,230,.07) 1px,transparent 1px);background-size:72px 72px;mask-image:linear-gradient(to bottom,black,transparent 70%)}
-.ct-landing-main{isolation:isolate}
-.ct-landing-brand a{color:#111827;text-decoration:none}
-.ct-landing-brand img{border:1px solid rgba(10,19,230,.24);box-shadow:0 0 0 5px rgba(10,19,230,.045)}
-.ct-landing-brand-tag{display:inline-flex;align-items:center;gap:9px;border:1px solid rgba(10,19,230,.13);border-radius:30px;padding:10px 13px;background:#fff;color:#38415d;font-size:11px;font-weight:650;letter-spacing:.02em}
-.ct-live-dot{width:7px;height:7px;border-radius:50%;background:#0A13E6;box-shadow:0 0 0 4px rgba(10,19,230,.12)}
-.ct-hero-eyebrow{display:inline-flex;align-items:center;gap:9px;margin:0 auto 18px;color:#0A13E6;font-size:11px;font-weight:800;letter-spacing:.19em;text-transform:uppercase}
-.ct-hero-title{font-size:clamp(2.75rem,7.5vw,5.9rem);font-weight:850;line-height:1.04;letter-spacing:-.065em;text-wrap:balance}
-.ct-hero-title span{color:#0A13E6}
-.ct-hero-copy{color:#4b5563;text-wrap:pretty}
-.ct-location-label,.ct-trust-label{display:inline-flex;align-items:center;gap:7px;color:#27314b;font-size:12px;font-weight:750}
-.ct-location-label svg,.ct-trust-label svg{color:#0A13E6}
-.ct-location-label span{color:#77819b}
-.ct-trust-label{color:#58627b;font-size:11px}
-.ct-landing-stage-shell{position:relative;border:1px solid rgba(10,19,230,.13);background:linear-gradient(145deg,#ffffff,#f0f2ff 100%);box-shadow:0 25px 80px rgba(10,19,100,.12),inset 0 1px #fff}
-.ct-landing-stage-shell:after{content:"";position:absolute;pointer-events:none;inset:0;border-radius:inherit;box-shadow:inset 0 0 80px rgba(10,19,230,.025)}
-.ct-stage-top{color:#152039}
-.ct-stage-index{white-space:nowrap;color:#0A13E6;font-size:10px;font-weight:850;letter-spacing:.16em}
-.ct-stage-name{font-size:15px;font-weight:850;letter-spacing:-.015em}
-.ct-landing .ct-guest-stage-control{width:40px;height:40px;flex-shrink:0;background:#fff;color:#0A13E6;border:1px solid rgba(10,19,230,.17)}
-.ct-landing .ct-guest-stage-control:hover{background:#edf0ff;border-color:rgba(10,19,230,.4)}
-.ct-landing .ct-guest-stage-control:focus-visible,.ct-landing a:focus-visible,.ct-landing button:focus-visible{outline:3px solid #0A13E6;outline-offset:3px}
-.ct-landing .ct-guest-stage{color:#142037;border-radius:20px;background:linear-gradient(135deg,#faf9f6,#e7ebff);box-shadow:inset 0 0 0 1px rgba(10,19,230,.06)}
-.ct-landing .ct-showcase-card{box-shadow:0 12px 48px rgba(10,19,100,.13)}
-.ct-landing .ct-bento-card{transition:transform .25s ease,box-shadow .25s ease;border:1px solid rgba(10,19,230,.07)}
-.ct-landing .ct-bento-card:hover{transform:translateY(-3px);box-shadow:0 14px 32px rgba(10,19,100,.15)}
-.ct-panel-caption{color:#4d5872;min-height:22px}
-.ct-cta-kicker{text-transform:uppercase;color:#0A13E6;letter-spacing:.17em;font-size:11px;font-weight:850}
-.ct-enter-button{background:#0A13E6;color:#fff;border:1px solid #0A13E6;box-shadow:0 11px 30px rgba(10,19,230,.2),inset 0 1px rgba(255,255,255,.18);transition:transform .22s ease,box-shadow .22s ease,background .22s ease}
-.ct-enter-button:hover{transform:translateY(-3px);background:#080fb8;box-shadow:0 16px 36px rgba(10,19,230,.27)}
-.ct-cta-note{color:#58627b;font-size:12px}
-.ct-auth-link{color:#0A13E6;text-underline-offset:5px}
-.ct-auth-link:hover{color:#080fb8}
-@media(max-width:640px){
- .ct-landing-brand{margin-bottom:48px}
- .ct-landing-brand-tag{font-size:10px;padding:8px 10px}
- .ct-hero-eyebrow{font-size:10px;letter-spacing:.12em}
- .ct-hero-title{font-size:clamp(2.65rem,12vw,4.1rem);letter-spacing:-.055em}
- .ct-location-label{font-size:11px}
- .ct-trust-label{font-size:10px}
- .ct-landing-stage-shell{border-radius:22px}
- .ct-landing .ct-guest-stage{border-radius:15px}
- .ct-landing .ct-guest-stage-control{width:36px;height:36px}
+.ct-guest-slide {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
 }
-@media(prefers-reduced-motion:reduce){
- .ct-enter-button,.ct-landing .ct-bento-card{transition:none}
- .ct-enter-button:hover,.ct-landing .ct-bento-card:hover{transform:none}
+.ct-guest-slide-in {
+  animation: ctGuestEnter 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.ct-guest-slide-out {
+  animation: ctGuestExit 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  pointer-events: none;
+}
+@keyframes ctGuestEnter {
+  0% { transform: translateX(100%); opacity: 0.72; }
+  100% { transform: translateX(0); opacity: 1; }
+}
+@keyframes ctGuestExit {
+  0% { transform: translateX(0); opacity: 1; }
+  100% { transform: translateX(-100%); opacity: 0.65; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ct-guest-slide-in,
+  .ct-guest-slide-out {
+    animation: none;
+  }
+  .ct-guest-slide-out {
+    display: none;
+  }
+}
+
+/* Marketing page uses ChombuTar's warm cream (#F7F3EB) + cobalt (#0A13E6) identity. */
+.ct-landing {
+  position: relative;
+  isolation: isolate;
+  overflow-x: hidden;
+  background-color: #F7F3EB;
+  background-image:
+    radial-gradient(ellipse 64% 38% at 72% 4%, rgba(10, 19, 230, 0.055), transparent 76%),
+    linear-gradient(180deg, #F7F3EB 0%, #FFFDF8 52%, #F5F3EF 100%);
+  color: #111827;
+  font-family: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
+}
+
+.ct-landing h1,
+.ct-landing h2,
+.ct-landing h3,
+.ct-landing .ct-display-font {
+  font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+}
+
+.ct-landing a:focus-visible,
+.ct-landing button:focus-visible {
+  outline: 2px solid #0A13E6;
+  outline-offset: 3px;
+}
+
+.ct-landing-topbar {
+  border-bottom: 1px solid rgba(17, 24, 39, 0.09);
+  background: rgba(247, 243, 235, 0.88);
+  backdrop-filter: blur(10px);
+}
+
+.ct-landing-brand-logo {
+  border: 1px solid rgba(10, 19, 230, 0.22);
+}
+
+.ct-hero-eyebrow {
+  color: #0A13E6;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.ct-hero-title {
+  font-size: clamp(2.5rem, 4.6vw, 4.15rem);
+  font-weight: 800;
+  line-height: 1.04;
+  letter-spacing: -0.038em;
+  text-wrap: balance;
+  color: #111827;
+}
+.ct-hero-title span {
+  color: #0A13E6;
+}
+
+.ct-hero-copy {
+  color: #4B5563;
+  font-size: clamp(1rem, 1.35vw, 1.15rem);
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+
+.ct-landing-stage-shell {
+  position: relative;
+  border: 1px solid rgba(10, 19, 230, 0.14);
+  background: #FFFFFF;
+  box-shadow: 0 22px 60px -24px rgba(10, 19, 100, 0.14);
+}
+
+.ct-stage-index {
+  white-space: nowrap;
+  color: #0A13E6;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ct-stage-name {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: #111827;
+}
+
+.ct-landing .ct-guest-stage {
+  color: #111827;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #F7F3EB 0%, #EDF0FF 100%);
+  border: 1px solid rgba(10, 19, 230, 0.08);
+}
+
+.ct-landing .ct-showcase-card {
+  border: 1px solid rgba(17, 24, 39, 0.08);
+  box-shadow: 0 14px 36px -18px rgba(10, 19, 100, 0.18);
+}
+
+.ct-landing .ct-bento-card {
+  border: 1px solid rgba(17, 24, 39, 0.09);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ct-landing .ct-bento-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(10, 19, 230, 0.28);
+}
+
+.ct-panel-caption {
+  color: #4B5563;
+  min-height: 22px;
+}
+
+.ct-enter-button {
+  background: #0A13E6;
+  color: #FFFFFF;
+  border: 1px solid #0A13E6;
+  box-shadow: 0 10px 28px -10px rgba(10, 19, 230, 0.45);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), background-color 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ct-enter-button:hover {
+  transform: translateY(-2px);
+  background: #080fb8;
+  box-shadow: 0 14px 32px -10px rgba(10, 19, 230, 0.52);
+}
+.ct-enter-button:active {
+  transform: translateY(0);
+}
+
+.ct-auth-link {
+  color: #0A13E6;
+  text-underline-offset: 5px;
+  transition: color 180ms ease;
+}
+.ct-auth-link:hover {
+  color: #080fb8;
+}
+
+@media (max-width: 640px) {
+  .ct-hero-title {
+    font-size: clamp(2.25rem, 10.5vw, 3.25rem);
+    letter-spacing: -0.035em;
+  }
+  .ct-landing-stage-shell {
+    border-radius: 20px;
+  }
+  .ct-landing .ct-guest-stage {
+    border-radius: 14px;
+  }
+  .ct-landing .ct-guest-stage-control {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ct-enter-button,
+  .ct-landing .ct-bento-card,
+  .ct-guest-stage-control {
+    transition: none;
+  }
+  .ct-enter-button:hover,
+  .ct-landing .ct-bento-card:hover {
+    transform: none;
+  }
 }
 
 /* Public Hits & Vibes landing media: compact, bounded image/video previews. */
-.ct-landing-vibe-media{height:180px;max-height:42vh;overflow:hidden;background:#e9ecf5}
-.ct-landing-vibe-media>img,.ct-landing-vibe-media>video{display:block;min-width:0;min-height:0;height:100%;width:100%}
-@media(max-width:640px){.ct-landing-vibe-media{height:155px}}
+.ct-landing-vibe-media {
+  height: 180px;
+  max-height: 42vh;
+  overflow: hidden;
+  background: #E9ECF5;
+}
+.ct-landing-vibe-media > img,
+.ct-landing-vibe-media > video {
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  width: 100%;
+}
+@media (max-width: 640px) {
+  .ct-landing-vibe-media {
+    height: 155px;
+  }
+}

@@ -79,6 +79,7 @@ try {
     await page.getByRole('heading',{name:'Hits & Vibes'}).waitFor()
     await page.getByRole('navigation',{name:'Primary'}).getByRole('link',{name:'Vibes'}).waitFor({state:width<768?'visible':'hidden'}).catch(()=>{})
     assert.equal(await page.getByRole('heading',{name:'Hits & Vibes'}).count(),1)
+    await page.getByText('Nothing here yet').waitFor()
     assert.equal(await page.getByText('Nothing here yet').count(),1)
     assert.doesNotMatch(await page.locator('main').last().innerText(),/(^|\n)\s*}\s*($|\n)/,'No stray JSX brace in an empty feed')
     assert.equal(await page.getByRole('textbox',{name:'Search Vibes posts and people'}).count(),1)
