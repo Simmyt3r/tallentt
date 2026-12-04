@@ -3,8 +3,20 @@ import { useNavigate } from 'react-router-dom'
 import { Eye, EyeOff } from 'lucide-react'
 import { useAuth } from '../context/AuthContext.jsx'
 import { api } from '../lib/api.js'
+import { isGoogleAuthAvailable, signInWithGooglePopup } from '../lib/firebase.js'
 import {safeAuthReturnPath,parseGuestResume} from '../lib/guestIntent.js'
 import '../styles/auth.css'
+
+function GoogleBadgeIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
+      <path fill="#34A853" d="M12 24c3.3 0 6.08-1.09 8.11-2.96l-3.88-3.05c-1.08.72-2.46 1.16-4.23 1.16-3.26 0-6.02-2.2-7-5.16H1.01v3.14C3.03 21.14 7.19 24 12 24Z" />
+      <path fill="#FBBC05" d="M5 14c-.25-.74-.39-1.54-.39-2.36s.14-1.62.39-2.36V6.14H1.01C.37 7.42 0 8.86 0 11.64s.37 4.22 1.01 5.5L5 14Z" />
+      <path fill="#EA4335" d="M12 4.75c1.79 0 3.41.62 4.68 1.83l3.51-3.51C18.07 1.19 15.3 0 12 0 7.19 0 3.03 2.86 1.01 6.86l3.99 3.14c.98-2.96 3.74-5.25 7-5.25Z" />
+    </svg>
+  )
+}
 
 const LEGAL = {
   terms: {
@@ -26,7 +38,7 @@ const LEGAL = {
 }
 
 export default function AuthPage() {
-  const { login, register } = useAuth()
+  const { login, register, googleAuth } = useAuth()
   const navigate = useNavigate()
   const nextVibe=safeAuthReturnPath(new URLSearchParams(window.location.search).get('next'))
   const returningTo=parseGuestResume(nextVibe)
@@ -35,8 +47,10 @@ export default function AuthPage() {
   const [mode, setMode] = useState(() => {
     const params=new URLSearchParams(window.location.search)
     return params.has('reset')?'reset':params.get('mode')==='signup'?'signup':'login'
-  }) // signup | login | forgot | reset
+  }) // signup | login | forgot | reset | google-onboarding
   const [submitting, setSubmitting] = useState(false)
+  const [googleBusy, setGoogleBusy] = useState(false)
+  const [googlePending, setGooglePending] = useState(null) // { idToken, email } in memory only
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [legalKey, setLegalKey] = useState(null)
@@ -71,6 +85,13 @@ export default function AuthPage() {
   const [showLoginPass, setShowLoginPass] = useState(false)
 
   const debounceRef = useRef(null)
+  const errorRef = useRef(null)
+
+  useEffect(() => {
+    if (error && errorRef.current) {
+      errorRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    }
+  }, [error])
 
   useEffect(() => {
     const u = username.trim().replace(/^@/, '')
@@ -93,6 +114,7 @@ export default function AuthPage() {
 
   function switchMode(next) {
     setRecoveryToken('')
+    if (next !== 'google-onboarding') setGooglePending(null)
     setMode(next)
     setError('')
     setSuccess('')
@@ -169,6 +191,84 @@ export default function AuthPage() {
     }
   }
 
+  async function handleGoogleSignIn() {
+    if (submitting || googleBusy) return
+    setError('')
+    setSuccess('')
+    if (!isGoogleAuthAvailable()) {
+      setError('Google sign-in is not configured for this environment yet.')
+      return
+    }
+    setGoogleBusy(true)
+    try {
+      const popup = await signInWithGooglePopup()
+      const data = await googleAuth({ idToken: popup.idToken })
+      if (data?.needsOnboarding && data?.profile) {
+        setGooglePending({ idToken: popup.idToken, email: data.profile.email })
+        setFullName(data.profile.fullName || popup.fullName || '')
+        setUsername(data.profile.suggestedUsername || '')
+        setRole('talent')
+        setAgreed(false)
+        setMode('google-onboarding')
+        return
+      }
+      setSuccess(returningTo ? `Welcome back! Returning to ^${returningTo.username}.` : 'Welcome back — signed in with Google.')
+      setTimeout(() => navigate(nextVibe || '/', { replace: true }), 700)
+    } catch (err) {
+      setError(err.message || 'Could not sign in with Google.')
+    } finally {
+      setGoogleBusy(false)
+    }
+  }
+
+  async function handleGoogleOnboarding(e) {
+    e.preventDefault()
+    if (!googlePending?.idToken || submitting) return
+    setError('')
+    setSuccess('')
+
+    const u = username.trim().replace(/^@/, '')
+    if (!fullName.trim() || fullName.trim().length < 2) {
+      setError('Enter your full name.')
+      return
+    }
+    if (userStatus === 'taken' || userStatus === 'invalid') {
+      setError(userStatus === 'taken' ? 'That username is taken.' : 'Choose a valid username.')
+      return
+    }
+    if (!u) {
+      setError('Choose a username.')
+      return
+    }
+    if (!agreed) {
+      setError('Review and agree to ChombuTar’s Terms of Service and Vendor Agreement.')
+      return
+    }
+
+    setSubmitting(true)
+    try {
+      await googleAuth({
+        idToken: googlePending.idToken,
+        fullName: fullName.trim(),
+        username: u,
+        role,
+        agreed: true,
+        country: 'Nigeria',
+      })
+      setGooglePending(null)
+      setSuccess(returningTo ? `Welcome! You are back with ^${returningTo.username}.` : 'Welcome! Claim your Bronze Work Pass.')
+      setTimeout(() => navigate(nextVibe || '/profile', { replace: true }), 900)
+    } catch (err) {
+      if (err.status === 401) {
+        setGooglePending(null)
+        setMode('login')
+      }
+      setError(err.message || 'Could not finish Google sign-up.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
 
   async function handleRecovery(event) {
     event.preventDefault()
@@ -230,13 +330,24 @@ export default function AuthPage() {
             </button>
           </div>
 
-          {success && <div className="v9-success-banner">{success}</div>}
-          {error && <div className="v9-error">{error}</div>}
+          {success && <div className="v9-success-banner" role="status">{success}</div>}
+          {error && <div ref={errorRef} className="v9-error" role="alert">{error}</div>}
 
           {mode === 'signup' ? (
             <form onSubmit={handleSignup} noValidate>
               <h1 className="v9-title">Create your spotlight</h1>
               <p className="v9-sub">Join ChombuTar and own your stage.</p>
+
+              <button
+                type="button"
+                className="v9-google-btn"
+                onClick={handleGoogleSignIn}
+                disabled={submitting || googleBusy}
+              >
+                <GoogleBadgeIcon />
+                <span>{googleBusy ? 'Connecting to Google…' : 'Continue with Google'}</span>
+              </button>
+              <div className="v9-or">Or sign up with email</div>
 
               <div className="v9-field">
                 <label htmlFor="fullName">Full name</label>
@@ -352,7 +463,7 @@ export default function AuthPage() {
                 </span>
               </label>
 
-              <button className="v9-cta" type="submit" disabled={submitting}>
+              <button className="v9-cta" type="submit" disabled={submitting || googleBusy}>
                 {submitting ? 'Creating…' : 'Create Account — Own Your Spotlight'}
               </button>
 
@@ -360,6 +471,84 @@ export default function AuthPage() {
                 Already have an account?{' '}
                 <button type="button" onClick={() => switchMode('login')}>
                   Login
+                </button>
+              </p>
+            </form>
+          ) : mode === 'google-onboarding' && googlePending ? (
+            <form onSubmit={handleGoogleOnboarding} noValidate>
+              <h1 className="v9-title">Finish your spotlight</h1>
+              <p className="v9-sub">Choose your ChombuTar handle and account role to complete Google sign-up.</p>
+
+              <div className="v9-google-verified" role="status">
+                <GoogleBadgeIcon />
+                <span>Verified Google account: <strong>{googlePending.email}</strong></span>
+              </div>
+
+              <div className="v9-field">
+                <label htmlFor="googleFullName">Full name</label>
+                <input
+                  id="googleFullName"
+                  placeholder="Alex Morgan"
+                  autoComplete="name"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="v9-field">
+                <label htmlFor="googleUsername">Username</label>
+                <div className="v9-username">
+                  <span className="prefix">@</span>
+                  <input
+                    id="googleUsername"
+                    placeholder="amara_dance"
+                    autoComplete="username"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value.replace(/\s/g, ''))}
+                    required
+                  />
+                  {userStatus && (
+                    <span className={`v9-pill ${userStatus}`}>
+                      {userStatus === 'checking' && 'Checking...'}
+                      {userStatus === 'available' && 'Available'}
+                      {userStatus === 'taken' && 'Taken'}
+                      {userStatus === 'invalid' && 'Invalid'}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="v9-field">
+                <label htmlFor="googleRole">I am a</label>
+                <select id="googleRole" value={role} onChange={(e) => setRole(e.target.value)} required>
+                  <option value="talent">Talent — showcase my work</option>
+                  <option value="client">Client — find and hire talent</option>
+                </select>
+              </div>
+
+              <label className="v9-check">
+                <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+                <span>
+                  I have read and agree to{' '}
+                  <a href="#terms" onClick={(e) => { e.preventDefault(); setLegalKey('terms') }}>
+                    ChombuTar Terms of Service
+                  </a>{' '}
+                  and{' '}
+                  <a href="#vendor" onClick={(e) => { e.preventDefault(); setLegalKey('vendor') }}>
+                    Marketplace &amp; Vendor Agreement
+                  </a>
+                  . I understand the disclosed fees and escrow rules.
+                </span>
+              </label>
+
+              <button className="v9-cta" type="submit" disabled={submitting}>
+                {submitting ? 'Creating…' : 'Complete Google Sign Up — Own Your Spotlight'}
+              </button>
+
+              <p className="v9-helper">
+                <button type="button" onClick={() => switchMode('login')}>
+                  Use a different account
                 </button>
               </p>
             </form>
@@ -448,10 +637,15 @@ export default function AuthPage() {
 
               <div className="v9-or">Or continue with</div>
               <div className="v9-social">
-                <button type="button" onClick={() => setSocialNote('Google sign-in is coming soon.')}>
-                  <span style={{ color: '#4285f4', fontWeight: 900 }}>G</span> Google
+                <button
+                  type="button"
+                  onClick={handleGoogleSignIn}
+                  disabled={submitting || googleBusy}
+                >
+                  <GoogleBadgeIcon />
+                  <span>{googleBusy ? 'Connecting…' : 'Google'}</span>
                 </button>
-                <button type="button" onClick={() => setSocialNote('Apple sign-in is coming soon.')}>
+                <button type="button" onClick={() => setSocialNote('Apple sign-in is coming soon.')} disabled={submitting || googleBusy}>
                   <span aria-hidden></span> Apple
                 </button>
               </div>

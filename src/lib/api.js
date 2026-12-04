@@ -99,6 +99,7 @@ export const api = {
   submitAdminHatReview: (hat_id,decision,note) => request('/api/admin',{method:'POST',body:JSON.stringify({action:'review_hat_data',hat_id,decision,note})}),
   register: (body) => request('/api/auth', { method: 'POST', body: JSON.stringify({ action: 'register', ...body }) }),
   login: (body) => request('/api/auth', { method: 'POST', body: JSON.stringify({ action: 'login', ...body }) }),
+  googleAuth: (body) => request('/api/auth', { method: 'POST', body: JSON.stringify({ action: 'google_auth', ...body }) }),
   logout: () => request('/api/auth', { method: 'POST', body: JSON.stringify({ action: 'logout' }) }),
   requestPasswordReset: (email) => request('/api/auth', { method: 'POST', body: JSON.stringify({ action: 'password_reset_request', email }) }),
   completePasswordReset: (token, password) => request('/api/auth', { method: 'POST', body: JSON.stringify({ action: 'password_reset_complete', token, password }) }),

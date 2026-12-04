@@ -43,6 +43,15 @@ export function AuthProvider({ children }) {
     return data.user
   }, [])
 
+  const googleAuth = useCallback(async (payload) => {
+    const data = await api.googleAuth(payload)
+    if (data.user) {
+      setUser(data.user)
+      syncPushSubscription()
+    }
+    return data
+  }, [])
+
   const logout = useCallback(async () => {
     await disablePushNotifications().catch(() => {})
     await api.logout()
@@ -69,7 +78,7 @@ export function AuthProvider({ children }) {
   }, [])
 
   return (
-    <AuthContext.Provider value={{ user, loading, register, login, logout, updateProfile, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, register, login, googleAuth, logout, updateProfile, refreshUser }}>
       {children}
     </AuthContext.Provider>
   )

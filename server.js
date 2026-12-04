@@ -47,7 +47,8 @@ const MIME_TYPES = {
 }
 
 function adaptResponseForIframeCookies(req, res) {
-  const proto = String(req.headers['x-forwarded-proto'] || '').toLowerCase()
+  const rawProto = String(req.headers['x-forwarded-proto'] || '').toLowerCase()
+  const proto = rawProto.split(',')[0].trim()
   const isHttps = proto === 'https' || req.socket?.encrypted === true
   if (!isHttps) return
   const origSetHeader = res.setHeader.bind(res)

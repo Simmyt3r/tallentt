@@ -23,6 +23,7 @@ import {
   toPublicUser,
 } from '../_lib/auth.js'
 import { json, methodNotAllowed, readBody } from '../_lib/http.js'
+import { authenticateWithGoogle } from '../_lib/googleAuth.js'
 import { listBanks, resolveBankAccount, createTransferRecipient } from '../_lib/paystack.js'
 import { requestPasswordReset, completePasswordReset } from '../_lib/passwordRecovery.js'
 import { getNotificationCount, getNotificationUnreadByLane, getNotificationInbox, markAllNotificationsRead, markNotificationRead, deleteNotification, clearNotifications } from '../_lib/notifications.js'
@@ -125,6 +126,7 @@ export default async function handler(req, res) {
     }
     if (body?.action === 'login') return handleLogin(body, res)
     if (body?.action === 'register') return handleRegister(body, res)
+    if (body?.action === 'google_auth') return handleGoogleAuth(body, res)
     if (body?.action === 'logout') return handleLogout(res)
     if (body?.action==='presence_heartbeat'||body?.action==='presence_visibility'){
       const session=getSessionUser(req)
@@ -239,6 +241,26 @@ async function handleLogin(body, res) {
   } catch (err) {
     console.error('login error:', err)
     return json(res, 500, { error: 'Something went wrong signing you in. Try again.' })
+  }
+}
+
+// ---------------------------------------------------------------------------
+// POST { action: 'google_auth', idToken, ...onboarding }
+// ---------------------------------------------------------------------------
+async function handleGoogleAuth(body, res) {
+  try {
+    const result = await authenticateWithGoogle(body)
+    if (result.needsOnboarding) {
+      return json(res, 200, result)
+    }
+    const token = signSession({ sub: result.user.id })
+    setSessionCookie(res, token)
+    return json(res, result.created ? 201 : 200, { user: result.user })
+  } catch (err) {
+    if (!err.status) console.error('google auth error:', err)
+    return json(res, err.status || 500, {
+      error: err.status ? err.message : 'Something went wrong signing you in with Google. Try again.',
+    })
   }
 }
 

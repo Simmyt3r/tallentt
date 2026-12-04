@@ -11,6 +11,7 @@
       "maxDuration": 60
     },
     "api/auth/index.js": {
+      "includeFiles": "firebase-applet-config.json",
       "maxDuration": 60
     }
   },
