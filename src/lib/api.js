@@ -37,7 +37,7 @@ export async function request(path,options={}){
     })
     const data=await res.json().catch(()=>({}))
     if(!res.ok){
-      const err=new Error(data.error||res.statusText||'Request failed')
+      const err=new Error(data.error||res.statusText||`Request failed (HTTP ${res.status})`)
       err.status=res.status;err.data=data
       throw err
     }

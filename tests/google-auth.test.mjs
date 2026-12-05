@@ -1,7 +1,9 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { Readable } from 'node:stream'
+import jwt from 'jsonwebtoken'
 import { testDatabase } from './database.mjs'
 
 let db, pool, handler, setGoogleTokenVerifierForTesting, verifySession
@@ -169,4 +171,73 @@ test('signs in existing user matching verified Google email and issues httpOnly 
   const sessionToken = cookieValue(loginRes.headers['Set-Cookie'], 'cw_session')
   assert.ok(sessionToken)
   assert.equal(verifySession(sessionToken)?.sub, loginRes.body.user.id)
+})
+
+test('verifies RS256 Firebase Google JWTs against public x509 certs without firebase-admin', async () => {
+  setGoogleTokenVerifierForTesting(null)
+  const cfg = JSON.parse(await readFile(new URL('../firebase-applet-config.json', import.meta.url), 'utf8'))
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  })
+  const kid = `test-kid-${Date.now()}`
+  const origFetch = globalThis.fetch
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).startsWith('https://www.googleapis.com/robot/v1/metadata/x509/')) {
+      return new Response(JSON.stringify({ [kid]: publicKey }), {
+        status: 200,
+        headers: { 'content-type': 'application/json', 'cache-control': 'max-age=60' },
+      })
+    }
+    return origFetch(url, opts)
+  }
+
+  try {
+    const now = Math.floor(Date.now() / 1000)
+    const validJwt = jwt.sign(
+      {
+        auth_time: now - 5,
+        email: 'rs256.creator@example.test',
+        email_verified: true,
+        name: 'RS256 Creator',
+        firebase: { sign_in_provider: 'google.com' },
+      },
+      privateKey,
+      {
+        algorithm: 'RS256',
+        keyid: kid,
+        subject: 'firebase-rs256-uid',
+        audience: cfg.projectId,
+        issuer: `https://securetoken.google.com/${cfg.projectId}`,
+        expiresIn: '1h',
+      },
+    )
+    const okRes = await callGoogleAuth({ idToken: validJwt })
+    assert.equal(okRes.statusCode, 200, JSON.stringify(okRes.body))
+    assert.equal(okRes.body.needsOnboarding, true)
+    assert.equal(okRes.body.profile.email, 'rs256.creator@example.test')
+
+    const wrongAudJwt = jwt.sign(
+      {
+        auth_time: now - 5,
+        email: 'rs256.creator@example.test',
+        email_verified: true,
+        firebase: { sign_in_provider: 'google.com' },
+      },
+      privateKey,
+      {
+        algorithm: 'RS256',
+        keyid: kid,
+        subject: 'firebase-rs256-uid',
+        audience: 'wrong-project-id',
+        issuer: `https://securetoken.google.com/${cfg.projectId}`,
+        expiresIn: '1h',
+      },
+    )
+    const badAudRes = await callGoogleAuth({ idToken: wrongAudJwt })
+    assert.equal(badAudRes.statusCode, 401)
+  } finally {
+    globalThis.fetch = origFetch
+  }
 })

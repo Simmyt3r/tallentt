@@ -2,8 +2,7 @@
 import crypto from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { getApp, getApps, initializeApp } from 'firebase-admin/app'
-import { getAuth } from 'firebase-admin/auth'
+import jwt from 'jsonwebtoken'
 import { query } from './db.js'
 import { hashPassword, toPublicUser } from './auth.js'
 
@@ -12,8 +11,12 @@ const USERNAME_RE = /^[A-Za-z0-9._-]{3,30}$/
 const VALID_ROLES = ['talent', 'client', 'dual']
 const RESERVED_USERNAMES = new Set(['admin', 'talent', 'test', 'chombutar', 'talentworld', 'tworld', 'support', 'root'])
 const MAX_ID_TOKEN_LENGTH = 8192
+const FIREBASE_CERTS_URL = 'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com'
+const CLOCK_SKEW_SECONDS = 30
 
 let customVerifier = null
+let cachedCerts = null
+let certsExpiresAt = 0
 
 export function setGoogleTokenVerifierForTesting(fn) {
   customVerifier = typeof fn === 'function' ? fn : null
@@ -40,13 +43,71 @@ function readConfiguredProjectId() {
   return ''
 }
 
-function getFirebaseAuth() {
+async function fetchFirebasePublicCerts(forceRefresh = false) {
+  if (!forceRefresh && cachedCerts && Date.now() < certsExpiresAt) {
+    return cachedCerts
+  }
+  const response = await fetch(FIREBASE_CERTS_URL)
+  if (!response.ok) {
+    throw Object.assign(new Error('Could not reach Google token verification service. Please try again.'), { status: 503 })
+  }
+  const certs = await response.json()
+  if (!certs || typeof certs !== 'object') {
+    throw Object.assign(new Error('Invalid Google verification key response.'), { status: 503 })
+  }
+  const cacheControl = String(response.headers.get('cache-control') || '')
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i)
+  const maxAgeMs = maxAgeMatch ? Math.max(60, Number(maxAgeMatch[1])) * 1000 : 300_000
+  cachedCerts = certs
+  certsExpiresAt = Date.now() + maxAgeMs
+  return certs
+}
+
+async function verifyIdTokenWithGoogleCerts(token) {
   const projectId = readConfiguredProjectId()
   if (!projectId) {
     throw Object.assign(new Error('Google sign-in is not configured on the server.'), { status: 503 })
   }
-  const app = getApps().length ? getApp() : initializeApp({ projectId })
-  return getAuth(app)
+
+  const decodedComplete = jwt.decode(token, { complete: true })
+  const header = decodedComplete?.header
+  if (!header || header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid.trim()) {
+    throw Object.assign(new Error('Google sign-in session could not be verified. Please try again.'), { status: 401 })
+  }
+
+  let certs = await fetchFirebasePublicCerts(false)
+  let publicCert = certs[header.kid]
+  if (!publicCert) {
+    certs = await fetchFirebasePublicCerts(true)
+    publicCert = certs[header.kid]
+  }
+  if (!publicCert) {
+    throw Object.assign(new Error('Google sign-in session could not be verified. Please try again.'), { status: 401 })
+  }
+
+  const decoded = jwt.verify(token, publicCert, {
+    algorithms: ['RS256'],
+    audience: projectId,
+    issuer: `https://securetoken.google.com/${projectId}`,
+    clockTolerance: CLOCK_SKEW_SECONDS,
+  })
+
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  if (
+    !decoded ||
+    typeof decoded !== 'object' ||
+    typeof decoded.sub !== 'string' ||
+    !decoded.sub ||
+    decoded.sub.length > 128 ||
+    typeof decoded.iat !== 'number' ||
+    decoded.iat > nowSeconds + CLOCK_SKEW_SECONDS ||
+    typeof decoded.auth_time !== 'number' ||
+    decoded.auth_time > nowSeconds + CLOCK_SKEW_SECONDS
+  ) {
+    throw Object.assign(new Error('Google sign-in session could not be verified. Please try again.'), { status: 401 })
+  }
+
+  return decoded
 }
 
 async function verifyFirebaseGoogleToken(idToken) {
@@ -54,15 +115,16 @@ async function verifyFirebaseGoogleToken(idToken) {
     throw Object.assign(new Error('A valid Google sign-in token is required.'), { status: 400 })
   }
 
+  const cleanToken = idToken.trim()
   let decoded
   try {
     decoded = customVerifier
-      ? await customVerifier(idToken.trim())
-      : await getFirebaseAuth().verifyIdToken(idToken.trim())
+      ? await customVerifier(cleanToken)
+      : await verifyIdTokenWithGoogleCerts(cleanToken)
   } catch (err) {
     if (err.status) throw err
-    console.error('Google ID token verification failed:', err?.code || err?.message || 'unknown_error')
-    if (err?.code === 'auth/id-token-expired') {
+    console.error('Google ID token verification failed:', err?.name || err?.code || err?.message || 'unknown_error')
+    if (err?.name === 'TokenExpiredError' || err?.code === 'auth/id-token-expired') {
       throw Object.assign(new Error('Your Google sign-in session expired. Please click Continue with Google again.'), { status: 401 })
     }
     throw Object.assign(new Error('Google sign-in session could not be verified. Please try again.'), { status: 401 })

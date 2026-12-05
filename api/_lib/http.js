@@ -54,6 +54,16 @@ export async function readRawBody(req, { maxBytes = DEFAULT_JSON_BODY_LIMIT } = 
 }
 
 export async function readBody(req, options) {
+  if (req.body !== undefined && req.body !== null) {
+    if (typeof req.body === 'object' && !Buffer.isBuffer(req.body)) return req.body
+    if (typeof req.body === 'string') {
+      try {
+        return req.body ? JSON.parse(req.body) : {}
+      } catch {
+        throw Object.assign(new Error('Invalid JSON request body.'), { status: 400 })
+      }
+    }
+  }
   const raw = await readRawBody(req, options)
   try {
     const text = raw.toString('utf8')

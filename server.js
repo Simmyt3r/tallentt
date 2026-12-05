@@ -66,6 +66,7 @@ function adaptResponseForIframeCookies(req, res) {
 }
 
 async function routeApi(req, res, pathname, url) {
+  await getPool()
   req.query = Object.fromEntries(url.searchParams)
   res.status = (code) => {
     res.statusCode = code
@@ -131,7 +132,9 @@ async function serveDistStatic(req, res, pathname) {
 }
 
 async function start() {
-  await getPool()
+  getPool().catch((err) => {
+    console.error('Background pool warm-up failed:', err)
+  })
 
   let vite = null
   if (!isProd) {

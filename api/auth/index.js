@@ -45,7 +45,7 @@ const RESERVED_USERNAMES = new Set(['admin', 'talent', 'test', 'chombutar', 'tal
 const MAX_BIO = 280
 
 export default async function handler(req, res) {
-  const url = new URL(req.url, `http://${req.headers.host}`)
+  const url = new URL(req.url || '/api/auth', `http://${req.headers.host || 'localhost'}`)
 
   if (req.method === 'GET') {
     const action = url.searchParams.get('action') || 'me'
