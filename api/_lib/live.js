@@ -11,10 +11,14 @@ import {resolveBroadcastAvailability} from './liveTransport.js'
 import {createCloudinaryLive,getCloudinaryLive,idleCloudinaryLive,deleteCloudinaryLive} from './cloudinaryLive.js'
 import {createLivekitRoom,deleteLivekitRoom,isLivekitStream,livekitHostPublishing,livekitJoinCredentials,livekitRoomName} from './livekitCloud.js'
 import {isPlatformStream,createPlatformStream,expirePlatformStreams,clearPlatformSegments} from './platformLive.js'
+import { associatesAction } from './associates.js'
+import { buildLiveSessionContext, PRIVATE_LIVE_EMOJIS } from '../../shared/liveSessionContext.js'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const ALLOWED_STATES = new Set(['scheduled', 'starting', 'live', 'reconnecting', 'ended', 'failed'])
 const PUBLISH_STATES = new Set(['starting', 'live', 'reconnecting'])
+const SHARE_METHODS = new Set(['native', 'link'])
+const PRIVATE_EMOJI_SET = new Set(PRIVATE_LIVE_EMOJIS)
 
 export function liveError(status, message) {
   return Object.assign(new Error(message), { status })
@@ -86,6 +90,62 @@ async function viewerCount(streamId, client = null) {
   return rows[0]?.count || 0
 }
 
+async function getInteractionCapabilities() {
+  const { rows } = await query(`
+    SELECT
+      to_regclass('live_stream_shares') IS NOT NULL AS shares,
+      to_regclass('live_private_emojis') IS NOT NULL AS emojis,
+      to_regclass('live_private_inquiries') IS NOT NULL AS inquiries,
+      to_regclass('subscriber_follows') IS NOT NULL AS follows,
+      to_regclass('associate_links') IS NOT NULL AS associates,
+      to_regclass('stage_competitions') IS NOT NULL AS competitions,
+      to_regclass('stage_competition_entrants') IS NOT NULL AS entrants
+  `)
+  return rows[0] || {}
+}
+
+async function checkNotBlocked(userA, userB) {
+  if (!userA || !userB || userA === userB) return
+  const { rows: meta } = await query(`SELECT to_regclass('associate_links') IS NOT NULL AS has_links`)
+  if (!meta[0]?.has_links) return
+  const { rows } = await query(
+    `SELECT 1 FROM associate_links
+     WHERE member_low = LEAST($1::uuid, $2::uuid)
+       AND member_high = GREATEST($1::uuid, $2::uuid)
+       AND status = 'blocked'
+     LIMIT 1`,
+    [userA, userB],
+  )
+  if (rows.length) throw liveError(403, 'You cannot send private interactions to this user.')
+}
+
+async function loadHostContext(stream, caps) {
+  const hatsPromise = query(
+    `SELECT id, hat_title, category, role, is_verified, price_type, rate, price_min, price_max,
+            price_negotiable, rate_unit, rate_unit_custom, currency, delivery_mode, motto, created_at
+     FROM hats
+     WHERE user_id = $1 AND active = true AND role = 'talent'
+     ORDER BY (LOWER(category) = LOWER($2)) DESC, is_verified DESC, created_at DESC
+     LIMIT 12`,
+    [stream.talent_id, stream.category || ''],
+  )
+  const compPromise = (caps.competitions && caps.entrants)
+    ? query(
+        `SELECT c.id, c.title, c.category, c.status
+         FROM stage_competition_entrants e
+         JOIN stage_competitions c ON c.id = e.competition_id
+         WHERE e.stream_id = $1 AND c.status IN ('registration', 'live')
+         ORDER BY c.started_at DESC NULLS LAST, c.created_at DESC
+         LIMIT 1`,
+        [stream.id],
+      )
+    : Promise.resolve({ rows: [] })
+  const [{ rows: hostHats }, { rows: compRows }] = await Promise.all([hatsPromise, compPromise])
+  const competition = compRows[0] || null
+  const context = buildLiveSessionContext({ stream, hostHats, competition })
+  return { hostHats, competition, ...context }
+}
+
 async function mapStream(row, viewerId) {
   if (!row) return null
   const [{ rows: likeRows }, count] = await Promise.all([
@@ -146,7 +206,10 @@ export async function getStream(streamId, viewerId) {
   if (!rows[0]) throw liveError(404, 'Live stream not found.')
   const stream = await mapStream(rows[0], viewerId)
 
-  const [gifts, support, top, earnings, breakdown, today] = await Promise.all([
+  const caps = await getInteractionCapabilities()
+  const isOwner = stream.is_owner
+
+  const [gifts, support, top, earnings, breakdown, today, hostContext, keepupData, shareData, emojiData, inquiryData] = await Promise.all([
     activeGiftCatalogue(),
     query(
       `SELECT st.id, st.gift_id, st.gross_amount, st.platform_fee, st.net_amount, st.created_at,
@@ -190,9 +253,88 @@ export async function getStream(streamId, viewerId) {
        WHERE talent_id=$1 AND status='success' AND created_at >= date_trunc('day', NOW())`,
       [stream.talent_id],
     ),
+    loadHostContext(stream, caps),
+    caps.follows
+      ? query(
+          `SELECT
+             (SELECT COUNT(*)::int FROM subscriber_follows WHERE followed_id = $1) AS keepup_count,
+             EXISTS(SELECT 1 FROM subscriber_follows WHERE follower_id = $2 AND followed_id = $1) AS keeping_up`,
+          [stream.talent_id, viewerId || null],
+        )
+      : Promise.resolve({ rows: [{ keepup_count: 0, keeping_up: false }] }),
+    // Share count is strictly private to the host. Never query or expose to viewers.
+    isOwner && caps.shares
+      ? query(`SELECT COUNT(*)::int AS share_count FROM live_stream_shares WHERE stream_id = $1`, [streamId])
+      : Promise.resolve(null),
+    caps.emojis
+      ? (isOwner
+          ? Promise.all([
+              query(
+                `SELECT emoji, COUNT(*)::int AS count
+                 FROM live_private_emojis
+                 WHERE stream_id = $1 AND talent_id = $2
+                 GROUP BY emoji
+                 ORDER BY count DESC, MAX(created_at) DESC`,
+                [streamId, stream.talent_id],
+              ),
+              query(
+                `SELECT e.id, e.emoji, e.created_at,
+                        u.id AS sender_id, u.username AS sender_username, u.full_name AS sender_full_name,
+                        u.avatar_url AS sender_avatar_url, u.role AS sender_role, u.company_suffix AS sender_company_suffix
+                 FROM live_private_emojis e
+                 JOIN users u ON u.id = e.sender_id
+                 WHERE e.stream_id = $1 AND e.talent_id = $2
+                 ORDER BY e.created_at DESC
+                 LIMIT 30`,
+                [streamId, stream.talent_id],
+              ),
+            ])
+          : query(
+              `SELECT id, emoji, created_at
+               FROM live_private_emojis
+               WHERE stream_id = $1 AND sender_id = $2
+               ORDER BY created_at DESC
+               LIMIT 12`,
+              [streamId, viewerId],
+            ))
+      : Promise.resolve(null),
+    caps.inquiries
+      ? (isOwner
+          ? query(
+              `SELECT i.id, i.stream_id, i.sender_id, i.talent_id, i.body, i.quick_question_id, i.session_context,
+                      i.reply_body, i.replied_at, i.created_at,
+                      u.username AS sender_username, u.full_name AS sender_full_name,
+                      u.avatar_url AS sender_avatar_url, u.role AS sender_role, u.company_suffix AS sender_company_suffix
+               FROM live_private_inquiries i
+               JOIN users u ON u.id = i.sender_id
+               WHERE i.stream_id = $1 AND i.talent_id = $2
+               ORDER BY i.created_at DESC
+               LIMIT 50`,
+              [streamId, stream.talent_id],
+            )
+          : query(
+              `SELECT i.id, i.stream_id, i.sender_id, i.talent_id, i.body, i.quick_question_id, i.session_context,
+                      i.reply_body, i.replied_at, i.created_at
+               FROM live_private_inquiries i
+               WHERE i.stream_id = $1 AND i.sender_id = $2
+               ORDER BY i.created_at DESC
+               LIMIT 30`,
+              [streamId, viewerId],
+            ))
+      : Promise.resolve({ rows: [] }),
   ])
 
-  return {
+  let privateEmojis
+  if (isOwner) {
+    const counts = Array.isArray(emojiData) ? emojiData[0]?.rows || [] : []
+    const recent = Array.isArray(emojiData) ? emojiData[1]?.rows || [] : []
+    const total = counts.reduce((sum, item) => sum + Number(item.count || 0), 0)
+    privateEmojis = { total, counts, recent }
+  } else {
+    privateEmojis = { recent_by_me: emojiData?.rows || [] }
+  }
+
+  const response = {
     ...stream,
     gifts,
     recent_support: support.rows,
@@ -200,7 +342,20 @@ export async function getStream(streamId, viewerId) {
     earnings: { ...earnings.rows[0], today_net_earnings: today.rows[0]?.today_net_earnings || 0 },
     gift_breakdown: breakdown.rows,
     platform_fee_bps: feeBps(),
+    host_hats: hostContext.hostHats,
+    session_context: hostContext.session_context,
+    quick_questions: hostContext.quick_questions,
+    keeping_up: isOwner ? false : Boolean(keepupData.rows[0]?.keeping_up),
+    keepup_count: Number(keepupData.rows[0]?.keepup_count || 0),
+    private_emojis: privateEmojis,
+    private_inquiries: inquiryData?.rows || [],
   }
+
+  if (isOwner) {
+    response.share_count = Number(shareData?.rows?.[0]?.share_count || 0)
+  }
+
+  return response
 }
 
 // One Cloudinary poll per active room / 15 seconds, shared through Postgres
@@ -513,14 +668,226 @@ export async function heartbeatViewer(userId, body) {
 
 export async function likeStream(userId, body) {
   const streamId = requireUuid(body.stream_id, 'stream_id')
-  const { rows } = await query(`SELECT status FROM live_streams WHERE id=$1`, [streamId])
-  if (!rows[0]) throw liveError(404, 'Live stream not found.')
-  if (!['live','reconnecting'].includes(rows[0].status)) throw liveError(409, 'This Live is not active.')
-  await query(`INSERT INTO live_stream_likes (stream_id,user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [streamId, userId])
-  const { rows: totals } = await query(`SELECT COUNT(*)::int AS likes FROM live_stream_likes WHERE stream_id=$1`, [streamId])
-  const likes = totals[0]?.likes || 0
+  const client = await getClient()
+  let likedByMe = false
+  let likes = 0
+  try {
+    await client.query('BEGIN')
+    const { rows } = await client.query(`SELECT status FROM live_streams WHERE id=$1 FOR SHARE`, [streamId])
+    if (!rows[0]) throw liveError(404, 'Live stream not found.')
+    if (!['live', 'reconnecting'].includes(rows[0].status)) throw liveError(409, 'This Live is not active.')
+    const deleted = await client.query(
+      `DELETE FROM live_stream_likes WHERE stream_id=$1 AND user_id=$2`,
+      [streamId, userId],
+    )
+    if (deleted.rowCount > 0) {
+      likedByMe = false
+    } else {
+      await client.query(
+        `INSERT INTO live_stream_likes (stream_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+        [streamId, userId],
+      )
+      likedByMe = true
+    }
+    const { rows: totals } = await client.query(
+      `SELECT COUNT(*)::int AS likes FROM live_stream_likes WHERE stream_id=$1`,
+      [streamId],
+    )
+    likes = totals[0]?.likes || 0
+    await client.query('COMMIT')
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {})
+    throw err
+  } finally {
+    client.release()
+  }
   emitLiveEvent(streamId, 'likes', { likes })
-  return { likes, liked_by_me: true }
+  return { likes, liked_by_me: likedByMe }
+}
+
+export async function recordShare(userId, body) {
+  const streamId = requireUuid(body.stream_id, 'stream_id')
+  const method = String(body.method || 'link').trim().toLowerCase()
+  if (!SHARE_METHODS.has(method)) throw liveError(400, 'Unsupported share method.')
+
+  const { rows: installed } = await query(`SELECT to_regclass('live_stream_shares') IS NOT NULL AS ok`)
+  if (!installed[0]?.ok) throw liveError(503, 'Apply the Live interactions migration in Admin first.')
+
+  const { rows } = await query(`SELECT id, talent_id, status FROM live_streams WHERE id=$1`, [streamId])
+  const stream = rows[0]
+  if (!stream) throw liveError(404, 'Live stream not found.')
+  if (['ended', 'failed'].includes(stream.status)) throw liveError(409, 'This Live has already ended.')
+
+  await query(
+    `INSERT INTO live_stream_shares (stream_id, user_id, method)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (stream_id, user_id, shared_on) DO NOTHING`,
+    [streamId, userId, method],
+  )
+
+  if (stream.talent_id === userId) {
+    const { rows: totals } = await query(
+      `SELECT COUNT(*)::int AS share_count FROM live_stream_shares WHERE stream_id=$1`,
+      [streamId],
+    )
+    return { shared: true, share_count: Number(totals[0]?.share_count || 0) }
+  }
+  return { shared: true }
+}
+
+export async function sendPrivateEmoji(userId, body) {
+  const streamId = requireUuid(body.stream_id, 'stream_id')
+  const emoji = String(body.emoji || '').trim()
+  if (!PRIVATE_EMOJI_SET.has(emoji)) throw liveError(400, 'Choose one of the curated Live reaction emojis.')
+
+  const { rows: installed } = await query(`SELECT to_regclass('live_private_emojis') IS NOT NULL AS ok`)
+  if (!installed[0]?.ok) throw liveError(503, 'Apply the Live interactions migration in Admin first.')
+
+  const { rows } = await query(`SELECT id, talent_id, status FROM live_streams WHERE id=$1`, [streamId])
+  const stream = rows[0]
+  if (!stream) throw liveError(404, 'Live stream not found.')
+  if (!['live', 'reconnecting'].includes(stream.status)) {
+    throw liveError(409, 'Private emojis can only be sent while the Talent is live.')
+  }
+  if (stream.talent_id === userId) throw liveError(400, 'You cannot send private emojis to your own Live.')
+
+  await checkNotBlocked(userId, stream.talent_id)
+
+  const { rows: rate } = await query(
+    `SELECT COUNT(*)::int AS n FROM live_private_emojis
+     WHERE stream_id=$1 AND sender_id=$2 AND created_at > NOW() - INTERVAL '10 minutes'`,
+    [streamId, userId],
+  )
+  if (Number(rate[0]?.n || 0) >= 40) throw liveError(429, 'Slow down on emoji reactions for a moment.')
+
+  const { rows: inserted } = await query(
+    `INSERT INTO live_private_emojis (stream_id, sender_id, talent_id, emoji)
+     VALUES ($1, $2, $3, $4)
+     RETURNING id, emoji, created_at`,
+    [streamId, userId, stream.talent_id, emoji],
+  )
+  return { ok: true, reaction: inserted[0] }
+}
+
+export async function sendPrivateInquiry(userId, body) {
+  const streamId = requireUuid(body.stream_id, 'stream_id')
+  const text = cleanText(body.body, 500, 'Private inquiry message')
+  const quickQuestionId = body.quick_question_id ? String(body.quick_question_id).trim().slice(0, 64) : null
+
+  const caps = await getInteractionCapabilities()
+  if (!caps.inquiries) throw liveError(503, 'Apply the Live interactions migration in Admin first.')
+
+  const { rows } = await query(`SELECT id, talent_id, title, category, status FROM live_streams WHERE id=$1`, [streamId])
+  const stream = rows[0]
+  if (!stream) throw liveError(404, 'Live stream not found.')
+  if (!['starting', 'live', 'reconnecting'].includes(stream.status)) {
+    throw liveError(409, 'Private inquiries are closed because this Live has ended.')
+  }
+  if (stream.talent_id === userId) throw liveError(400, 'You cannot send an inquiry to your own Live.')
+
+  await checkNotBlocked(userId, stream.talent_id)
+
+  const { rows: rate } = await query(
+    `SELECT COUNT(*)::int AS n FROM live_private_inquiries
+     WHERE sender_id=$1 AND created_at > NOW() - INTERVAL '1 hour'`,
+    [userId],
+  )
+  if (Number(rate[0]?.n || 0) >= 20) throw liveError(429, 'Too many private inquiries in the past hour. Try again shortly.')
+
+  const hostContext = await loadHostContext(stream, caps)
+  if (quickQuestionId && !hostContext.quick_questions.some((q) => q.id === quickQuestionId)) {
+    throw liveError(400, 'That quick question does not match this Live session.')
+  }
+
+  const { rows: inserted } = await query(
+    `INSERT INTO live_private_inquiries (stream_id, sender_id, talent_id, body, quick_question_id, session_context)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+     RETURNING id, stream_id, sender_id, talent_id, body, quick_question_id, session_context, reply_body, replied_at, created_at`,
+    [streamId, userId, stream.talent_id, text, quickQuestionId, JSON.stringify(hostContext.session_context)],
+  )
+  const inquiry = inserted[0]
+
+  const { rows: senderRows } = await query(`SELECT username, full_name FROM users WHERE id=$1`, [userId])
+  const senderLabel = senderRows[0]?.full_name || (senderRows[0]?.username ? `@${senderRows[0].username}` : 'A viewer')
+
+  await notifyUser({
+    userId: stream.talent_id,
+    type: 'live_inquiry',
+    title: `Private Live inquiry from ${senderLabel}`,
+    body: text.slice(0, 140),
+    linkUrl: `/live/stage/${streamId}`,
+    metadata: { stream_id: streamId, inquiry_id: inquiry.id, quick_question_id: quickQuestionId },
+  })
+
+  return { inquiry }
+}
+
+export async function replyPrivateInquiry(userId, body) {
+  const streamId = requireUuid(body.stream_id, 'stream_id')
+  const inquiryId = requireUuid(body.inquiry_id, 'inquiry_id')
+  const replyBody = cleanText(body.reply_body, 500, 'Private reply')
+
+  const { rows: installed } = await query(`SELECT to_regclass('live_private_inquiries') IS NOT NULL AS ok`)
+  if (!installed[0]?.ok) throw liveError(503, 'Apply the Live interactions migration in Admin first.')
+
+  const { rows: streamRows } = await query(`SELECT id, talent_id, title FROM live_streams WHERE id=$1`, [streamId])
+  const stream = streamRows[0]
+  if (!stream) throw liveError(404, 'Live stream not found.')
+  if (stream.talent_id !== userId) throw liveError(403, 'Only the Live host can reply to private inquiries.')
+
+  const { rows: updated } = await query(
+    `UPDATE live_private_inquiries
+     SET reply_body = $4, replied_at = NOW()
+     WHERE id = $1 AND stream_id = $2 AND talent_id = $3
+     RETURNING id, stream_id, sender_id, talent_id, body, quick_question_id, session_context, reply_body, replied_at, created_at`,
+    [inquiryId, streamId, userId, replyBody],
+  )
+  const inquiry = updated[0]
+  if (!inquiry) throw liveError(404, 'Private inquiry not found.')
+
+  await notifyUser({
+    userId: inquiry.sender_id,
+    type: 'live_inquiry_reply',
+    title: `Host replied to your Live inquiry`,
+    body: replyBody.slice(0, 140),
+    linkUrl: `/live/stage/${streamId}`,
+    metadata: { stream_id: streamId, inquiry_id: inquiry.id },
+  })
+
+  return { inquiry }
+}
+
+export async function toggleKeepUp(userId, body) {
+  const streamId = requireUuid(body.stream_id, 'stream_id')
+  const { rows: streamRows } = await query(`SELECT id, talent_id FROM live_streams WHERE id=$1`, [streamId])
+  const stream = streamRows[0]
+  if (!stream) throw liveError(404, 'Live stream not found.')
+  if (stream.talent_id === userId) throw liveError(400, 'You cannot KeepUp with yourself.')
+
+  const { rows: meta } = await query(
+    `SELECT to_regclass('subscriber_follows') IS NOT NULL AS follows, to_regclass('associate_links') IS NOT NULL AS links`,
+  )
+  if (!meta[0]?.follows || !meta[0]?.links) {
+    throw liveError(503, 'Apply the Associates & Inbox migration in Admin first.')
+  }
+
+  const { rows: existing } = await query(
+    `SELECT 1 FROM subscriber_follows WHERE follower_id = $1 AND followed_id = $2 LIMIT 1`,
+    [userId, stream.talent_id],
+  )
+  const wasFollowing = existing.length > 0
+  await associatesAction(userId, {
+    action: wasFollowing ? 'associate_unfollow' : 'associate_follow',
+    other_id: stream.talent_id,
+  })
+  const { rows: countRows } = await query(
+    `SELECT COUNT(*)::int AS count FROM subscriber_follows WHERE followed_id = $1`,
+    [stream.talent_id],
+  )
+  return {
+    keeping_up: !wasFollowing,
+    keepup_count: Number(countRows[0]?.count || 0),
+  }
 }
 
 export async function sendSupport(userId, body) {
