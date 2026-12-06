@@ -1,7 +1,7 @@
 import {getClient} from './db.js'
 import {bookingError,requireBookingId} from './bookingRules.js'
 import {notifyUser} from './notifications.js'
-import {emitMyDealsEvent} from './myDeals.js'
+import {emitMyDealsEvent, upsertDealReadState} from './myDeals.js'
 
 export async function cancelUnfundedDeal(userId,dealId,reason){
   requireBookingId(dealId)
@@ -26,6 +26,7 @@ export async function cancelUnfundedDeal(userId,dealId,reason){
       throw bookingError(503,'Apply the Deal Cancellation Records migration in Admin first.')
     await client.query("UPDATE escrows SET status='cancelled',contacts_unlocked=FALSE,messages_updated_at=NOW() WHERE id=$1",[dealId])
     await client.query(`INSERT INTO deal_cancellation_records(escrow_id,cancelled_by,reason) VALUES($1,$2,$3)`,[dealId,userId,note])
+    await upsertDealReadState(client.query.bind(client), userId, 'escrow', dealId)
     await client.query('COMMIT')
   }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error}
   finally{client.release()}

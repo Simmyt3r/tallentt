@@ -4,6 +4,7 @@ import { creditWallet } from './wallet.js'
 import { bookGigRelease } from './gigFees.js'
 import {awardCompletedBooking} from './verifiedMilestones.js'
 import { dispatchStoredNotifications } from './pushNotifications.js'
+import { emitMyDealsEvent, upsertDealReadState } from './myDeals.js'
 
 const titles = {
   submit_delivery: 'Work submitted for review', request_revision: 'Revisions requested',
@@ -45,6 +46,7 @@ export async function bookingLifecycle(userId, escrowId, action, body = {}, admi
   }
   const client = await getClient()
   let result
+  let participants = null
   const pushNotifications=[]
   try {
     await client.query('BEGIN')
@@ -169,12 +171,19 @@ export async function bookingLifecycle(userId, escrowId, action, body = {}, admi
       )
       pushNotifications.push(...adminNotifications)
     }
+    if (!adminAction) {
+      await upsertDealReadState(client.query.bind(client), userId, 'escrow', escrowId)
+    }
     await client.query('COMMIT')
+    participants = [escrow.client_id, escrow.talent_id]
     result = { escrow: publicState(updated[0]), alreadyProcessed: false }
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {})
     throw err
-  } finally { client.release() }
+  } finally {
+    client.release()
+    if (participants) emitMyDealsEvent(participants, `booking_${action}`)
+  }
   if(pushNotifications.length)await dispatchStoredNotifications(pushNotifications)
   return result
 }

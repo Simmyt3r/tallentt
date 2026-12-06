@@ -21,8 +21,15 @@ export function canShareContacts(escrow) {
 }
 
 export function assertPriceEditable(escrow) {
+  if (['cancelled', 'refunded'].includes(escrow.status)
+    || ['rejected', 'withdrawn'].includes(escrow.application_status)) {
+    throw bookingError(409, 'This deal is closed or cancelled and can no longer be negotiated.')
+  }
   if (escrow.status !== 'not_funded' || escrow.checkout_locked_at) {
     throw bookingError(409, 'The price is locked for payment. This booking can no longer be negotiated.')
+  }
+  if (escrow.agreed_at || escrow.application_status === 'accepted') {
+    throw bookingError(409, 'This deal is already sealed and can no longer be negotiated.')
   }
 }
 
@@ -39,10 +46,17 @@ export function assertNegotiable(escrow) {
 export function assertOfferWithinRange(escrow, amount) {
   requireAmount(amount)
   if (escrow.price_type !== 'range') return amount
-  const min = Number(escrow.price_min)
-  const max = Number(escrow.price_max)
-  if ((Number.isFinite(min) && amount < min) || (Number.isFinite(max) && amount > max)) {
-    throw bookingError(409, `Offer must stay within the Hat range of ${min.toLocaleString()} – ${max.toLocaleString()}.`)
+  const min = escrow.price_min == null ? null : Number(escrow.price_min)
+  const max = escrow.price_max == null ? null : Number(escrow.price_max)
+  const hasMin = min != null && Number.isFinite(min)
+  const hasMax = max != null && Number.isFinite(max)
+  if ((hasMin && amount < min) || (hasMax && amount > max)) {
+    const rangeLabel = hasMin && hasMax
+      ? `${min.toLocaleString()} – ${max.toLocaleString()}`
+      : hasMin
+        ? `at least ${min.toLocaleString()}`
+        : `at most ${max.toLocaleString()}`
+    throw bookingError(409, `Offer must stay within the Hat range (${rangeLabel}).`)
   }
   return amount
 }

@@ -5,6 +5,7 @@ import { identityFromRow } from '../lib/profile.js'
 import UserIdentity from './UserIdentity.jsx'
 
 export const workLabels = {
+  awaiting_funding: 'Awaiting escrow funding',
   awaiting_start: 'Awaiting start QR scan',
   in_progress: 'Work in progress',
   submitted: 'Awaiting delivery review',
@@ -13,6 +14,7 @@ export const workLabels = {
   disputed: 'Dispute under review',
   completed: 'Completed',
   refunded: 'Remaining escrow refunded',
+  cancelled: 'Cancelled before funding',
 }
 
 export const eventLabels = {

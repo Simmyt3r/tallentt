@@ -147,8 +147,8 @@ export default async function handler(req, res) {
       portfolio,
       gallery,
       hats: {
-        talent: hats.filter((h) => h.role === 'talent').map((h) => ({ id: h.id, hat_title: h.hat_title, category: h.category })),
-        client: hats.filter((h) => h.role !== 'talent').map((h) => ({ id: h.id, hat_title: h.hat_title, category: h.category })),
+        talent: hats.filter((h) => h.role === 'talent').map((h) => ({ id: h.id, hat_title: h.hat_title, category: h.category, role: h.role })),
+        client: hats.filter((h) => h.role === 'client').map((h) => ({ id: h.id, hat_title: h.hat_title, category: h.category, role: h.role })),
       },
     })
   } catch (err) {

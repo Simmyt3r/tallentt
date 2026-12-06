@@ -5,7 +5,7 @@ import { creditWallet } from './wallet.js'
 import { bookGigRelease } from './gigFees.js'
 import {awardCompletedBooking} from './verifiedMilestones.js'
 import {gigReleaseFee} from '../../shared/monetization.js'
-import { emitMyDealsEvent } from './myDeals.js'
+import { emitMyDealsEvent, upsertDealReadState } from './myDeals.js'
 import { dispatchStoredNotifications } from './pushNotifications.js'
 
 const TOKEN_LIFETIME_MINUTES = 5
@@ -62,6 +62,7 @@ export async function shareBookingQr(userId,escrowId,token){
         'The client sent a payment code. Open the deal and confirm it when you are ready.',
         `/deals/${escrowId}?role=talent`,JSON.stringify({escrow_id:escrowId,stage,event:'qr_shared'})])
     }
+    await upsertDealReadState(client.query.bind(client), userId, 'escrow', escrowId)
     await client.query('COMMIT')
     result={sent:true,alreadySent:!messages.length,stage,expiresAt:current.expires_at}
   }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error}
@@ -251,6 +252,7 @@ export async function redeemBookingQr(userId, escrowId, token) {
       )
       if (notificationRows[0]) pushNotifications.push(notificationRows[0])
     }
+    await upsertDealReadState(client.query.bind(client), userId, 'escrow', escrowId)
     await client.query('COMMIT')
     participants = [escrow.client_id, escrow.talent_id]
     result = { escrow: { id: updated[0].id, status: updated[0].status,

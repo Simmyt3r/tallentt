@@ -6,6 +6,7 @@ import { creditWallet, debitWallet } from './wallet.js'
 import { notifyEscrowSecured } from './notifications.js'
 import {ensureCommissionLedger} from './commissionLedger.js'
 import { GIG_FEE_BPS, gigQuote } from '../../shared/monetization.js'
+import { emitMyDealsEvent, upsertDealReadState } from './myDeals.js'
 
 function assertNegotiationSettled(escrow) {
   if ((escrow.price_type === 'range' || escrow.price_negotiable === true) && !escrow.agreed_at) {
@@ -21,6 +22,9 @@ export async function prepareCheckout(userId, escrowId, expectedAmount) {
   return withBooking(userId, escrowId, async (client, escrow) => {
     if (escrow.client_id !== userId) throw bookingError(403, 'Only the client can fund this booking.')
     if (escrow.status !== 'not_funded') throw bookingError(409, 'This booking is no longer awaiting payment.')
+    if (escrow.application_id && escrow.application_status !== 'accepted') {
+      throw bookingError(409, 'This application must be accepted before funding escrow.')
+    }
     if (!escrow.contacts_unlocked) throw bookingError(409, 'The talent must accept this booking request before payment.')
     assertNegotiationSettled(escrow)
     assertExpectedAmount(escrow, expectedAmount)
@@ -40,6 +44,9 @@ export async function payBookingWithWallet(userId, escrowId, expectedAmount) {
   const result = await withBooking(userId, escrowId, async (client, escrow) => {
     if (escrow.client_id !== userId) throw bookingError(403, 'Only the client can fund this booking.')
     if (escrow.status !== 'not_funded') throw bookingError(409, 'This booking is no longer awaiting payment.')
+    if (escrow.application_id && escrow.application_status !== 'accepted') {
+      throw bookingError(409, 'This application must be accepted before funding escrow.')
+    }
     if (!escrow.contacts_unlocked) throw bookingError(409, 'The talent must accept this booking request before payment.')
     assertNegotiationSettled(escrow)
     assertExpectedAmount(escrow, expectedAmount)
@@ -76,9 +83,11 @@ export async function payBookingWithWallet(userId, escrowId, expectedAmount) {
         (escrow_id,stage,gross_released,fee_amount,rate_bps)
         VALUES($1,'sealed',$2,$3,$4)`,[escrow.id,quote.gigAmount,quote.platformFee,GIG_FEE_BPS])
     }
+    await upsertDealReadState(client.query.bind(client), userId, 'escrow', escrow.id)
     return { escrow: rows[0], checkout: quote }
   })
   await notifyEscrowSecured(escrowId)
+  emitMyDealsEvent([userId, result.escrow.talent_id], 'escrow_secured')
   return result
 }
 
@@ -98,9 +107,10 @@ export async function applyVerifiedLegacyBookingCharge({ escrowId, reference, tx
     await client.query('BEGIN')
 
     const { rows } = await client.query(
-      `SELECT e.*, h.price_type, h.price_negotiable
+      `SELECT e.*, h.price_type, h.price_negotiable, a.status AS application_status
        FROM escrows e
        JOIN hats h ON h.id = e.hat_id
+       LEFT JOIN applications a ON a.id = e.application_id
        WHERE e.id = $1
        FOR UPDATE OF e`,
       [escrowId],
@@ -120,6 +130,9 @@ export async function applyVerifiedLegacyBookingCharge({ escrowId, reference, tx
 
     if (escrow.status !== 'not_funded') {
       throw bookingError(409, 'This booking is no longer awaiting payment.')
+    }
+    if (escrow.application_id && escrow.application_status !== 'accepted') {
+      throw bookingError(409, 'This application must be accepted before funding escrow.')
     }
     if (!escrow.contacts_unlocked) {
       throw bookingError(409, 'The talent must accept this booking request before payment.')
@@ -204,6 +217,9 @@ export async function applyVerifiedLegacyBookingCharge({ escrowId, reference, tx
     client.release()
   }
 
-  if (!result.alreadyProcessed) await notifyEscrowSecured(escrowId)
+  if (!result.alreadyProcessed) {
+    await notifyEscrowSecured(escrowId)
+    emitMyDealsEvent([result.escrow.client_id, result.escrow.talent_id], 'escrow_secured')
+  }
   return result
 }

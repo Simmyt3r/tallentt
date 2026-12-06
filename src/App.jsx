@@ -113,6 +113,7 @@ export default function App() {
     <Route path="/messages" element={<LegacyInboxRedirect tab="bento" />} />
     <Route path="/chats" element={<LegacyInboxRedirect tab="associates" />} />
     <Route path="/negotiations" element={<ProtectedRoute><Negotiations /></ProtectedRoute>} />
+    <Route path="/negotiations/:escrowId" element={<ProtectedRoute><Negotiations /></ProtectedRoute>} />
     <Route path="/notifications" element={<ProtectedRoute><Notifications /></ProtectedRoute>} />
     <Route path="/showroom/:postId?" element={<GuestOrMemberRoute guest={<GuestShowroomView/>}><ShowroomPage /></GuestOrMemberRoute>} />
     <Route path="/my-hats" element={<ProtectedRoute><MyHats /></ProtectedRoute>} />
@@ -122,6 +123,7 @@ export default function App() {
     <Route path="/profile/:username" element={<GuestOrMemberRoute guest={<GuestProfile/>}><PublicProfile /></GuestOrMemberRoute>} />
     <Route path="/work-pass/verify" element={<ProtectedRoute><VerifyWorkPass /></ProtectedRoute>} />
     <Route path="/deals" element={<ProtectedRoute><MyDeals /></ProtectedRoute>} />
+    <Route path="/deals/application/:dealId" element={<ProtectedRoute><DealDetails dealKind="application" /></ProtectedRoute>} />
     <Route path="/deals/:dealId" element={<ProtectedRoute><DealDetails /></ProtectedRoute>} />
     <Route path="/deals/:dealId/agreement" element={<ProtectedRoute><DealAgreement /></ProtectedRoute>} />
     <Route path="/deals/verify-agreement" element={<VerifyDealAgreement />} />

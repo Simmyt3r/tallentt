@@ -23,7 +23,7 @@ import { applyVerifiedLegacyBookingCharge } from '../_lib/bookingCheckout.js'
 import { notifyWithdrawalFailed, notifyWithdrawalStarted } from '../_lib/notifications.js'
 import { getConversations, getNegotiations, getThread, threadAction, hideConversation } from '../_lib/bookingThreads.js'
 import { bookingError, requireBookingId, requireAmount, messageText } from '../_lib/bookingRules.js'
-import { emitMyDealsEvent, getMyDeals, getMyDealsCount, getMyDealsPage, respondBookingRequest, writeBookingCreatedNotifications } from '../_lib/myDeals.js'
+import { emitMyDealsEvent, getApplicationDealDetail, getMyDeals, getMyDealsCount, getMyDealsPage, markAllDealsRead, markDealRead, respondBookingRequest, writeBookingCreatedNotifications } from '../_lib/myDeals.js'
 import { dispatchStoredNotifications } from '../_lib/pushNotifications.js'
 
 export default async function handler(req, res) {
@@ -85,7 +85,17 @@ export default async function handler(req, res) {
         return json(res, 200, await getNegotiations(session.sub, url.searchParams.get('before')))
       }
       if (url.searchParams.get('messages') === '1') {
-        return json(res, 200, await getThread(session.sub, url.searchParams.get('escrow_id'), url.searchParams.get('before'), url.searchParams.get('events_before')))
+        return json(res, 200, await getThread(session.sub, url.searchParams.get('escrow_id'), url.searchParams.get('before'), url.searchParams.get('events_before'), {
+          markRead: url.searchParams.get('mark_read') === '1',
+        }))
+      }
+      if (url.searchParams.get('application_detail') === '1') {
+        const markRead = url.searchParams.get('mark_read') === '1'
+        const appDetail = await getApplicationDealDetail(session.sub, url.searchParams.get('application_id'), { markRead })
+        if (appDetail.escrowId) {
+          return json(res, 200, await getThread(session.sub, appDetail.escrowId, url.searchParams.get('before'), url.searchParams.get('events_before'), { markRead }))
+        }
+        return json(res, 200, appDetail)
       }
       if (url.searchParams.get('landing_context') === '1') {
         const { rows } = await query(
@@ -102,13 +112,18 @@ export default async function handler(req, res) {
         return json(res, 200, await getMyDealsCount(session.sub))
       }
       if (url.searchParams.get('deals') === '1') {
+        const filter = url.searchParams.get('filter')
+        const search = url.searchParams.get('q') ?? url.searchParams.get('search') ?? ''
         const role = url.searchParams.get('role')
         const tab = url.searchParams.get('tab')
-        if (role && tab) {
+        const before = url.searchParams.get('before')
+        if (filter || search || before || role || tab || url.searchParams.get('unified') === '1') {
           return json(res, 200, await getMyDealsPage(session.sub, {
-            role,
-            tab,
-            before: url.searchParams.get('before'),
+            filter: filter || null,
+            search,
+            role: role || 'all',
+            tab: tab || null,
+            before,
           }))
         }
         return json(res, 200, await getMyDeals(session.sub))
@@ -206,6 +221,12 @@ export default async function handler(req, res) {
     if (body.action === 'respond_booking') {
       return json(res, 200, await respondBookingRequest(session.sub, body.escrow_id, body.status))
     }
+    if (body.action === 'mark_deal_read') {
+      return json(res, 200, await markDealRead(session.sub, body.deal_kind, body.deal_id))
+    }
+    if (body.action === 'mark_all_deals_read') {
+      return json(res, 200, await markAllDealsRead(session.sub))
+    }
 
     // Wallet actions — dispatched by body.action, same pattern as the
     // fund/release split in api/escrows/[id]/[action].js, kept in this
@@ -231,6 +252,9 @@ export default async function handler(req, res) {
 
 async function createBooking(userId, hatId, proposal = {}) {
   const client = await getClient()
+  let escrow
+  let alreadyExists = false
+  let notificationBooking = null
   try {
     await client.query('BEGIN')
     // Serialize creation for this hat, including double taps and retries.
@@ -240,17 +264,21 @@ async function createBooking(userId, hatId, proposal = {}) {
     if (!hat.active || hat.role !== 'talent') throw bookingError(400, 'Only active talent hats can be booked.')
     if (hat.user_id === userId) throw bookingError(400, "You can't book your own hat.")
     if (hat.currency !== 'NGN') throw bookingError(400, 'Booking payments currently support NGN only.')
+    const isNegotiable = hat.price_type === 'range' || Boolean(hat.price_negotiable)
+    if (!isNegotiable && proposal.proposedAmount != null && proposal.proposedAmount !== '') {
+      throw bookingError(409, 'This Hat has a fixed, non-negotiable price.')
+    }
     const { rows: existing } = await client.query(
       `SELECT * FROM escrows WHERE hat_id = $1 AND client_id = $2 AND status IN ('not_funded', 'secured')
        ORDER BY created_at DESC LIMIT 1`, [hatId, userId],
     )
-    let escrow = existing[0]
+    escrow = existing[0]
     if (!escrow) {
       await assertShowroomInquiryAllowed(hat.user_id,userId,client.query.bind(client))
       const amount = Number(hat.price_type === 'range' ? hat.price_min : hat.rate)
       if (!Number.isInteger(amount) || amount <= 0) throw bookingError(400, 'This Hat has no price set yet.')
       const payUnit = hat.rate_unit === 'custom' ? hat.rate_unit_custom : hat.rate_unit
-      const agreedAt = hat.price_type === 'range' ? null : new Date()
+      const agreedAt = isNegotiable ? null : new Date()
       const { rows } = await client.query(
         `INSERT INTO escrows (hat_id, client_id, talent_id, amount, request_kind, currency, pay_unit, agreed_at)
          VALUES ($1, $2, $3, $4, 'booking', $5, $6, $7) RETURNING *`,
@@ -258,10 +286,15 @@ async function createBooking(userId, hatId, proposal = {}) {
       )
       escrow = rows[0]
 
-      if (hat.price_type === 'range' && proposal.proposedAmount != null) {
+      if (isNegotiable && proposal.proposedAmount != null && proposal.proposedAmount !== '') {
         const proposedAmount = requireAmount(Number(proposal.proposedAmount))
-        if (proposedAmount < Number(hat.price_min) || proposedAmount > Number(hat.price_max)) {
-          throw bookingError(409, 'Your proposal must stay within the Hat price range.')
+        if (hat.price_type === 'range') {
+          const min = hat.price_min == null ? null : Number(hat.price_min)
+          const max = hat.price_max == null ? null : Number(hat.price_max)
+          if ((min != null && Number.isFinite(min) && proposedAmount < min)
+            || (max != null && Number.isFinite(max) && proposedAmount > max)) {
+            throw bookingError(409, 'Your proposal must stay within the Hat price range.')
+          }
         }
         const proposalText = messageText(typeof proposal.proposalMessage === 'string' ? proposal.proposalMessage : '', escrow, false)
         await client.query(
@@ -273,27 +306,27 @@ async function createBooking(userId, hatId, proposal = {}) {
         await client.query('UPDATE escrows SET messages_updated_at = NOW() WHERE id = $1', [escrow.id])
       }
     }
-    const alreadyExists = Boolean(existing[0])
-    let notificationBooking = null
+    alreadyExists = Boolean(existing[0])
     if (!alreadyExists) {
       notificationBooking = await writeBookingCreatedNotifications(client, escrow.id)
     }
 
     await client.query('COMMIT')
-    if (notificationBooking) {
-      await dispatchStoredNotifications(notificationBooking.pushNotifications)
-      emitMyDealsEvent(
-        [notificationBooking.client_id, notificationBooking.talent_id],
-        'booking_requested',
-      )
-    }
-    return { escrow, already_exists: alreadyExists }
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {})
     throw err
   } finally {
     client.release()
   }
+
+  if (notificationBooking) {
+    await dispatchStoredNotifications(notificationBooking.pushNotifications)
+    emitMyDealsEvent(
+      [notificationBooking.client_id, notificationBooking.talent_id],
+      'booking_requested',
+    )
+  }
+  return { escrow, already_exists: alreadyExists }
 }
 
 // POST /api/escrows { action: 'topup', reference } — client already ran

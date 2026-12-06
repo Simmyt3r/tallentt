@@ -23,8 +23,49 @@ if (!process.env.JWT_SECRET) {
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 const distDir = resolve(__dirname, 'dist')
 const isProd = process.env.NODE_ENV === 'production'
-const port = Number(process.env.PORT) || 3000
-const host = '0.0.0.0'
+
+function readCliOption(names) {
+  const args = process.argv.slice(2)
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i]
+    for (const name of names) {
+      if (arg === name) {
+        const next = args[i + 1]
+        if (next && !next.startsWith('-')) return next
+        return true
+      }
+      if (arg.startsWith(`${name}=`)) {
+        return arg.slice(name.length + 1)
+      }
+    }
+  }
+  return null
+}
+
+function resolvePort() {
+  const cliPort = Number(readCliOption(['--port', '-p']))
+  if (Number.isInteger(cliPort) && cliPort > 0) return cliPort
+
+  const envPort = Number(process.env.PORT)
+  const nginxPort = Number(process.env.NGINX_PORT)
+  if (Number.isInteger(envPort) && envPort > 0 && envPort !== nginxPort) {
+    return envPort
+  }
+
+  const defaultAppPort = Number(process.env.DEFAULT_APP_PORT)
+  if (Number.isInteger(defaultAppPort) && defaultAppPort > 0) return defaultAppPort
+  return 3000
+}
+
+function resolveHost() {
+  const cliHost = readCliOption(['--host', '-H'])
+  if (typeof cliHost === 'string' && cliHost.trim()) return cliHost.trim()
+  if (cliHost === true) return '0.0.0.0'
+  return process.env.HOST || '0.0.0.0'
+}
+
+const port = resolvePort()
+const host = resolveHost()
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -140,7 +181,7 @@ async function start() {
   if (!isProd) {
     const { createServer } = await import('vite')
     vite = await createServer({
-      server: { middlewareMode: true, allowedHosts: true, hmr: false },
+      server: { middlewareMode: true, allowedHosts: true, hmr: false, ws: false },
       appType: 'spa',
     })
   }
@@ -179,8 +220,12 @@ async function start() {
   })
 
   const shutdown = async () => {
-    await new Promise((resolveClose) => server.close(resolveClose))
-    if (vite) await vite.close()
+    server.closeIdleConnections?.()
+    await Promise.race([
+      new Promise((resolveClose) => server.close(resolveClose)),
+      new Promise((resolveTimeout) => setTimeout(resolveTimeout, 1500)),
+    ])
+    if (vite) await vite.close().catch(() => {})
     process.exit(0)
   }
   process.once('SIGTERM', shutdown)

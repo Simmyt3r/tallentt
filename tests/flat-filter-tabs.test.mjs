@@ -17,7 +17,7 @@ test('shared filters match the flat underlined My Profile style', () => {
 
 test('all app-wide list filters use shared borderless tabs and preserve state', () => {
   const cases = [
-    ['src/pages/MyDeals.jsx', /aria-pressed=\{tab === value\}/],
+    ['src/pages/MyDeals.jsx', /aria-pressed=\{!legacyTab && activeFilter === value\}/],
     ['src/pages/Negotiations.jsx', /aria-selected=\{activeTab === tab\}/],
     ['src/pages/DisputeCenter.jsx', /aria-pressed=\{filter === status\}/],
     ['src/pages/Notifications.jsx', /aria-selected=\{currentLane===id\}/],
@@ -39,7 +39,7 @@ test('all app-wide list filters use shared borderless tabs and preserve state', 
 })
 
 test('search, transaction and navigation functionality is retained', () => {
-  assert.match(read('src/pages/MyDeals.jsx'), /onClick=\{\(\) => setView\(role, value\)\}/)
+  assert.match(read('src/pages/MyDeals.jsx'), /onClick=\{\(\) => setFilter\(value\)\}/)
   assert.match(read('src/components/Showroom.jsx'), /onChange=\{\(event\) => setCategory\(event.target.value\)\}/)
   assert.match(read('src/pages/Notifications.jsx'), /onClick=\{\(\)=>setParams\(\{lane:id\}\)\}/)
   assert.match(read('src/pages/Inbox.jsx'), /onClick=\{\(\) => setFilter\(key\)\}/)

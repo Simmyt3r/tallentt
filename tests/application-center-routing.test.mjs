@@ -12,12 +12,16 @@ test('My Hats no longer owns application review UI', async () => {
   assert.doesNotMatch(source, /respondToApplication/)
 })
 
-test('My Deals owns incoming and outgoing applications and bookings', async () => {
+test('My Deals owns unified applications and bookings in one inbox', async () => {
   const source = await read('src/pages/MyDeals.jsx')
-  assert.match(source, /value==='talent'\?'Talent':'Client'/)
-  assert.match(source, /Deal role modes/)
-  assert.match(source, /\['incoming', 'Incoming'\]/)
-  assert.match(source, /\['outgoing', 'Outgoing'\]/)
+  assert.match(source, /Deal status filters/)
+  assert.match(source, /\['all', 'All'\]/)
+  assert.match(source, /\['booking', 'Booking'\]/)
+  assert.match(source, /\['application', 'Application'\]/)
+  assert.match(source, /\['negotiating', 'Negotiating'\]/)
+  assert.match(source, /\['sealed', 'Sealed'\]/)
+  assert.match(source, /\['unread', 'Unread'\]/)
+  assert.match(source, /\['cancelled', 'Cancelled'\]/)
   assert.match(source, /respondToApplication\(item\.hat_id, item\.application_id, status\)/)
   assert.match(source, /respondToBooking\(item\.id, status\)/)
 })
@@ -33,7 +37,7 @@ test('API exposes a unified deals projection from applications and escrows', asy
   assert.match(server, /getMyDealsPage/)
   assert.match(server, /getMyDealsCount/)
   assert.match(route, /getMyDealsPage\(session\.sub/)
-  assert.match(client, /getMyDealsPage:/)
+  assert.match(client, /getMyDealsPage/)
   assert.match(client, /getMyDealsCount:/)
 })
 

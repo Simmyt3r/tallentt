@@ -394,8 +394,35 @@ export const api = {
   getMyDisputes: () => request('/api/escrows?my_disputes=1'),
   getMyDealsCount: () => request('/api/escrows?deals_count=1'),
   getLandingContext: () => request('/api/escrows?landing_context=1'),
-  getMyDealsPage: (role, tab, before) => request(`/api/escrows?deals=1&role=${encodeURIComponent(role)}&tab=${encodeURIComponent(tab)}${before ? `&before=${encodeURIComponent(before)}` : ''}`, { cache: 'no-store' }),
-  getDealDetail: (id) => request(`/api/escrows?messages=1&escrow_id=${encodeURIComponent(id)}`, { cache: 'no-store' }),
+  getMyDealsPage: (options = {}, legacyTab = null, legacyBefore = null) => {
+    const queryParams = new URLSearchParams({ deals: '1', unified: '1' })
+    if (typeof options === 'string') {
+      queryParams.set('role', options)
+      if (legacyTab) queryParams.set('tab', legacyTab)
+      if (legacyBefore) queryParams.set('before', legacyBefore)
+    } else if (options && typeof options === 'object') {
+      if (options.filter) queryParams.set('filter', options.filter)
+      if (options.search) queryParams.set('q', options.search)
+      if (options.role) queryParams.set('role', options.role)
+      if (options.tab) queryParams.set('tab', options.tab)
+      if (options.before) queryParams.set('before', options.before)
+    }
+    return request(`/api/escrows?${queryParams.toString()}`, { cache: 'no-store' })
+  },
+  markDealRead: (dealKind, dealId) =>
+    request('/api/escrows', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'mark_deal_read', deal_kind: dealKind, deal_id: dealId }),
+    }),
+  markAllDealsRead: () =>
+    request('/api/escrows', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'mark_all_deals_read' }),
+    }),
+  getDealDetail: (id, { markRead = true } = {}) =>
+    request(`/api/escrows?messages=1&escrow_id=${encodeURIComponent(id)}${markRead ? '&mark_read=1' : ''}`, { cache: 'no-store' }),
+  getApplicationDetail: (applicationId, { markRead = true } = {}) =>
+    request(`/api/escrows?application_detail=1&application_id=${encodeURIComponent(applicationId)}${markRead ? '&mark_read=1' : ''}`, { cache: 'no-store' }),
   respondToBooking: (escrowId, status) =>
     request('/api/escrows', {
       method: 'POST',

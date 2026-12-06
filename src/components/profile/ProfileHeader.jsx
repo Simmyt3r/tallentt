@@ -47,7 +47,7 @@ export default function ProfileHeader({
     }
   }
 
-  const showHatsAction = isBusiness ? hasClientHats : hasTalentHats
+  const showHatsAction = isBusiness ? hasClientHats : (hasTalentHats || (user.role === 'dual' && hasClientHats))
 
   return (
     <header className="rounded-[22px] border-[1.5px] border-black/10 p-4 sm:p-5">

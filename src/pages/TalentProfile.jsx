@@ -10,32 +10,8 @@ import UserIdentity from '../components/UserIdentity'
 import { identityFromHat } from '../lib/profile.js'
 import { cldImage, cldVideo, cldVideoPoster } from '../lib/cloudinary'
 import { bookHat, submitApplication } from '../lib/hatActions'
-import { formatAvailabilityWindow } from '../components/bentoCardShared'
+import { formatAvailabilityWindow, formatPrice, NegotiationProposalModal } from '../components/bentoCardShared'
 import CompactPageHeader from '../components/CompactPageHeader.jsx'
-
-const fmtMoney = (n, currency = 'NGN') => {
-  if (n == null) return null
-  try {
-    return new Intl.NumberFormat('en-NG', { style: 'currency', currency, maximumFractionDigits: 0 }).format(n)
-  } catch {
-    return `₦${Number(n).toLocaleString()}`
-  }
-}
-
-// Mirrors the pricing display logic in BentoCard.jsx / api/_lib/hatFields.js.
-function formatPrice(hat, currency) {
-  if (hat.price_type === 'range' && hat.price_min != null) {
-    const min = fmtMoney(hat.price_min, currency)
-    const max = fmtMoney(hat.price_max, currency)
-    return max && hat.price_max !== hat.price_min ? `${min} – ${max}` : min
-  }
-  if (hat.rate != null) {
-    const unit = hat.rate_unit === 'custom' ? hat.rate_unit_custom : hat.rate_unit ? `/${hat.rate_unit}` : ''
-    const base = `${fmtMoney(hat.rate, currency)}${unit ? ` ${unit}` : ''}`
-    return hat.price_negotiable ? `${base} · Range` : base
-  }
-  return '—'
-}
 
 
 // Reached from the Showroom's "Book Now" — shows the full card/profile for
@@ -49,6 +25,7 @@ export default function TalentProfile() {
   const [activeMedia, setActiveMedia] = useState(0)
   const [booking, setBooking] = useState(false)
   const [applying, setApplying] = useState(false)
+  const [negotiationOpen, setNegotiationOpen] = useState(false)
   const [appliedStatus, setAppliedStatus] = useState(null)
   const [liked, setLiked] = useState(false)
   const [likeCount, setLikeCount] = useState(0)
@@ -132,8 +109,14 @@ export default function TalentProfile() {
     }catch(e){setDiscoveryNotice(e.message||'Could not share this Hat.')}
   }
 
+  const isRangeHat = Boolean(hat && (hat.price_type === 'range' || hat.price_negotiable))
+
   async function handleBook() {
     if (!hat) return
+    if (isRangeHat) {
+      setNegotiationOpen(true)
+      return
+    }
     setBooking(true)
     try {
       await bookHat(hat, navigate)
@@ -144,6 +127,10 @@ export default function TalentProfile() {
 
   async function handleApply() {
     if (!hat) return
+    if (isRangeHat) {
+      setNegotiationOpen(true)
+      return
+    }
     setApplying(true)
     try {
       const result = await submitApplication(
@@ -152,6 +139,34 @@ export default function TalentProfile() {
         navigate,
       )
       if (result?.application) setAppliedStatus(result.application.status || 'pending')
+    } finally {
+      setApplying(false)
+    }
+  }
+
+  async function handleProposalSubmit(proposal) {
+    if (!hat) return null
+    if (hat.role === 'talent') {
+      setBooking(true)
+      try {
+        const result = await bookHat(hat, navigate, proposal)
+        if (result) setNegotiationOpen(false)
+        return result
+      } finally {
+        setBooking(false)
+      }
+    }
+    setApplying(true)
+    try {
+      const result = await submitApplication(
+        hat,
+        (patch) => setAppliedStatus(patch.my_application?.status || 'pending'),
+        navigate,
+        proposal,
+      )
+      if (result?.application) setAppliedStatus(result.application.status || 'pending')
+      if (result) setNegotiationOpen(false)
+      return result
     } finally {
       setApplying(false)
     }
@@ -183,7 +198,7 @@ export default function TalentProfile() {
 
   return (
     <div className="max-w-[720px] mx-auto space-y-4">
-      <CompactPageHeader title={hat.title || 'Talent Profile'}/>
+      <CompactPageHeader title={hat.hat_title || (hat.role === 'client' ? 'Hiring Opportunity' : 'Talent Profile')}/>
       <button
         type="button"
         onClick={() => navigate(-1)}
@@ -359,6 +374,17 @@ export default function TalentProfile() {
           )}
         </div>
       </div>
+
+      <NegotiationProposalModal
+        open={negotiationOpen}
+        min={hat.price_type === 'range' ? hat.price_min : undefined}
+        max={hat.price_type === 'range' ? hat.price_max : undefined}
+        currency={currency}
+        payUnit={hat.rate_unit === 'custom' ? hat.rate_unit_custom : hat.rate_unit}
+        actionLabel={hat.role === 'talent' ? 'Propose & book' : 'Propose & apply'}
+        onCancel={() => setNegotiationOpen(false)}
+        onSubmit={handleProposalSubmit}
+      />
     </div>
   )
 }

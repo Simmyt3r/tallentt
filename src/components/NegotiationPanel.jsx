@@ -12,11 +12,23 @@ function formatRange(thread) {
   return 'Flexible'
 }
 
-export function NegotiationHistory({ offers, thread, userId, borderless = false }) {
+function peerDisplayName(thread) {
+  if (thread?.peer?.full_name) return thread.peer.full_name
+  if (thread?.peer?.username) {
+    const peerIsTalent = Boolean(thread.is_client)
+    return peerIsTalent ? `^${thread.peer.username}` : thread.peer.username
+  }
+  return 'Other party'
+}
+
+export function NegotiationHistory({ offers, thread, userId, borderless = false, defaultOpen = false }) {
   if (!offers.length) return null
+  const ownRole = thread?.is_client ? 'Client' : 'Talent'
+  const peerRole = thread?.is_client ? 'Talent' : 'Client'
+  const peerLabel = peerDisplayName(thread)
 
   return (
-    <details className={borderless ? 'py-2' : 'rounded-[15px] border border-black/10 bg-white overflow-hidden'}>
+    <details open={defaultOpen || undefined} className={borderless ? 'py-2' : 'rounded-[15px] border border-black/10 bg-white overflow-hidden'}>
       <summary className="cursor-pointer list-none px-3.5 py-3 flex items-center justify-between gap-3">
         <div>
           <p className="text-[11px] font-black uppercase tracking-[0.12em] text-black/45">
@@ -40,7 +52,7 @@ export function NegotiationHistory({ offers, thread, userId, borderless = false 
               )}
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <p className="text-[12px] font-black">
-                  {own ? 'You' : thread.peer?.full_name || thread.peer?.username || 'Other party'} proposed{' '}
+                  {own ? `You (${ownRole})` : `${peerLabel} (${peerRole})`} proposed{' '}
                   {money(offer.amount, offer.currency || thread.currency)}
                   {(offer.pay_unit || thread.pay_unit) ? ` /${offer.pay_unit || thread.pay_unit}` : ''}
                 </p>
@@ -102,10 +114,14 @@ export function NegotiationPanel({
 }) {
   const range = formatRange(thread)
   const ownPending = pending?.sender_id === userId
+  const peerLabel = peerDisplayName(thread)
   const hasAgreement = Boolean(thread.agreed_at)
+  const closed = ['cancelled', 'refunded', 'released'].includes(thread.status)
+    || ['rejected', 'withdrawn', 'accepted'].includes(thread.application_status)
   const negotiable =
     (thread.price_type === 'range' || thread.price_negotiable) &&
     thread.status === 'not_funded' &&
+    !closed &&
     !thread.checkout_locked_at &&
     !hasAgreement
 
@@ -138,7 +154,7 @@ export function NegotiationPanel({
             ) : pending ? (
               <>
                 <p className="mt-0.5 text-[11px] font-bold text-black/45">
-                  {ownPending ? 'Your proposal' : 'Proposal received'}
+                  {ownPending ? 'Your proposal (awaiting response)' : `Proposal received from ${peerLabel}`}
                 </p>
                 <p className="text-[18px] font-black">
                   {money(pending.amount, pending.currency || thread.currency)}
@@ -262,8 +278,8 @@ export function NegotiationPanel({
               Amount ({thread.currency || 'NGN'})
               <input
                 type="number"
-                min={thread.price_min || 1}
-                max={thread.price_max || 2147483647}
+                min={thread.price_type === 'range' && thread.price_min ? thread.price_min : 1}
+                max={thread.price_type === 'range' && thread.price_max ? thread.price_max : 2147483647}
                 step="1"
                 required
                 value={amount}

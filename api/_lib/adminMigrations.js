@@ -8,6 +8,9 @@ import { query, getClient } from './db.js'
 const bad = (status, message) => Object.assign(new Error(message), { status })
 
 export const MIGRATION_CATALOG = Object.freeze([
+  {id:'deal-read-status-2026-12',title:'Unified My Deals persistent read status',
+   description:'Adds per-subscriber read timestamps for bookings and applications so My Deals Unread filter and read badges persist across sessions.',
+   path:new URL('../../db/patch-deal-read-status-2026-12.sql',import.meta.url)},
   {id:'ad-settlement-simulation-2026-11',title:'Advertising settlement simulation audit (inactive)',
    description:'After advertising A, B, C. Immutable test-only snapshots, exact candidate allocations and review holds. Preview-only write flag; no wallet, revenue or real payout changes.',
    path:new URL('../../db/patch-ad-settlement-simulation-2026-11.sql',import.meta.url)},

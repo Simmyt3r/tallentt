@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, MessageCircle, RefreshCw } from 'lucide-react'
 import { api } from '../lib/api.js'
 import { useAuth } from '../context/AuthContext.jsx'
 import { NegotiationPanel, NegotiationHistory } from '../components/NegotiationPanel.jsx'
 import NegotiationParties from '../components/NegotiationParties.jsx'
 import CompactPageHeader from '../components/CompactPageHeader.jsx'
-import { identityFromRow } from '../lib/profile.js'
 
 const tabs = ['Action needed', 'Ongoing', 'Completed']
 const money = (amount, currency = 'NGN') => new Intl.NumberFormat('en-NG', {
@@ -14,17 +13,27 @@ const money = (amount, currency = 'NGN') => new Intl.NumberFormat('en-NG', {
 }).format(Number(amount || 0))
 
 function category(item, userId) {
-  if (item.agreed_at || ['cancelled', 'refunded', 'released'].includes(item.status)) return 'Completed'
+  if (
+    item.agreed_at
+    || ['cancelled', 'refunded', 'released'].includes(item.status)
+    || ['accepted', 'rejected', 'withdrawn'].includes(item.application_status)
+    || item.checkout_locked_at
+  ) return 'Completed'
   if (!item.pending_offer_id || item.pending_offer_sender_id !== userId) return 'Action needed'
   return 'Ongoing'
 }
 
 export default function Negotiations() {
   const { user } = useAuth()
+  const { escrowId: routeEscrowId } = useParams()
   const [params, setParams] = useSearchParams()
-  const selected = params.get('escrow')
-  const activeTab = tabs.includes(params.get('tab')) ? params.get('tab') : 'Action needed'
+  const selected = routeEscrowId || params.get('escrow') || params.get('deal')
+  const explicitTab = params.get('tab')
   const [items, setItems] = useState([])
+  const selectedItem = selected ? items.find((item) => item.id === selected) : null
+  const activeTab = tabs.includes(explicitTab)
+    ? explicitTab
+    : (selectedItem ? category(selectedItem, user.id) : 'Action needed')
   const [cursor, setCursor] = useState(null)
   const [loading, setLoading] = useState(true)
   const [paging, setPaging] = useState(false)
@@ -130,7 +139,6 @@ export default function Negotiations() {
             key={selected}
             id={selected}
             user={user}
-            readOnly={activeTab === 'Completed'}
             onBack={() => updateSelection(null)}
             onUpdated={() => setRefresh((v) => v + 1)}
           />
@@ -142,7 +150,7 @@ export default function Negotiations() {
   )
 }
 
-function NegotiationDetail({ id, user, readOnly, onBack, onUpdated }) {
+function NegotiationDetail({ id, user, onBack, onUpdated }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -176,8 +184,14 @@ function NegotiationDetail({ id, user, readOnly, onBack, onUpdated }) {
   }, [load])
 
   const thread = data?.thread
-  const offers = [...older, ...(data?.messages || [])].filter((message) => message.kind === 'offer')
+  const offers = data?.offers || [...older, ...(data?.messages || [])].filter((message) => message.kind === 'offer')
   const pending = thread?.pending_offer
+  const dealClosedOrSealed = Boolean(
+    thread?.agreed_at
+    || thread?.checkout_locked_at
+    || ['cancelled', 'refunded', 'released'].includes(thread?.status)
+    || ['accepted', 'rejected', 'withdrawn'].includes(thread?.application_status),
+  )
   const openOffer = (expectedId = null) => {
     setBaseId(expectedId)
     setAmount(String(pending?.amount || thread.amount || thread.price_min || ''))
@@ -200,10 +214,14 @@ function NegotiationDetail({ id, user, readOnly, onBack, onUpdated }) {
   const submitOffer = async (event) => {
     event.preventDefault()
     const value = Number(amount)
+    const hasMin = thread.price_type === 'range' && thread.price_min != null && Number.isFinite(Number(thread.price_min))
+    const hasMax = thread.price_type === 'range' && thread.price_max != null && Number.isFinite(Number(thread.price_max))
     if (!Number.isSafeInteger(value) || value <= 0 ||
-        (thread.price_min != null && value < Number(thread.price_min)) ||
-        (thread.price_max != null && value > Number(thread.price_max))) {
-      setOfferError('Enter a whole-number amount within the listed range.')
+        (hasMin && value < Number(thread.price_min)) ||
+        (hasMax && value > Number(thread.price_max))) {
+      setOfferError(thread.price_type === 'range'
+        ? 'Enter a whole-number amount within the listed range.'
+        : 'Enter a valid whole-number amount.')
       return
     }
     const payload = { action: 'make_offer', amount: value, body: note.trim(), expected_offer_id: baseId }
@@ -222,11 +240,17 @@ function NegotiationDetail({ id, user, readOnly, onBack, onUpdated }) {
       {loading && <p className="text-sm text-black/55">Loading negotiation…</p>}
       {thread && <>
         <header>
-          <h2 className="text-lg font-black">{thread.hat_title}</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-black">{thread.hat_title}</h2>
+            <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold text-[#0A13E6]">
+              <Link to={`/deals/${thread.id}`} className="hover:underline">View deal</Link>
+              <Link to={`/messages?escrow=${thread.id}`} className="hover:underline">Deal chat</Link>
+            </div>
+          </div>
           <p className="text-xs text-black/50">Client and Talent</p>
           <NegotiationParties borderless currentUser={user} peer={thread.peer} currentRole={thread.is_client ? 'client' : 'talent'} />
         </header>
-        {readOnly || thread.agreed_at || ['cancelled', 'refunded', 'released'].includes(thread.status) ? (
+        {dealClosedOrSealed ? (
           <section className="space-y-3">
             <div className="py-3">
               <p className="text-[10px] font-black uppercase tracking-[0.1em] text-black/40">Negotiation history</p>
@@ -240,7 +264,7 @@ function NegotiationDetail({ id, user, readOnly, onBack, onUpdated }) {
               </p>
             </div>
             {offers.length > 0 ? (
-              <NegotiationHistory borderless offers={offers} thread={thread} userId={user.id} />
+              <NegotiationHistory borderless defaultOpen offers={offers} thread={thread} userId={user.id} />
             ) : (
               <p className="text-xs text-black/45">No proposal history is available.</p>
             )}
@@ -254,7 +278,7 @@ function NegotiationDetail({ id, user, readOnly, onBack, onUpdated }) {
               onOpenOffer={openOffer} onCancelOffer={() => { setOfferMode(false); setOfferError('') }}
               onSubmitOffer={submitOffer}
               onRespond={(status) => act({ action: 'respond_offer', offer_id: pending.id, status })} />
-            {offers.length > 0 && <NegotiationHistory borderless offers={offers} thread={thread} userId={user.id} />}
+            {offers.length > 0 && <NegotiationHistory borderless defaultOpen offers={offers} thread={thread} userId={user.id} />}
           </>
         ) : (
           <p className="py-3 text-xs text-black/55">

@@ -25,22 +25,26 @@ test('mobile nav exposes Add Hat and retains Showroom, Bento, Vibes and Work Pas
   assert.doesNotMatch(source, /<BottomNavLink to="\/inbox"/)
 })
 
-test('My Deals page is URL-driven, paginated, and includes permanent History', () => {
+test('My Deals page is URL-driven, unified, searchable, paginated, and includes all 7 filters', () => {
   const source = read('src/pages/MyDeals.jsx')
   for (const phrase of [
-    'Talent',
-    'Client',
-    'Incoming',
-    'Outgoing',
-    'Active',
-    'History',
-    'Deal history',
+    'All',
+    'Booking',
+    'Application',
+    'Negotiating',
+    'Sealed',
+    'Unread',
+    'Cancelled',
     'Load older',
+    'Mark all read',
+    'Mark read',
   ]) assert.ok(source.includes(phrase), phrase)
   assert.match(source, /useSearchParams/)
-  assert.match(source, /setView/)
-  assert.match(source, /getMyDealsPage\(role, tab/)
+  assert.match(source, /setFilter/)
+  assert.match(source, /getMyDealsPage\(\{/)
+  assert.match(source, /my-deals-search/)
   assert.match(source, /\/deals\/\$\{item\.id\}/)
+  assert.match(source, /\/deals\/application\/\$\{item\.application_id\}/)
   assert.doesNotMatch(source, /DealQrCheckpoint/)
   assert.doesNotMatch(source, /EscrowFundingCard/)
   assert.doesNotMatch(source, /BookingProgress/)
@@ -94,7 +98,7 @@ test('badges and notification history use lightweight paginated APIs', () => {
   assert.match(server, /nextCursor/)
   assert.match(server, /LIMIT \$3/)
   assert.match(deals, /getMyDealsPage/)
-  assert.match(deals, /pageSize = 30/)
+  assert.match(deals, /Math\.min\(Math\.max\(Number\(limit\) \|\| 30/)
 })
 
 test('acceptance and settled negotiation are required before wallet escrow funding', () => {
@@ -142,7 +146,7 @@ test('deal action buttons update confirmed state before background reconciliatio
   const detail = read('src/pages/DealDetails.jsx')
   const progress = read('src/components/BookingProgress.jsx')
   assert.match(list, /function confirmListChange/)
-  assert.match(list, /confirmListChange\(item, status === 'accepted'/)
+  assert.match(list, /confirmListChange\(item, requestedView\)/)
   assert.match(list, /requestSequence\.current/)
   assert.match(list, /void load\(\{ quiet: true \}\)/)
   assert.doesNotMatch(list, /await load\(\{ quiet: true \}\)/)

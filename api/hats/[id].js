@@ -11,7 +11,7 @@ import { verifyNewHatMedia, claimHatMediaPermits } from '../_lib/hatMediaUpload.
 import { getHatPresentationMap, saveHatPresentation } from '../_lib/hatPresentation.js'
 import {awardPublishedShowcase} from '../_lib/verifiedMilestones.js'
 import { HAT_TYPES, DELIVERY_MODES, HAT_TITLE_MAX, HAT_DESCRIPTION_MAX, HAT_NAME_MAX, normalizePricing, normalizeAvailableDays, normalizeHiringDuration } from '../_lib/hatFields.js'
-import { createApplicationRequest, notifyApplicationState, respondApplicationDeal } from '../_lib/myDeals.js'
+import { createApplicationRequest, notifyApplicationState, respondApplicationDeal, upsertDealReadState } from '../_lib/myDeals.js'
 
 async function getHat(id, viewerId) {
   const { rows } = await query(
@@ -354,7 +354,7 @@ export default async function handler(req, res) {
 
       // Pricing is only re-validated/re-normalized when the client actually
       // sent pricing fields this time — otherwise keep what's on file.
-      const touchedPricing = ['price_type', 'rate', 'price_min', 'price_max'].some((k) => body[k] != null)
+      const touchedPricing = ['price_type', 'rate', 'rate_unit', 'rate_unit_custom', 'price_min', 'price_max', 'price_negotiable'].some((k) => body[k] !== undefined)
       let pricingFields = {
         price_type: existing.price_type,
         rate: existing.rate,
@@ -544,6 +544,7 @@ export default async function handler(req, res) {
 
       const body = await readBody(req)
       let application = null
+      let responseEscrow = null
       let alreadyApplied = false
 
       if (body.action === 'set_card_style') {
@@ -655,11 +656,16 @@ export default async function handler(req, res) {
         )
         application = rows[0] || null
         if (application) {
-          await query(
+          const { rows: updatedEscrows } = await query(
             `UPDATE escrows SET status = 'cancelled', contacts_unlocked = false
-             WHERE application_id = $1 AND status = 'not_funded' AND contacts_unlocked = false`,
+             WHERE application_id = $1 AND status = 'not_funded' AND contacts_unlocked = false
+             RETURNING id`,
             [application.id],
           )
+          await upsertDealReadState(query, session.sub, 'application', application.id)
+          if (updatedEscrows[0]?.id) {
+            await upsertDealReadState(query, session.sub, 'escrow', updatedEscrows[0].id)
+          }
           await notifyApplicationState(application.id, 'withdrawn', 'applicant')
         }
       } else if (body.action === 'respond_application') {
@@ -670,12 +676,13 @@ export default async function handler(req, res) {
         }
         const result = await respondApplicationDeal(session.sub, id, application_id, status)
         application = result.application
+        responseEscrow = result.escrow || null
       } else {
         return json(res, 400, { error: 'Unknown action' })
       }
 
       const hat = await getHat(id, session.sub)
-      return json(res, 200, { hat, application, already_applied: alreadyApplied })
+      return json(res, 200, { hat, application, escrow: responseEscrow, already_applied: alreadyApplied })
     } catch (err) {
       if (!err.status) console.error(err)
       return json(res, err.status || 500, { error: err.status ? err.message : 'Failed to update engagement' })

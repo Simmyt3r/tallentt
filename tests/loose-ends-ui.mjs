@@ -24,10 +24,10 @@ try {
     page.on('pageerror', (error) => errors.push(error.message))
     const user = { id: '11111111-1111-4111-8111-111111111111',
       username: 'creator', fullName: 'Creator', role: 'dual' }
-    const counts = { incoming: 1, outgoing: 0, active: 0, history: 0 }
+    const counts = { all: 2, booking: 1, application: 1, negotiating: 0, sealed: 0, unread: 1, cancelled: 0 }
     const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-    let firstTalent
-    const talentRequested = new Promise((resolve) => { firstTalent = resolve })
+    let firstBooking
+    const bookingRequested = new Promise((resolve) => { firstBooking = resolve })
     let notificationRefresh = false
     let liveAttempts = 0
     let liveAvailable = false
@@ -70,21 +70,26 @@ try {
       }
       if (url.pathname === '/api/escrows') {
         if (url.searchParams.get('deals_count') === '1')
-          return respond({ pendingCount: 0 })
+          return respond({ pendingCount: 0, unreadCount: 1 })
         if (url.searchParams.get('deals') === '1') {
-          const role = url.searchParams.get('role')
-          if (role === 'talent') {
-            firstTalent()
+          const filter = url.searchParams.get('filter') || 'all'
+          if (filter === 'booking') {
+            firstBooking()
             await delay(750)
           }
           return respond({
-            items: [{ id: role === 'talent'
+            items: [{ id: filter === 'booking'
               ? '55555555-5555-4555-8555-555555555555'
               : '66666666-6666-4666-8666-666666666666',
+              deal_kind: filter === 'booking' ? 'escrow' : 'application',
+              deal_id: filter === 'booking'
+                ? '55555555-5555-4555-8555-555555555555'
+                : '66666666-6666-4666-8666-666666666666',
+              deal_type: filter === 'booking' ? 'booking' : 'application',
               hat_id: '77777777-7777-4777-8777-777777777777',
-              hat_title: role === 'talent' ? 'Talent-only job' : 'Client-only job',
+              hat_title: filter === 'booking' ? 'Booking-only job' : 'Application-only job',
               client_full_name: 'Client', talent_full_name: 'Talent',
-              amount: 1000, currency: 'NGN', role: role,
+              amount: 1000, currency: 'NGN', my_side: filter === 'booking' ? 'talent' : 'client',
               request_state: 'pending', status: 'not_funded',
               created_at: '2026-10-13T10:00:00Z' }],
             counts, nextCursor: null,
@@ -95,15 +100,15 @@ try {
         notifications: [], nextCursor: null, unreadCount: 0 })
     })
 
-    // Switch mode while an older API call is still running.
-    await page.goto('http://127.0.0.1:5186/deals?role=talent&tab=incoming')
-    await talentRequested
-    await page.getByRole('navigation', { name: 'Deal role modes' }).getByRole('button', { name: /Client/ }).click()
-    await page.getByText('Client-only job').waitFor()
+    // Switch filter while an older API call is still running.
+    await page.goto('http://127.0.0.1:5186/deals?filter=booking')
+    await bookingRequested
+    await page.getByLabel('Deal status filters').getByRole('button', { name: /Application/ }).click()
+    await page.getByText('Application-only job').waitFor()
     await delay(1050)
-    assert.equal(await page.getByText('Talent-only job').count(), 0,
-      'late talent response must not overwrite the selected client view')
-    assert.equal(await page.getByText('Client-only job').count(), 1)
+    assert.equal(await page.getByText('Booking-only job').count(), 0,
+      'late booking response must not overwrite the selected application filter')
+    assert.equal(await page.getByText('Application-only job').count(), 1)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
 
     // Notification polling must not erase previously paginated items.
