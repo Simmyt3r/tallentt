@@ -3,10 +3,11 @@ import { api } from './api'
 
 // Final booking action shared by Feed, Showroom and direct Hat surfaces.
 // Discovery/detail modals stay in place until this function is called.
-export async function bookHat(hat, navigate, proposal = null, onError = null) {
+export async function bookHat(hat, navigate, proposal = null, onError = null, sourceStreamId = null) {
   try {
     const { escrow } = await api.createEscrow({
       hat_id: hat.id,
+      ...(sourceStreamId ? { source_stream_id: sourceStreamId } : {}),
       ...(proposal ? { proposed_amount: proposal.amount, proposal_message: proposal.message || '' } : {}),
     })
     navigate('/deals?role=client&tab=outgoing', { state: { bookingId: escrow.id } })

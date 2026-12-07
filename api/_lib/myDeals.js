@@ -1112,6 +1112,20 @@ export async function createApplicationRequest(applicantId, hatId, message, prop
     if (!hat) throw bookingError(404, 'Hat not found.')
     if (!hat.active || hat.role !== 'client') throw bookingError(400, 'Only active Client Hats can receive applications.')
     if (hat.user_id === applicantId) throw bookingError(400, "You can't apply to your own Hat.")
+    const { rows: linksTable } = await client.query("SELECT to_regclass('associate_links') AS present")
+    if (linksTable[0]?.present) {
+      const { rows: blockedRows } = await client.query(
+        `SELECT 1 FROM associate_links
+         WHERE member_low = LEAST($1::uuid, $2::uuid)
+           AND member_high = GREATEST($1::uuid, $2::uuid)
+           AND status = 'blocked'
+         LIMIT 1`,
+        [hat.user_id, applicantId],
+      )
+      if (blockedRows.length) {
+        throw bookingError(403, 'New applications are blocked between these subscribers.')
+      }
+    }
     const isNegotiable = hat.price_type === 'range' || Boolean(hat.price_negotiable)
     const hasInitialProposal = proposal?.proposedAmount != null && proposal.proposedAmount !== ''
     if (!isNegotiable && hasInitialProposal) {

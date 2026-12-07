@@ -38,6 +38,28 @@ async function requiredOrbitProofSchema(db){
   if(!rows[0]?.proofs||!rows[0]?.saves)throw bad(503,'Apply Orbit Explorer & Proof in Admin before qualifying Discovery.')
 }
 
+async function liveDiscoverySchemaMeta(db){
+  const {rows}=await db.query(`SELECT
+    EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='orbit_discovery_sessions' AND column_name='stream_id') AS has_stream_col,
+    EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='orbit_discovery_sessions' AND column_name='source_surface') AS has_surface_col,
+    to_regclass('live_streams') IS NOT NULL AS has_streams`)
+  return rows[0]||{}
+}
+
+async function assertNotBlockedPair(db,userA,userB){
+  if(!userA||!userB||userA===userB)return
+  const {rows:meta}=await db.query("SELECT to_regclass('associate_links') IS NOT NULL AS has_links")
+  if(!meta[0]?.has_links)return
+  const {rows}=await db.query(
+    `SELECT 1 FROM associate_links
+     WHERE member_low=LEAST($1::uuid,$2::uuid)
+       AND member_high=GREATEST($1::uuid,$2::uuid)
+       AND status='blocked' LIMIT 1`,
+    [userA,userB],
+  )
+  if(rows.length)throw bad(403,'Private interactions are blocked with this broadcaster.')
+}
+
 // Both awards use the same immutable session source and one transaction.
 // Lock the pair in UUID order first, preventing reversed Discovery sessions
 // from deadlocking while each user is credited.
@@ -96,7 +118,14 @@ export async function savedTalentHatStatus(userId,hatId){
 
 export async function discoveryAction(actorId,body){
   if(!valid(actorId))throw bad(401,'Sign in before claiming Discovery.')
-  const action=String(body?.action||'')
+  const rawAction=String(body?.action||'')
+  const actionMap={
+    live_discovery_open:'discovery_open',
+    live_discovery_heartbeat:'discovery_heartbeat',
+    live_discovery_complete:'discovery_complete',
+  }
+  const action=actionMap[rawAction]||rawAction
+  const requestedLive=rawAction.startsWith('live_discovery_')||(!valid(body?.hat_id)&&valid(body?.stream_id))
   if(!['discovery_open','discovery_heartbeat','discovery_complete','discovery_appeal','discovery_evidence'].includes(action))
     throw bad(400,'Invalid Discovery action.')
   const client=await getClient()
@@ -105,6 +134,39 @@ export async function discoveryAction(actorId,body){
     await requiredMilestoneSchema(client)
     await requiredOrbitProofSchema(client)
     if(action==='discovery_open'){
+      if(requestedLive){
+        if(!valid(body.stream_id))throw bad(400,'Choose an active Talent Live stream.')
+        const meta=await liveDiscoverySchemaMeta(client)
+        if(!meta.has_stream_col||!meta.has_surface_col||!meta.has_streams)
+          throw bad(503,'Apply Live Monetization in Admin before qualifying Live Discovery.')
+        const {rows:eligible}=await client.query(`SELECT ls.id,ls.talent_id,ls.status
+          FROM live_streams ls JOIN users u ON u.id=ls.talent_id
+          WHERE ls.id=$1 AND ls.talent_id<>$2 AND u.role IN ('talent','dual')
+            AND ls.status IN ('live','reconnecting')
+            AND ls.media_status IS DISTINCT FROM 'fallback'`,[body.stream_id,actorId])
+        if(!eligible[0])throw bad(403,'Only an active Talent Live broadcast may qualify for Discovery.')
+        const talentId=eligible[0].talent_id
+        await assertNotBlockedPair(client,actorId,talentId)
+        const {rows:already}=await client.query("SELECT 1 FROM orbit_verified_events WHERE verb='Discover' AND actor_id=$1 AND subject_id=$2",[actorId,talentId])
+        if(already.length){await client.query('COMMIT');return {alreadyQualified:true,surface:'live'}}
+        await requireDiscoveryQuota(client,actorId)
+        const {rows:existing}=await client.query(`SELECT id,expires_at FROM orbit_discovery_sessions
+          WHERE viewer_id=$1 AND stream_id=$2 AND state='open' AND expires_at>NOW()
+          ORDER BY opened_at DESC LIMIT 1`,[actorId,body.stream_id])
+        if(existing[0]){
+          await client.query('COMMIT')
+          return {session_id:existing[0].id,expires_at:existing[0].expires_at,surface:'live',reused:true}
+        }
+        const {rows:rate}=await client.query(`SELECT COUNT(*)::int AS total,
+          COUNT(*) FILTER(WHERE opened_at>NOW()-INTERVAL '1 hour')::int AS hourly
+          FROM orbit_discovery_sessions WHERE viewer_id=$1 AND opened_at>NOW()-INTERVAL '24 hours'`,[actorId])
+        if(rate[0].total>=100||rate[0].hourly>=40)throw bad(429,'Discovery activity limit reached. Try again later.')
+        const {rows}=await client.query(`INSERT INTO orbit_discovery_sessions
+          (viewer_id,talent_id,hat_id,stream_id,source_surface,expires_at)
+          VALUES($1,$2,NULL,$3,'live',NOW()+INTERVAL '30 minutes') RETURNING id,expires_at`,[actorId,talentId,body.stream_id])
+        await client.query('COMMIT')
+        return {session_id:rows[0].id,expires_at:rows[0].expires_at,surface:'live'}
+      }
       if(!valid(body.hat_id))throw bad(400,'Choose a visible Talent Hat.')
       const {rows:eligible}=await client.query(`SELECT h.id,h.user_id FROM hats h JOIN users u ON u.id=h.user_id
         WHERE h.id=$1 AND h.role='talent' AND h.active=TRUE AND h.feed_visible=TRUE
@@ -190,32 +252,53 @@ export async function discoveryAction(actorId,body){
       return {accepted:updated.length>0,heartbeats:updated[0]?.heartbeat_count||session.heartbeat_count}
     }
     await requireDiscoveryQuota(client,actorId)
-    // Verification of engagement actions is based on recorded account-scoped
-    // database facts AFTER the explicit open. No client proof kind is trusted.
-    const {rows:actions}=await client.query(`SELECT
-      EXISTS(SELECT 1 FROM hat_likes l WHERE l.hat_id=$1 AND l.user_id=$2 AND l.created_at>=$3) AS liked,
-      EXISTS(SELECT 1 FROM subscriber_follows f WHERE f.followed_id=$4 AND f.follower_id=$2 AND f.created_at>=$3) AS followed,
-      EXISTS(SELECT 1 FROM orbit_discovery_sessions s WHERE s.viewer_id=$2 AND s.talent_id=$4
-        AND s.hat_id<>$1 AND s.opened_at>$3) AS second_hat,
-      EXISTS(SELECT 1 FROM orbit_saved_hats saved
-        WHERE saved.user_id=$2 AND saved.hat_id=$1 AND saved.created_at>=$3) AS saved,
-      EXISTS(SELECT 1 FROM orbit_discovery_proof_events pe
-        WHERE pe.session_id=$5 AND pe.kind='share' AND pe.created_at>=$3) AS shared,
-      EXISTS(SELECT 1 FROM orbit_discovery_proof_events pe
-        WHERE pe.session_id=$5 AND pe.kind='second_media' AND pe.created_at>=$3) AS second_media`,
-      [session.hat_id,actorId,session.opened_at,session.talent_id,session.id])
-    const proof=actions[0].liked?'hat_like'
-      :actions[0].followed?'keepup':actions[0].saved?'save'
-      :actions[0].shared?'share':actions[0].second_media?'second_media'
-      :actions[0].second_hat?'second_hat':null
-    if(!proof)throw bad(409,'Like, KeepUp, Save, Share or open a second approved media/Hat to qualify.')
-    const {rows:dwell}=await client.query(`SELECT
-      NOW()-opened_at>=INTERVAL '5 seconds' AS elapsed,
-      heartbeat_count>=2 AND first_heartbeat_at IS NOT NULL
-        AND last_heartbeat_at-first_heartbeat_at>=INTERVAL '5 seconds' AS active
-      FROM orbit_discovery_sessions WHERE id=$1`,[session.id])
-    if(!dwell[0]?.elapsed||!dwell[0]?.active)
-      throw bad(409,'Keep the Hat visible for at least five active seconds before completing Discovery.')
+    const isLiveSession=session.source_surface==='live'||(Boolean(session.stream_id)&&!session.hat_id)
+    let proof=null
+    if(isLiveSession){
+      await assertNotBlockedPair(client,actorId,session.talent_id)
+      const {rows:streamRows}=await client.query(
+        `SELECT ls.status,u.role FROM live_streams ls JOIN users u ON u.id=ls.talent_id
+         WHERE ls.id=$1 AND u.role IN ('talent','dual')`,[session.stream_id],
+      )
+      if(!streamRows[0]||streamRows[0].status==='failed')
+        throw bad(409,'This Live broadcast is no longer eligible for Discovery.')
+      const {rows:dwell}=await client.query(`SELECT
+        NOW()-opened_at > INTERVAL '30 seconds' AS elapsed,
+        heartbeat_count>=2 AND first_heartbeat_at IS NOT NULL
+          AND last_heartbeat_at IS NOT NULL
+          AND last_heartbeat_at-first_heartbeat_at > INTERVAL '30 seconds' AS active
+        FROM orbit_discovery_sessions WHERE id=$1`,[session.id])
+      if(!dwell[0]?.elapsed||!dwell[0]?.active)
+        throw bad(409,'Watch this Live visibly for more than 30 active seconds before qualifying Discovery.')
+      proof='live_watch_30s'
+    }else{
+      // Verification of engagement actions is based on recorded account-scoped
+      // database facts AFTER the explicit open. No client proof kind is trusted.
+      const {rows:actions}=await client.query(`SELECT
+        EXISTS(SELECT 1 FROM hat_likes l WHERE l.hat_id=$1 AND l.user_id=$2 AND l.created_at>=$3) AS liked,
+        EXISTS(SELECT 1 FROM subscriber_follows f WHERE f.followed_id=$4 AND f.follower_id=$2 AND f.created_at>=$3) AS followed,
+        EXISTS(SELECT 1 FROM orbit_discovery_sessions s WHERE s.viewer_id=$2 AND s.talent_id=$4
+          AND s.hat_id IS NOT NULL AND s.hat_id<>$1 AND s.opened_at>$3) AS second_hat,
+        EXISTS(SELECT 1 FROM orbit_saved_hats saved
+          WHERE saved.user_id=$2 AND saved.hat_id=$1 AND saved.created_at>=$3) AS saved,
+        EXISTS(SELECT 1 FROM orbit_discovery_proof_events pe
+          WHERE pe.session_id=$5 AND pe.kind='share' AND pe.created_at>=$3) AS shared,
+        EXISTS(SELECT 1 FROM orbit_discovery_proof_events pe
+          WHERE pe.session_id=$5 AND pe.kind='second_media' AND pe.created_at>=$3) AS second_media`,
+        [session.hat_id,actorId,session.opened_at,session.talent_id,session.id])
+      proof=actions[0].liked?'hat_like'
+        :actions[0].followed?'keepup':actions[0].saved?'save'
+        :actions[0].shared?'share':actions[0].second_media?'second_media'
+        :actions[0].second_hat?'second_hat':null
+      if(!proof)throw bad(409,'Like, KeepUp, Save, Share or open a second approved media/Hat to qualify.')
+      const {rows:dwell}=await client.query(`SELECT
+        NOW()-opened_at>=INTERVAL '5 seconds' AS elapsed,
+        heartbeat_count>=2 AND first_heartbeat_at IS NOT NULL
+          AND last_heartbeat_at-first_heartbeat_at>=INTERVAL '5 seconds' AS active
+        FROM orbit_discovery_sessions WHERE id=$1`,[session.id])
+      if(!dwell[0]?.elapsed||!dwell[0]?.active)
+        throw bad(409,'Keep the Hat visible for at least five active seconds before completing Discovery.')
+    }
     const {rows:fraud}=await client.query(`SELECT
       (SELECT created_at>NOW()-INTERVAL '24 hours' FROM users WHERE id=$1) AS new_account,
       (SELECT COUNT(*)::int FROM orbit_verified_events WHERE actor_id=$1
@@ -247,25 +330,39 @@ export async function discoveryAction(actorId,body){
 
 export async function myDiscoveryCases(userId){
   await requiredMilestoneSchema()
+  const meta=await liveDiscoverySchemaMeta({query})
+  const liveCols=meta.has_stream_col&&meta.has_surface_col&&meta.has_streams
+    ? `,s.stream_id,s.source_surface,ls.title AS stream_title`
+    : `,NULL::uuid AS stream_id,'hat'::text AS source_surface,NULL::text AS stream_title`
+  const liveJoin=meta.has_stream_col&&meta.has_surface_col&&meta.has_streams
+    ? `LEFT JOIN live_streams ls ON ls.id=s.stream_id` : ''
   const {rows}=await query(`SELECT s.id,s.state,s.fraud_reason,s.proof_kind,s.opened_at,
-    v.username AS viewer_username,t.username AS talent_username,
+    v.username AS viewer_username,t.username AS talent_username${liveCols},
     (SELECT a.status FROM orbit_discovery_appeals a WHERE a.session_id=s.id
      ORDER BY a.created_at DESC LIMIT 1) AS appeal_status
     FROM orbit_discovery_sessions s
     JOIN users v ON v.id=s.viewer_id JOIN users t ON t.id=s.talent_id
+    ${liveJoin}
     WHERE (s.viewer_id=$1 OR s.talent_id=$1) AND s.state IN ('held','rejected')
     ORDER BY s.opened_at DESC LIMIT 50`,[userId])
   return {cases:rows}
 }
 export async function adminDiscoveryQueue(){
   await requiredMilestoneSchema()
+  const meta=await liveDiscoverySchemaMeta({query})
+  const liveCols=meta.has_stream_col&&meta.has_surface_col&&meta.has_streams
+    ? `,s.stream_id,s.source_surface,ls.title AS stream_title`
+    : `,NULL::uuid AS stream_id,'hat'::text AS source_surface,NULL::text AS stream_title`
+  const liveJoin=meta.has_stream_col&&meta.has_surface_col&&meta.has_streams
+    ? `LEFT JOIN live_streams ls ON ls.id=s.stream_id` : ''
   const {rows}=await query(`SELECT s.id,s.state,s.fraud_reason,s.proof_kind,
     s.heartbeat_count,s.first_heartbeat_at,s.last_heartbeat_at,
-    s.opened_at,s.viewer_id,s.talent_id,s.hat_id,
+    s.opened_at,s.viewer_id,s.talent_id,s.hat_id${liveCols},
     v.username AS viewer_username,t.username AS talent_username,
     a.id AS appeal_id,a.explanation AS appeal,a.status AS appeal_status
     FROM orbit_discovery_sessions s JOIN users v ON v.id=s.viewer_id
     JOIN users t ON t.id=s.talent_id
+    ${liveJoin}
     LEFT JOIN LATERAL (SELECT * FROM orbit_discovery_appeals a
       WHERE a.session_id=s.id ORDER BY a.created_at DESC LIMIT 1) a ON true
     WHERE s.state='held' OR a.status='pending'

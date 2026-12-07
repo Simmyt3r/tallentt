@@ -27,6 +27,7 @@ export default function AssociatesSection({ data, isOwner, onRefresh }) {
   const relation=data.relation
   const other=data.user_id
   const accepted=relation?.status==='accepted'
+  const isBlocked=relation?.status==='blocked'
   return <section className="space-y-4" aria-label="Associates and Keeping Up">
     <div className="rounded-2xl border border-black/10 bg-white p-4">
       <h2 className="text-[15px] font-black">Professional Associates</h2>
@@ -35,30 +36,41 @@ export default function AssociatesSection({ data, isOwner, onRefresh }) {
         A vouch is another person's opinion, not identity verification or proof of completed work.
       </p>
       {!isOwner && <div className="mt-3 flex flex-wrap gap-2">
-        <button type="button" disabled={Boolean(busy)} aria-pressed={Boolean(data.following)}
-          onClick={()=>act(data.following?'associate_unfollow':'associate_follow',other)}
-          className="min-h-10 rounded-full border border-[#0A13E6] px-4 text-[12px] font-bold text-[#0A13E6] disabled:opacity-50">
-          {data.following?'Stop Keeping Up':'KeepUp'}
-        </button>
-        {data.following&&<Link to="/vibes?feed=keeping_up" className="inline-flex min-h-10 items-center px-3 text-[12px] font-bold text-[#0A13E6] hover:underline">
-          View Keeping Up
-        </Link>}
-        {!relation || ['removed','declined'].includes(relation.status)
-          ? <button type="button" disabled={Boolean(busy)} onClick={()=>act('associate_request',other)}
-            className="min-h-10 rounded-full bg-[#0A13E6] px-4 text-[12px] font-bold text-white disabled:opacity-50">Request Associate</button>
-          : null}
-        {relation?.outgoing && <span className="rounded-full bg-amber-50 px-3 py-2 text-[12px] font-bold text-amber-900">Request awaiting approval</span>}
-        {relation?.incoming && <><button type="button" disabled={Boolean(busy)} onClick={()=>act('associate_accept',other)}
-          className="min-h-10 rounded-full bg-[#0A13E6] px-4 text-[12px] font-bold text-white disabled:opacity-50">Accept Associate</button>
-          <button type="button" disabled={Boolean(busy)} onClick={()=>act('associate_decline',other)}
-            className="min-h-10 rounded-full border border-black/20 px-4 text-[12px] font-bold disabled:opacity-50">Decline</button></>}
-        {accepted && <><button type="button" disabled={Boolean(busy)}
-          onClick={()=>act(relation.vouched_by_me?'associate_unvouch':'associate_vouch',other)}
-          className="min-h-10 rounded-full border border-blue-300 px-4 text-[12px] font-bold text-[#0A13E6] disabled:opacity-50">
-          {relation.vouched_by_me?'Remove vouch':'Vouch for this Associate'}
-        </button>
-          <button type="button" disabled={Boolean(busy)} onClick={()=>act('associate_remove',other)}
-            className="min-h-10 rounded-full border border-red-200 px-4 text-[12px] font-bold text-red-700 disabled:opacity-50">Remove Associate</button></>}
+        {!isBlocked && <>
+          <button type="button" disabled={Boolean(busy)} aria-pressed={Boolean(data.following)}
+            onClick={()=>act(data.following?'associate_unfollow':'associate_follow',other)}
+            className="min-h-10 rounded-full border border-[#0A13E6] px-4 text-[12px] font-bold text-[#0A13E6] disabled:opacity-50">
+            {data.following?'Stop Keeping Up':'KeepUp'}
+          </button>
+          {data.following&&<Link to="/vibes?feed=keeping_up" className="inline-flex min-h-10 items-center px-3 text-[12px] font-bold text-[#0A13E6] hover:underline">
+            View Keeping Up
+          </Link>}
+          {!relation || ['removed','declined'].includes(relation.status)
+            ? <button type="button" disabled={Boolean(busy)} onClick={()=>act('associate_request',other)}
+              className="min-h-10 rounded-full bg-[#0A13E6] px-4 text-[12px] font-bold text-white disabled:opacity-50">Request Associate</button>
+            : null}
+          {relation?.outgoing && <span className="rounded-full bg-amber-50 px-3 py-2 text-[12px] font-bold text-amber-900">Request awaiting approval</span>}
+          {relation?.incoming && <><button type="button" disabled={Boolean(busy)} onClick={()=>act('associate_accept',other)}
+            className="min-h-10 rounded-full bg-[#0A13E6] px-4 text-[12px] font-bold text-white disabled:opacity-50">Accept Associate</button>
+            <button type="button" disabled={Boolean(busy)} onClick={()=>act('associate_decline',other)}
+              className="min-h-10 rounded-full border border-black/20 px-4 text-[12px] font-bold disabled:opacity-50">Decline</button></>}
+          {accepted && <><button type="button" disabled={Boolean(busy)}
+            onClick={()=>act(relation.vouched_by_me?'associate_unvouch':'associate_vouch',other)}
+            className="min-h-10 rounded-full border border-blue-300 px-4 text-[12px] font-bold text-[#0A13E6] disabled:opacity-50">
+            {relation.vouched_by_me?'Remove vouch':'Vouch for this Associate'}
+          </button>
+            <button type="button" disabled={Boolean(busy)} onClick={()=>act('associate_remove',other)}
+              className="min-h-10 rounded-full border border-red-200 px-4 text-[12px] font-bold text-red-700 disabled:opacity-50">Remove Associate</button></>}
+          <button type="button" disabled={Boolean(busy)}
+            onClick={()=>{if(window.confirm('Block private interactions with this subscriber? Any existing sealed deals remain intact.'))act('associate_block',other)}}
+            className="min-h-10 rounded-full border border-red-300 px-4 text-[12px] font-bold text-red-700 disabled:opacity-50">Block</button>
+        </>}
+        {isBlocked && (
+          relation?.blocked_by_me
+            ? <button type="button" disabled={Boolean(busy)} onClick={()=>act('associate_unblock',other)}
+                className="min-h-10 rounded-full border border-black px-4 text-[12px] font-bold disabled:opacity-50">Unblock</button>
+            : <span className="rounded-full bg-red-50 px-3 py-2 text-[12px] font-bold text-red-700">Private interactions blocked</span>
+        )}
       </div>}
       {error&&<p role="alert" className="mt-3 text-[12px] text-red-700">{error}</p>}
       {notice&&<p role="status" className="mt-3 text-[12px] text-green-700">{notice}</p>}

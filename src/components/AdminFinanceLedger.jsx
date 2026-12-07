@@ -86,6 +86,25 @@ export default function AdminFinanceLedger(){
           ?`${summary.deal_commissions.deals} deal(s) with recorded service charge. ${summary.deal_commissions.unrecorded_deals||0} paid deal(s) have no recorded service charge; see their status below.`
           :'Service charge records are unavailable. Apply the billing migration in Database Migrations to enable recording.'}</p>
       </section>
+      <section aria-label="Live tip platform fee earnings" className="rounded-2xl border border-black/15 bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h4 className="text-[14px] font-black">Live tips &amp; support fees ({Math.round(Number(summary.live_support?.default_fee_bps || 2000) / 100)}%)</h4>
+            <p className="mt-1 text-[12px] text-black/60">Source-linked Live support tips split atomically between platform fees and Talent net payouts.</p>
+          </div>
+          <button type="button" onClick={()=>setStream('live_support')} className="min-h-10 rounded-full border border-[#0A13E6]/30 px-4 text-[11px] font-bold text-[#0A13E6]">View Live tip audit</button>
+        </div>
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {[
+            ['Gross Live tips', summary.live_support?.gross_support],
+            ['Live platform fees earned', summary.live_support?.platform_fees],
+            ['Talent net tip payouts', summary.live_support?.net_payouts],
+          ].map(([name, value])=><div key={name} className="rounded-xl bg-[#F7F3EB] p-3">
+            <p className="text-[20px] font-black tabular-nums text-black">{money(value)}</p>
+            <p className="mt-1 text-[11px] font-semibold text-black/60">{name}</p>
+          </div>)}
+        </div>
+      </section>
       {stream&&<AdminFinanceAudit key={`${stream}:${auditVersion}`} stream={stream} onClose={()=>setStream(null)}/>}
       <section aria-label="Customer and escrow liabilities" className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
         <h4 className="text-[14px] font-black">Customer money / liabilities</h4>

@@ -464,6 +464,19 @@ export const api = {
   adminAction: (body) => request('/api/admin', { method: 'POST', body: JSON.stringify(body) }),
 
   // ChombuTar Live — MediaMTX media transport + Vercel metadata/actions.
+  getMyLiveModeration: () => request('/api/live?my_moderation=1', { cache: 'no-store' }),
+  getAdminLiveModerationQueue: () => request('/api/admin?action=live_moderation_queue', { cache: 'no-store' }),
+  resolveAdminLiveReport: (report_id, decision, note = '') =>
+    request('/api/admin', { method: 'POST', body: JSON.stringify({ action: 'resolve_live_report', report_id, decision, note }) }),
+  resolveAdminLiveAppeal: (appeal_id, decision, note = '') =>
+    request('/api/admin', { method: 'POST', body: JSON.stringify({ action: 'resolve_live_moderation_appeal', appeal_id, decision, note }) }),
+  getAdminLiveAds: () => request('/api/admin?action=live_ads_retention', { cache: 'no-store' }),
+  upsertAdminLiveAd: (body) =>
+    request('/api/admin', { method: 'POST', body: JSON.stringify({ action: 'upsert_live_ad', ...body }) }),
+  toggleAdminLiveAdRemoval: (body) =>
+    request('/api/admin', { method: 'POST', body: JSON.stringify({ action: 'toggle_live_ad_removal', ...body }) }),
+  runAdminLiveRetentionCleanup: () =>
+    request('/api/admin', { method: 'POST', body: JSON.stringify({ action: 'run_live_retention_cleanup' }) }),
   getStageCompetitions: () => request('/api/live?stage_competitions=1'),
   getStageCompetition: (id) => request(`/api/live?stage_competition=${encodeURIComponent(id)}`),
   getMyCompetitionStreams: () => request('/api/live?stage_streams=1'),
@@ -471,7 +484,25 @@ export const api = {
   getLiveMediaStatus: () => request('/api/live?media_status=1'),
   getCloudinaryPublisher:(id)=>request('/api/live?cloudinary_publisher='+encodeURIComponent(id),{cache:'no-store'}),
   getLivekitToken:(id)=>request('/api/live?livekit_token='+encodeURIComponent(id),{cache:'no-store'}),
-  getLiveRooms: (status) => request(`/api/live${status ? `?status=${encodeURIComponent(status)}` : ''}`),
+  getLiveRooms: (options) => {
+    const params = new URLSearchParams()
+    if (typeof options === 'string' && options) {
+      params.set('status', options)
+    } else if (options && typeof options === 'object') {
+      for (const key of ['status', 'filter', 'category', 'q']) {
+        if (options[key]) params.set(key, String(options[key]))
+      }
+    }
+    const qs = params.toString()
+    return request(`/api/live${qs ? `?${qs}` : ''}`, { cache: 'no-store' })
+  },
+  getLiveBentoClips: (options = {}) => {
+    const params = new URLSearchParams({ bento_clips: '1' })
+    for (const key of ['talent_id', 'hat_id', 'stream_id']) {
+      if (options[key]) params.set(key, String(options[key]))
+    }
+    return request(`/api/live?${params.toString()}`, { cache: 'no-store' })
+  },
   getLiveRoom: (roomId) => request(`/api/live?room_id=${encodeURIComponent(roomId)}`),
   liveAction: (body) => request('/api/live', { method: 'POST', body: JSON.stringify(body) }),
 }

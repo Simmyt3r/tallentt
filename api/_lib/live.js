@@ -12,7 +12,10 @@ import {createCloudinaryLive,getCloudinaryLive,idleCloudinaryLive,deleteCloudina
 import {createLivekitRoom,deleteLivekitRoom,isLivekitStream,livekitHostPublishing,livekitJoinCredentials,livekitRoomName} from './livekitCloud.js'
 import {isPlatformStream,createPlatformStream,expirePlatformStreams,clearPlatformSegments} from './platformLive.js'
 import { associatesAction } from './associates.js'
+import { assertInquireAllowed, assertLiveBroadcastAllowed } from './liveModeration.js'
 import { buildLiveSessionContext, PRIVATE_LIVE_EMOJIS } from '../../shared/liveSessionContext.js'
+import { LIVE_TIP_FEE_BPS, percentageFee } from '../../shared/monetization.js'
+import { listBentoClips, retentionSchemaStatus, runLiveRetentionCleanup } from './liveRetentionAds.js'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const ALLOWED_STATES = new Set(['scheduled', 'starting', 'live', 'reconnecting', 'ended', 'failed'])
@@ -37,13 +40,16 @@ function cleanText(value, max, name) {
 }
 
 function feeBps() {
-  const raw = Number(process.env.LIVE_PLATFORM_FEE_BPS || 0)
-  return Number.isInteger(raw) && raw >= 0 && raw <= 5000 ? raw : 0
+  const configured = process.env.LIVE_PLATFORM_FEE_BPS
+  if (configured === undefined || configured === '') return LIVE_TIP_FEE_BPS
+  const raw = Number(configured)
+  return Number.isInteger(raw) && raw >= 0 && raw <= 5000 ? raw : LIVE_TIP_FEE_BPS
 }
 
 function calculateFee(gross) {
-  const platformFee = Math.floor((gross * feeBps()) / 10000)
-  return { gross, platformFee, net: gross - platformFee }
+  const rateBps = feeBps()
+  const platformFee = percentageFee(gross, rateBps)
+  return { gross, platformFee, net: gross - platformFee, rateBps }
 }
 
 function hashPublishToken(token) {
@@ -104,11 +110,11 @@ async function getInteractionCapabilities() {
   return rows[0] || {}
 }
 
-async function checkNotBlocked(userA, userB) {
+async function checkNotBlocked(userA, userB, runner = { query }) {
   if (!userA || !userB || userA === userB) return
-  const { rows: meta } = await query(`SELECT to_regclass('associate_links') IS NOT NULL AS has_links`)
+  const { rows: meta } = await runner.query(`SELECT to_regclass('associate_links') IS NOT NULL AS has_links`)
   if (!meta[0]?.has_links) return
-  const { rows } = await query(
+  const { rows } = await runner.query(
     `SELECT 1 FROM associate_links
      WHERE member_low = LEAST($1::uuid, $2::uuid)
        AND member_high = GREATEST($1::uuid, $2::uuid)
@@ -152,8 +158,21 @@ async function mapStream(row, viewerId) {
     query(`SELECT COUNT(*)::int AS count, BOOL_OR(user_id = $2) AS liked_by_me FROM live_stream_likes WHERE stream_id = $1`, [row.id, viewerId || null]),
     viewerCount(row.id),
   ])
+  const expiredOrPurged = Boolean(row.replay_purged_at)
+    || (row.replay_expires_at && Date.parse(row.replay_expires_at) <= Date.now())
+  const replayUrl = row.status === 'ended' && !expiredOrPurged
+    ? (row.replay_url || row.cloudinary_hls_url || null)
+    : null
   return {
     ...publicStream(row),
+    replay_url: replayUrl,
+    replay_available: Boolean(replayUrl),
+    replay_expires_at: row.replay_expires_at || null,
+    replay_purged_at: row.replay_purged_at || null,
+    external_export_url: row.external_export_url || null,
+    external_export_provider: row.external_export_provider || null,
+    external_exported_at: row.external_exported_at || null,
+    bento_clip_count: Number(row.bento_clip_count || 0),
     viewer_count: count,
     likes: likeRows[0]?.count || 0,
     liked_by_me: Boolean(likeRows[0]?.liked_by_me),
@@ -161,34 +180,76 @@ async function mapStream(row, viewerId) {
   }
 }
 
-export async function listStreams({ viewerId, status }) {
+export async function liveNowCount() {
+  const { rows } = await query(
+    `SELECT COUNT(*)::int AS count FROM live_streams
+     WHERE status IN ('live', 'reconnecting')
+       AND media_status IS DISTINCT FROM 'fallback'`,
+  )
+  return Number(rows[0]?.count || 0)
+}
+
+export async function listStreams({ viewerId, status, filter, category, q } = {}) {
   await expirePlatformStreams()
+  await runLiveRetentionCleanup().catch(() => {})
+  const schema = await retentionSchemaStatus()
   const params = []
   const where = []
-  if (status && ALLOWED_STATES.has(status)) {
+  const cleanFilter = String(filter || '').trim().toLowerCase()
+
+  if (cleanFilter === 'live_now') {
+    where.push(`ls.status IN ('live', 'reconnecting')`)
+  } else if (cleanFilter === 'starting') {
+    where.push(`ls.status IN ('scheduled', 'starting')`)
+  } else if (cleanFilter === 'replays') {
+    if (schema.replay_columns) {
+      where.push(`ls.status = 'ended' AND ls.replay_purged_at IS NULL AND COALESCE(ls.replay_expires_at, ls.ended_at + INTERVAL '7 days') > NOW() AND (ls.replay_url IS NOT NULL OR ls.external_export_url IS NOT NULL OR ls.cloudinary_hls_url IS NOT NULL)`)
+    } else {
+      where.push('1 = 0')
+    }
+  } else if (status && ALLOWED_STATES.has(status)) {
     params.push(status)
     where.push(`ls.status = $${params.length}`)
   } else {
     where.push(`ls.status IN ('scheduled','starting','live','reconnecting')`)
   }
+
+  const cleanCategory = String(category || '').trim()
+  if (cleanCategory && cleanCategory.toLowerCase() !== 'all') {
+    params.push(cleanCategory)
+    where.push(`LOWER(ls.category) = LOWER($${params.length})`)
+  }
+
+  const cleanQuery = String(q || '').trim().slice(0, 80)
+  if (cleanQuery) {
+    params.push(`%${cleanQuery}%`)
+    where.push(`(ls.title ILIKE $${params.length} OR ls.category ILIKE $${params.length} OR u.username ILIKE $${params.length} OR COALESCE(u.full_name, '') ILIKE $${params.length})`)
+  }
+
   // Historical fallback rooms do not deliver video to viewers.
   where.push("ls.media_status IS DISTINCT FROM 'fallback'")
-  const fetchRows=()=>query(
-    `SELECT ls.*, u.username, u.full_name, u.avatar_url, u.role, u.company_suffix
+  const bentoSelect = schema.bento_clips
+    ? `(SELECT COUNT(*)::int FROM live_bento_clips bc WHERE bc.stream_id = ls.id) AS bento_clip_count`
+    : `0 AS bento_clip_count`
+  const orderSql = cleanFilter === 'replays'
+    ? `ls.ended_at DESC NULLS LAST, ls.created_at DESC`
+    : `CASE ls.status WHEN 'live' THEN 0 WHEN 'reconnecting' THEN 1 WHEN 'starting' THEN 2 ELSE 3 END, ls.started_at DESC NULLS LAST, ls.created_at DESC`
+
+  const fetchRows = () => query(
+    `SELECT ls.*, u.username, u.full_name, u.avatar_url, u.role, u.company_suffix, ${bentoSelect}
      FROM live_streams ls JOIN users u ON u.id = ls.talent_id
      WHERE ${where.join(' AND ')}
-     ORDER BY CASE ls.status WHEN 'live' THEN 0 WHEN 'reconnecting' THEN 1 WHEN 'starting' THEN 2 ELSE 3 END,
-              ls.started_at DESC NULLS LAST, ls.created_at DESC
+     ORDER BY ${orderSql}
      LIMIT 60`,
     params,
   )
-  let {rows}=await fetchRows()
+  let { rows } = await fetchRows()
   // An abandoned phone tab must not appear LIVE indefinitely in the directory.
   // Provider checks are independently throttled to 15s via Postgres.
-  if(rows.some(isLivekitStream)){
-    await Promise.all(rows.filter(isLivekitStream).slice(0,12)
-      .map(item=>refreshLivekitStream(item.id)))
-    ;({rows}=await fetchRows())
+  if (rows.some(isLivekitStream)) {
+    await Promise.all(rows.filter(isLivekitStream).slice(0, 12)
+      .map((item) => refreshLivekitStream(item.id)))
+    ;({ rows } = await fetchRows())
   }
   return Promise.all(rows.map((row) => mapStream(row, viewerId)))
 }
@@ -196,6 +257,7 @@ export async function listStreams({ viewerId, status }) {
 export async function getStream(streamId, viewerId) {
   streamId = requireUuid(streamId, 'stream_id')
   await expirePlatformStreams()
+  await runLiveRetentionCleanup().catch(() => {})
   await refreshCloudinaryLive(streamId)
   await refreshLivekitStream(streamId)
   const { rows } = await query(
@@ -334,6 +396,51 @@ export async function getStream(streamId, viewerId) {
     privateEmojis = { recent_by_me: emojiData?.rows || [] }
   }
 
+  let blockInfo = { blocked: false, blocked_by_me: false }
+  if (viewerId && !isOwner && caps.associates) {
+    const { rows: blockedCol } = await query(
+      `SELECT EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_name = 'associate_links' AND column_name = 'blocked_by'
+       ) AS ok`,
+    )
+    const withBlockedBy = Boolean(blockedCol[0]?.ok)
+    const { rows: linkRows } = await query(
+      `SELECT status, requester_id${withBlockedBy ? ', blocked_by' : ''}
+       FROM associate_links
+       WHERE member_low = LEAST($1::uuid, $2::uuid)
+         AND member_high = GREATEST($1::uuid, $2::uuid)
+       LIMIT 1`,
+      [viewerId, stream.talent_id],
+    )
+    if (linkRows[0]?.status === 'blocked') {
+      const blocker = withBlockedBy ? (linkRows[0].blocked_by || linkRows[0].requester_id) : linkRows[0].requester_id
+      blockInfo = { blocked: true, blocked_by_me: Boolean(blocker && blocker === viewerId) }
+    }
+  }
+
+  let blockedByHostIds = []
+  if (viewerId && isOwner && caps.associates) {
+    const { rows: blockedCol } = await query(
+      `SELECT EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_name = 'associate_links' AND column_name = 'blocked_by'
+       ) AS ok`,
+    )
+    const blockerExpr = blockedCol[0]?.ok ? 'COALESCE(blocked_by, requester_id)' : 'requester_id'
+    const { rows: blockedRows } = await query(
+      `SELECT CASE WHEN member_low = $1 THEN member_high ELSE member_low END AS peer_id
+       FROM associate_links
+       WHERE status = 'blocked'
+         AND (member_low = $1 OR member_high = $1)
+         AND ${blockerExpr} = $1`,
+      [stream.talent_id],
+    )
+    blockedByHostIds = blockedRows.map((r) => r.peer_id)
+  }
+
+  const bentoClips = await listBentoClips({ streamId })
+
   const response = {
     ...stream,
     gifts,
@@ -349,10 +456,22 @@ export async function getStream(streamId, viewerId) {
     keepup_count: Number(keepupData.rows[0]?.keepup_count || 0),
     private_emojis: privateEmojis,
     private_inquiries: inquiryData?.rows || [],
+    block_status: blockInfo,
+    replay: {
+      available: Boolean(stream.replay_available),
+      url: stream.replay_url || null,
+      expires_at: stream.replay_expires_at || null,
+      purged_at: stream.replay_purged_at || null,
+      external_export_url: stream.external_export_url || null,
+      external_export_provider: stream.external_export_provider || null,
+      external_exported_at: stream.external_exported_at || null,
+    },
+    bento_clips: bentoClips,
   }
 
   if (isOwner) {
     response.share_count = Number(shareData?.rows?.[0]?.share_count || 0)
+    response.blocked_user_ids = blockedByHostIds
   }
 
   return response
@@ -466,6 +585,8 @@ export async function createStream(userId, body) {
   if (!user) throw liveError(401, 'Unauthorized')
   if (!['talent', 'dual'].includes(user.role)) throw liveError(403, 'Only Talent accounts can go live.')
 
+  await assertLiveBroadcastAllowed(userId)
+
   const availability=await resolveBroadcastAvailability()
   if(!availability.ready){
     throw liveError(503,availability.message||
@@ -547,6 +668,7 @@ async function ownerStreamForUpdate(client, userId, streamId) {
 
 export async function markStreamLive(userId, body) {
   const streamId = requireUuid(body.stream_id, 'stream_id')
+  await assertLiveBroadcastAllowed(userId)
   const client = await getClient()
   let stream
   try {
@@ -785,6 +907,7 @@ export async function sendPrivateInquiry(userId, body) {
   }
   if (stream.talent_id === userId) throw liveError(400, 'You cannot send an inquiry to your own Live.')
 
+  await assertInquireAllowed(userId)
   await checkNotBlocked(userId, stream.talent_id)
 
   const { rows: rate } = await query(
@@ -890,6 +1013,16 @@ export async function toggleKeepUp(userId, body) {
   }
 }
 
+export async function blockLiveParticipant(userId, body = {}) {
+  const targetId = requireUuid(body.target_user_id || body.other_id, 'target_user_id')
+  return associatesAction(userId, { action: 'associate_block', other_id: targetId })
+}
+
+export async function unblockLiveParticipant(userId, body = {}) {
+  const targetId = requireUuid(body.target_user_id || body.other_id, 'target_user_id')
+  return associatesAction(userId, { action: 'associate_unblock', other_id: targetId })
+}
+
 export async function sendSupport(userId, body) {
   const streamId = requireUuid(body.stream_id, 'stream_id')
   const giftId = cleanText(body.gift_id, 64, 'Gift')
@@ -903,6 +1036,7 @@ export async function sendSupport(userId, body) {
     if (!stream) throw liveError(404, 'Live stream not found.')
     if (!['live', 'reconnecting'].includes(stream.status)) throw liveError(409, 'Support can only be sent while the Talent is live.')
     if (stream.talent_id === userId) throw liveError(400, 'You cannot support your own Live.')
+    await checkNotBlocked(userId, stream.talent_id, client)
 
     const { rows: dupeRows } = await client.query(
       `SELECT * FROM live_support_transactions WHERE supporter_id=$1 AND idempotency_key=$2`,
@@ -1020,11 +1154,20 @@ export async function endStream(userId, body) {
       await client.query('COMMIT')
       return { stream: publicStream(stream) }
     }
+    const retentionSchema = await retentionSchemaStatus(client)
     const { rows } = await client.query(
-      `UPDATE live_streams
-       SET status='ended', media_status='ended', publish_token_hash=NULL,
-           ended_at=NOW(), last_media_event_at=NOW(), updated_at=NOW()
-       WHERE id=$1 RETURNING *`,
+      retentionSchema.replay_columns
+        ? `UPDATE live_streams
+           SET status='ended', media_status='ended', publish_token_hash=NULL,
+               ended_at=NOW(),
+               replay_expires_at=COALESCE(replay_expires_at, NOW() + INTERVAL '7 days'),
+               replay_url=COALESCE(replay_url, cloudinary_hls_url),
+               last_media_event_at=NOW(), updated_at=NOW()
+           WHERE id=$1 RETURNING *`
+        : `UPDATE live_streams
+           SET status='ended', media_status='ended', publish_token_hash=NULL,
+               ended_at=NOW(), last_media_event_at=NOW(), updated_at=NOW()
+           WHERE id=$1 RETURNING *`,
       [streamId],
     )
     stream = rows[0]

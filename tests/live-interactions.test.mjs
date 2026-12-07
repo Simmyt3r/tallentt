@@ -231,6 +231,8 @@ test('quick tips via talent-sponsor credit host wallet and debit supporter idemp
   })
   assert.equal(tip.already_processed, false)
   assert.equal(tip.transaction.gross_amount, 1000)
+  assert.equal(tip.transaction.platform_fee, 200)
+  assert.equal(tip.transaction.net_amount, 800)
 
   const replay = await live.sendSupport(viewerA, {
     stream_id: room.id,
@@ -246,7 +248,7 @@ test('quick tips via talent-sponsor credit host wallet and debit supporter idemp
   )
   const byId = Object.fromEntries(balances.map((u) => [u.user_id, Number(u.balance)]))
   assert.equal(byId[viewerA], 19000)
-  assert.equal(byId[host], 1500)
+  assert.equal(byId[host], 1300)
 })
 
 test('toggleKeepUp reuses associates follow & milestones and rejects self-KeepUp', async () => {

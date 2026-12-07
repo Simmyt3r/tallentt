@@ -54,6 +54,7 @@ export default function AdminFinanceAudit({stream,onClose}){
           <td className="p-2">{date(item.created_at)}</td>
           <td className="max-w-56 p-2">
             <p className="font-bold">{item.deal_title||'Deal listing unavailable'}</p>
+            {item.source_stream_id&&<p className="mt-0.5 text-[10px] font-bold text-[#0A13E6]">Live booking (5% + 0.5%)</p>}
             <p className="mt-1 break-all font-mono">{item.id}</p>
             <p className="mt-1 capitalize text-black/55">{label(item.status)} · {label(item.work_status)}</p>
           </td>
@@ -110,17 +111,20 @@ export default function AdminFinanceAudit({stream,onClose}){
             <p className="mt-1 break-all font-mono text-black/55">{item.reference}</p>
           </td>
         </tr>)}</tbody>
-      </table>:<table className="w-full min-w-[620px] text-left text-[11px]">
+      </table>:<table className="w-full min-w-[680px] text-left text-[11px]">
         <thead><tr className="border-b border-black/15">
           {['Recorded','Source reference','Supporter / Talent','Gross','Platform fee','Talent net'].map(title=><th key={title} scope="col" className="p-2">{title}</th>)}
         </tr></thead>
         <tbody>{rows.map(item=><tr key={item.id} className="border-b border-black/10">
           <td className="p-2">{date(item.created_at)}</td>
-          <td className="max-w-36 break-all p-2 font-mono">{item.id}</td>
+          <td className="max-w-44 break-all p-2">
+            {item.stream_title&&<p className="font-semibold text-black">{item.stream_title}</p>}
+            <p className="font-mono text-black/60">{item.id}</p>
+          </td>
           <td className="p-2">{item.supporter_username||'Deleted account'} / {item.talent_username||'Deleted account'}</td>
-          <td className="p-2">{money(item.gross_amount)}</td>
-          <td className="p-2 font-bold">{money(item.platform_fee)}</td>
-          <td className="p-2">{money(item.net_amount)}</td>
+          <td className="p-2 tabular-nums">{money(item.gross_amount)}</td>
+          <td className="p-2 font-bold tabular-nums">{money(item.platform_fee)}{item.fee_bps!=null?` (${(item.fee_bps/100).toString()}%)`:''}</td>
+          <td className="p-2 tabular-nums">{money(item.net_amount)}</td>
         </tr>)}</tbody>
       </table>}
     </div>

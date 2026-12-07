@@ -1,7 +1,7 @@
 // Path: src/pages/Live/LiveHub.jsx
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Camera, Mic, Radio, Users, Wifi, X, Trophy } from 'lucide-react'
+import { Camera, Clapperboard, Clock, Mic, Radio, ShieldAlert, Trophy, Users, Wifi, X } from 'lucide-react'
 import { api } from '../../lib/api'
 import CompactPageHeader from '../../components/CompactPageHeader.jsx'
 import { useAuth } from '../../context/AuthContext'
@@ -33,12 +33,33 @@ function connectionLabel(state) {
   return 'Preview'
 }
 
+function formatReplayRemaining(expiresAt) {
+  if (!expiresAt) return '7-day replay'
+  const diffMs = Date.parse(expiresAt) - Date.now()
+  if (Number.isNaN(diffMs) || diffMs <= 0) return 'Replay expiring'
+  const hours = Math.floor(diffMs / 3600_000)
+  const days = Math.floor(hours / 24)
+  if (days >= 1) return `${days}d ${hours % 24}h left`
+  return `${Math.max(1, hours)}h left`
+}
+
+const DISCOVERY_TABS = [
+  { id: 'live_now', label: 'LIVE NOW' },
+  { id: 'all', label: 'All active' },
+  { id: 'replays', label: '7-Day Replays' },
+  { id: 'bento_clips', label: '60s Bento Clips' },
+]
+
 export default function LiveHub() {
   const { user } = useAuth()
   const navigate = useNavigate()
   const previewRef = useRef(null)
   const handedOffRef = useRef(false)
   const [rooms, setRooms] = useState([])
+  const [bentoClips, setBentoClips] = useState([])
+  const [liveNowCount, setLiveNowCount] = useState(0)
+  const [discoveryTab, setDiscoveryTab] = useState('live_now')
+  const [discoveryCategory, setDiscoveryCategory] = useState('All')
   const [search, setSearch] = useState('')
   const [roomsLoading, setRoomsLoading] = useState(true)
   const [roomsError, setRoomsError] = useState('')
@@ -51,15 +72,37 @@ export default function LiveHub() {
   const [devices, setDevices] = useState({ cameras: [], microphones: [] })
   const [form, setForm] = useState({ title: '', category: CATEGORIES[0], camera: '', microphone: '' })
   const [error, setError] = useState('')
+  const [moderation, setModeration] = useState(null)
+  const [appealTargetId, setAppealTargetId] = useState('')
+  const [appealText, setAppealText] = useState('')
+  const [appealBusy, setAppealBusy] = useState(false)
+  const [appealNotice, setAppealNotice] = useState('')
 
   useEffect(() => {
     let cancelled = false
     const load = async () => {
       try {
-        const data = await api.getLiveRooms()
-        if (!cancelled) {
-          setRooms(data.rooms || [])
-          setRoomsError('')
+        if (discoveryTab === 'bento_clips') {
+          const [clipsRes, roomsRes] = await Promise.all([
+            api.getLiveBentoClips(),
+            api.getLiveRooms({ filter: 'live_now' }),
+          ])
+          if (!cancelled) {
+            setBentoClips(clipsRes.clips || [])
+            setLiveNowCount(Number(roomsRes.live_now_count ?? (roomsRes.rooms || []).length))
+            setRoomsError('')
+          }
+        } else {
+          const data = await api.getLiveRooms({
+            filter: discoveryTab,
+            category: discoveryCategory !== 'All' ? discoveryCategory : undefined,
+            q: search.trim() || undefined,
+          })
+          if (!cancelled) {
+            setRooms(data.rooms || [])
+            setLiveNowCount(Number(data.live_now_count || 0))
+            setRoomsError('')
+          }
         }
       } catch (err) {
         if (!cancelled) setRoomsError(err?.message || 'Could not load Live rooms.')
@@ -67,16 +110,18 @@ export default function LiveHub() {
         if (!cancelled) setRoomsLoading(false)
       }
     }
+    setRoomsLoading(true)
     load()
     const timer = setInterval(load, 12000)
     return () => { cancelled = true; clearInterval(timer) }
-  }, [roomsRetry])
+  }, [roomsRetry, discoveryTab, discoveryCategory, search])
 
   useEffect(()=>{
     let active=true
     const check=()=>api.getLiveMediaStatus().then(value=>{if(active)setMediaReadiness(value)})
       .catch(()=>{if(active)setMediaReadiness({broadcast_ready:false,reason:'preflight_failed'})})
     check()
+    api.getMyLiveModeration().then(value=>{if(active)setModeration(value)}).catch(()=>{})
     return()=>{active=false}
   },[])
 
@@ -223,9 +268,36 @@ export default function LiveHub() {
   }
 
   const canGoLive = ['talent', 'dual'].includes(user?.role)
+  const liveRestrictedUntil = moderation?.live_restricted_until || null
+  const isLiveRestricted = Boolean(liveRestrictedUntil && new Date(liveRestrictedUntil).getTime() > Date.now())
   const searchTerm = search.trim().toLowerCase()
   const visibleRooms = rooms.filter((room) => [room.title, room.category, room.username, room.full_name, room.host_username]
     .some((value) => String(value ?? '').toLowerCase().includes(searchTerm)))
+  const visibleClips = bentoClips.filter((clip) => {
+    const catMatch = discoveryCategory === 'All' || !clip.hat_title || String(clip.title || '').toLowerCase().includes(discoveryCategory.toLowerCase())
+    if (!searchTerm) return catMatch
+    return [clip.title, clip.source_stream_title, clip.hat_title, clip.username, clip.full_name]
+      .some((value) => String(value ?? '').toLowerCase().includes(searchTerm))
+  })
+
+  async function submitModerationAppeal(event) {
+    event.preventDefault()
+    if (!appealTargetId || appealBusy) return
+    setAppealBusy(true)
+    setError('')
+    setAppealNotice('')
+    try {
+      await api.liveAction({ action: 'appeal_moderation', moderation_action_id: appealTargetId, explanation: appealText })
+      setAppealTargetId('')
+      setAppealText('')
+      setAppealNotice('Appeal submitted. An admin will review it within 48 hours.')
+      setModeration(await api.getMyLiveModeration())
+    } catch (err) {
+      setError(err?.message || 'Could not submit moderation appeal.')
+    } finally {
+      setAppealBusy(false)
+    }
+  }
 
   return (
     <div className="max-w-[860px] mx-auto space-y-5 pb-8">
@@ -256,15 +328,85 @@ export default function LiveHub() {
           Recheck streaming server
         </button>
       </div>}
+
+      {(moderation?.actions?.length > 0 || appealNotice) && (
+        <section aria-label="Live moderation status" className="rounded-2xl border border-amber-300 bg-amber-50 p-4 space-y-2.5 text-[12px]">
+          <div className="flex items-center gap-2 font-black text-amber-950">
+            <ShieldAlert size={16} />
+            <span>
+              {isLiveRestricted
+                ? `7-day Live restriction active until ${new Date(liveRestrictedUntil).toLocaleString()}`
+                : moderation?.inquire_restricted_until
+                  ? `24-hour Inquire restriction active until ${new Date(moderation.inquire_restricted_until).toLocaleString()}`
+                  : `Live moderation notices (${moderation?.active_strikes || 0} active)`}
+            </span>
+          </div>
+          {appealNotice && <p role="status" className="font-semibold text-emerald-800">{appealNotice}</p>}
+          <div className="space-y-2">
+            {(moderation?.actions || []).slice(0, 3).map((item) => (
+              <div key={item.id} className="rounded-xl border border-amber-200 bg-white p-3 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-black">
+                    Strike {item.strike_level}: {item.action_type === 'live_7d' ? '7-day Live restriction' : item.action_type === 'inquire_24h' ? '24-hour Inquire restriction' : 'Warning'}
+                  </span>
+                  <span className="text-[10.5px] font-bold uppercase text-black/50">{item.status}</span>
+                </div>
+                {item.reason && <p className="text-[11.5px] text-black/70">{item.reason}</p>}
+                {item.appeal_status ? (
+                  <p className="text-[11px] font-semibold text-[#0A13E6]">
+                    Appeal {item.appeal_status}
+                    {item.appeal_status === 'pending' && item.appeal_due_at ? ` · Review SLA due ${new Date(item.appeal_due_at).toLocaleString()}` : ''}
+                    {item.appeal_resolution_note ? ` · ${item.appeal_resolution_note}` : ''}
+                  </p>
+                ) : item.status !== 'overturned' && (
+                  <button
+                    type="button"
+                    onClick={() => { setAppealTargetId(item.id); setAppealText('') }}
+                    className="text-[11px] font-bold text-[#0A13E6] underline"
+                  >
+                    Appeal decision (48h review)
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+          {appealTargetId && (
+            <form onSubmit={submitModerationAppeal} className="space-y-2 rounded-xl border border-black/15 bg-white p-3">
+              <label className="block text-[11px] font-bold text-black">
+                Appeal explanation (15–1,000 characters)
+                <textarea
+                  rows={2}
+                  minLength={15}
+                  maxLength={1000}
+                  required
+                  value={appealText}
+                  onChange={(e) => setAppealText(e.target.value)}
+                  placeholder="Explain why this warning or restriction should be overturned…"
+                  className="mt-1 w-full rounded-xl border border-black/20 p-2.5 text-[12px] outline-none focus:border-black"
+                />
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button type="submit" disabled={appealBusy || appealText.trim().length < 15} className="h-9 rounded-full bg-black px-4 text-[11px] font-bold text-white disabled:opacity-40">
+                  {appealBusy ? 'Submitting…' : 'Submit appeal'}
+                </button>
+                <button type="button" onClick={() => setAppealTargetId('')} className="h-9 rounded-full border border-black/20 px-4 text-[11px] font-bold">
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+      )}
+
       <nav aria-label="Live modes" className="flex flex-wrap items-center gap-2 rounded-2xl border border-black/10 bg-white p-2">
-        <button type="button" onClick={() => {
+        <button type="button" disabled={canGoLive && isLiveRestricted} onClick={() => {
           if (creating) closePreview()
           else if (canGoLive) openPreview()
           else document.getElementById('live-now-list')?.scrollIntoView({behavior:'smooth',block:'start'})
         }}
           aria-current="page" aria-pressed
-          className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[#0A13E6] px-4 text-[12px] font-bold text-white">
-          <Radio size={14}/> {creating ? 'Close broadcast setup' : mediaReadiness?.mode==='cloudinary' ? 'RTMP broadcast setup' : 'Go Live from camera'}
+          className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[#0A13E6] px-4 text-[12px] font-bold text-white disabled:opacity-45">
+          <Radio size={14}/> {isLiveRestricted ? 'Live restricted (7 days)' : creating ? 'Close broadcast setup' : mediaReadiness?.mode==='cloudinary' ? 'RTMP broadcast setup' : 'Go Live from camera'}
         </button>
         <Link to="/live/competitions" className="inline-flex min-h-11 items-center gap-2 rounded-full border border-black/15 px-4 text-[12px] font-bold hover:bg-blue-50">
           <Trophy size={14}/> Stage competitions
@@ -297,26 +439,150 @@ export default function LiveHub() {
       )}
 
       <section id="live-now-list" className="scroll-mt-36 space-y-3">
-        <h2 className="text-[14px] font-bold">Live now</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5" role="tablist" aria-label="Live discovery filters">
+            {DISCOVERY_TABS.map((tab) => {
+              const active = discoveryTab === tab.id
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setDiscoveryTab(tab.id)}
+                  className={`min-h-10 px-3.5 rounded-full text-[12px] font-bold whitespace-nowrap shrink-0 border transition ${
+                    active
+                      ? tab.id === 'live_now'
+                        ? 'bg-red-600 text-white border-red-600'
+                        : 'bg-black text-white border-black'
+                      : 'bg-white text-black/75 border-black/15 hover:border-black'
+                  }`}
+                >
+                  {tab.label}
+                  {tab.id === 'live_now' && <span className="ml-1.5 tabular-nums opacity-90">{liveNowCount}</span>}
+                </button>
+              )
+            })}
+          </div>
+          {discoveryTab !== 'bento_clips' && (
+            <label className="text-[11px] font-bold text-black/60 shrink-0">
+              <span className="sr-only">Filter by category</span>
+              <select
+                value={discoveryCategory}
+                onChange={(e) => setDiscoveryCategory(e.target.value)}
+                className="h-10 rounded-full border border-black/15 bg-white px-3.5 text-[12px] font-semibold text-black outline-none focus:border-black"
+              >
+                <option value="All">All categories</option>
+                {CATEGORIES.map((cat) => <option key={cat} value={cat}>{cat}</option>)}
+              </select>
+            </label>
+          )}
+        </div>
+
         {roomsError && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-700">
-          <span>Live rooms couldn't be refreshed. {roomsError}</span>
+          <span>Live discovery couldn't be refreshed. {roomsError}</span>
           <button type="button" onClick={() => setRoomsRetry((value) => value + 1)}
             className="min-h-10 rounded-full border border-red-300 bg-white px-4 font-bold">Retry loading Live</button>
         </div>}
-        {roomsLoading && !rooms.length && <p role="status" className="rounded-2xl bg-white p-6 text-center text-[12px] text-black/55">Loading Live rooms…</p>}
-        {!roomsLoading && !roomsError && !visibleRooms.length && <div className="rounded-[22px] border border-black/10 bg-white p-8 text-center text-[12px] text-black/45 font-medium">{searchTerm ? 'No matching Live rooms.' : 'No Talent is live right now.'}</div>}
-        <div className="grid sm:grid-cols-2 gap-3">
-          {visibleRooms.map((room) => (
-            <Link key={room.id} to={`/live/stage/${room.id}`} className="bg-white rounded-[22px] border-[1.5px] border-black p-4 hover:-translate-y-0.5 transition">
-              <div className="flex items-center justify-between gap-3">
-                <UserIdentity user={room} />
-                <span className={`text-[10px] font-bold text-white px-2 py-1 rounded-full ${room.status === 'live' ? 'bg-red-600' : 'bg-black/60'}`}>{room.media_mode === 'fallback' && room.status === 'live' ? 'LIVE • PREVIEW' : room.status === 'live' ? 'LIVE' : room.status.toUpperCase()}</span>
+
+        {roomsLoading && !rooms.length && !bentoClips.length && <p role="status" className="rounded-2xl bg-white p-6 text-center text-[12px] text-black/55">Loading Live discovery…</p>}
+
+        {discoveryTab === 'bento_clips' ? (
+          <>
+            {!roomsLoading && !roomsError && !visibleClips.length && (
+              <div className="rounded-[22px] border border-black/10 bg-white p-8 text-center text-[12px] text-black/50 font-medium">
+                {searchTerm ? 'No matching 60s Bento clips.' : 'No permanent 60-second Bento clips saved yet.'}
               </div>
-              <h3 className="mt-4 text-[15px] font-bold line-clamp-2">{room.title}</h3>
-              <div className="mt-2 flex items-center justify-between text-[11px] text-black/50 font-semibold"><span>{room.category}</span><span className="flex items-center gap-1"><Users size={12} /> {room.viewer_count || 0}</span></div>
-            </Link>
-          ))}
-        </div>
+            )}
+            <div className="grid sm:grid-cols-2 gap-3">
+              {visibleClips.map((clip) => (
+                <article key={clip.id} className="bg-white rounded-[22px] border-[1.5px] border-black overflow-hidden flex flex-col">
+                  <div className="aspect-video bg-black relative">
+                    <video
+                      src={clip.clip_url}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-contain bg-black"
+                    />
+                  </div>
+                  <div className="p-4 space-y-2.5 flex-1 flex flex-col justify-between">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <UserIdentity user={clip} />
+                        <span className="shrink-0 text-[11px] font-bold text-black/55 tabular-nums flex items-center gap-1">
+                          <Clapperboard size={12} /> {clip.duration_seconds}s
+                        </span>
+                      </div>
+                      <h3 className="text-[14px] font-bold line-clamp-2 text-black">{clip.title}</h3>
+                      <p className="text-[11px] font-medium text-black/55 truncate">
+                        Permanent Bento clip
+                        {clip.hat_title ? ` · Hat: ${clip.hat_title}` : ''}
+                        {clip.source_stream_title ? ` · From ${clip.source_stream_title}` : ''}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {clip.stream_id && (
+                        <Link to={`/live/stage/${clip.stream_id}`} className="inline-flex min-h-9 items-center rounded-full border border-black/15 px-3 text-[11px] font-bold text-black hover:border-black">
+                          View session
+                        </Link>
+                      )}
+                      {clip.hat_id && (
+                        <Link to={`/hats/${clip.hat_id}`} className="inline-flex min-h-9 items-center rounded-full bg-black px-3 text-[11px] font-bold text-white">
+                          Open Hat
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </>
+        ) : (
+          <>
+            {!roomsLoading && !roomsError && !visibleRooms.length && (
+              <div className="rounded-[22px] border border-black/10 bg-white p-8 text-center text-[12px] text-black/50 font-medium">
+                {searchTerm
+                  ? 'No matching Live streams.'
+                  : discoveryTab === 'replays'
+                    ? 'No active 7-day replays available right now.'
+                    : discoveryTab === 'live_now'
+                      ? 'No Talent is broadcasting LIVE NOW.'
+                      : 'No active Live sessions right now.'}
+              </div>
+            )}
+            <div className="grid sm:grid-cols-2 gap-3">
+              {visibleRooms.map((room) => (
+                <Link key={room.id} to={`/live/stage/${room.id}`} className="bg-white rounded-[22px] border-[1.5px] border-black p-4 hover:-translate-y-0.5 transition">
+                  <div className="flex items-center justify-between gap-3">
+                    <UserIdentity user={room} />
+                    <span className={`shrink-0 text-[10px] font-bold px-2.5 py-1 rounded-full whitespace-nowrap ${
+                      room.status === 'live'
+                        ? 'bg-red-600 text-white'
+                        : room.status === 'ended'
+                          ? 'bg-[#F7F3EB] text-black border border-black/15'
+                          : 'bg-black/75 text-white'
+                    }`}>
+                      {room.status === 'live' ? 'LIVE NOW' : room.status === 'ended' ? 'REPLAY' : room.status.toUpperCase()}
+                    </span>
+                  </div>
+                  <h3 className="mt-4 text-[15px] font-bold line-clamp-2">{room.title}</h3>
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-black/55 font-semibold">
+                    <span className="truncate">
+                      {room.category}
+                      {room.status === 'ended' && room.replay_expires_at ? ` · ${formatReplayRemaining(room.replay_expires_at)}` : ''}
+                      {room.bento_clip_count > 0 ? ` · ${room.bento_clip_count} Bento clip${room.bento_clip_count === 1 ? '' : 's'}` : ''}
+                    </span>
+                    <span className="flex items-center gap-1 tabular-nums shrink-0">
+                      {room.status === 'ended' ? <><Clock size={12} /> 7d window</> : <><Users size={12} /> {room.viewer_count || 0}</>}
+                    </span>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </>
+        )}
       </section>
     </div>
   )

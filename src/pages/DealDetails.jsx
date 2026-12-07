@@ -663,6 +663,8 @@ export default function DealDetails({ dealKind = 'escrow' }) {
                 amount={thread.amount}
                 currency={thread.currency}
                 feeEnabled={thread.gig_fee_terms_available === true}
+                rateBps={thread.gig_fee_bps}
+                isLiveBooking={Boolean(thread.source_stream_id)}
                 walletBalance={user?.walletBalance || 0}
                 busy={busy}
                 returnTo={`/deals/${thread.id}${backSearch || '?role=client'}`}

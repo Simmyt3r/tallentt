@@ -4,9 +4,14 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import Hls from 'hls.js'
 import {
   ArrowLeft,
+  Ban,
   Briefcase,
   Camera,
   Check,
+  Clapperboard,
+  Clock,
+  Download,
+  Flag,
   Gift as GiftIcon,
   Heart,
   Lock,
@@ -17,10 +22,13 @@ import {
   Send,
   Share2,
   Sparkles,
+  Trash2,
   UserCheck,
   UserPlus,
   Users,
   VideoOff,
+  Volume2,
+  VolumeX,
   Wifi,
 } from 'lucide-react'
 import { api } from '../../lib/api'
@@ -32,6 +40,7 @@ import { clearLivePublisher, getLivePublisher } from '../../lib/liveSession'
 import { NegotiationProposalModal, formatPrice } from '../../components/bentoCardShared'
 import { bookHat } from '../../lib/hatActions'
 import { PRIVATE_LIVE_EMOJIS, QUICK_TIP_AMOUNTS } from '../../../shared/liveSessionContext.js'
+import { percentageFee } from '../../../shared/monetization.js'
 import PlatformLivePlayer from './PlatformLivePlayer.jsx'
 const LiveKitStage = lazy(() => import('./LiveKitStage.jsx'))
 
@@ -293,6 +302,152 @@ function CloudinaryBroadcastSetup({id,status,onRefresh}){
   </section>
 }
 
+function LiveSessionAdOverlay({ streamId, active }) {
+  const requestedRef = useRef(false)
+  const [ad, setAd] = useState(null)
+  const [elapsed, setElapsed] = useState(0)
+  const [muted, setMuted] = useState(true)
+  const [skipping, setSkipping] = useState(false)
+  const [mediaError, setMediaError] = useState(false)
+
+  useEffect(() => {
+    if (!active || !streamId || requestedRef.current) return
+    requestedRef.current = true
+    let dead = false
+    api.liveAction({ action: 'serve_live_ad', stream_id: streamId })
+      .then((res) => {
+        if (!dead && res?.ad) {
+          setAd(res.ad)
+          setElapsed(Math.floor(Number(res.ad.elapsed_seconds || 0)))
+        }
+      })
+      .catch(() => {})
+    return () => { dead = true }
+  }, [streamId, active])
+
+  useEffect(() => {
+    if (!ad) return undefined
+    const timer = setInterval(() => {
+      setElapsed((prev) => prev + 1)
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [ad])
+
+  useEffect(() => {
+    if (!ad) return
+    const maxSec = Number(ad.duration_seconds || 15)
+    if (elapsed >= maxSec) {
+      api.liveAction({ action: 'complete_live_ad', stream_id: streamId }).catch(() => {})
+      setAd(null)
+    }
+  }, [ad, elapsed, streamId])
+
+  if (!ad) return null
+
+  const skipThreshold = Number(ad.skip_after_seconds || 5)
+  const remainingTotal = Math.max(0, Number(ad.duration_seconds || 15) - elapsed)
+  const skipRemaining = Math.max(0, skipThreshold - elapsed)
+  const canSkip = elapsed >= skipThreshold
+
+  async function handleSkip() {
+    if (!canSkip || skipping) return
+    setSkipping(true)
+    try {
+      await api.liveAction({ action: 'skip_live_ad', stream_id: streamId })
+      setAd(null)
+    } catch {
+      // Server confirms whether 5 seconds have elapsed
+    } finally {
+      setSkipping(false)
+    }
+  }
+
+  function handleVideoEnded() {
+    api.liveAction({ action: 'complete_live_ad', stream_id: streamId }).catch(() => {})
+    setAd(null)
+  }
+
+  return (
+    <div
+      role="region"
+      aria-label="Sponsored Live advert"
+      className="absolute inset-0 z-20 flex flex-col justify-between bg-black text-white"
+    >
+      <div className="flex items-center justify-between gap-2 bg-gradient-to-b from-black/80 to-transparent px-4 py-3 text-[11px] font-bold">
+        <span className="truncate">Sponsored · {ad.sponsor_name}</span>
+        <span className="shrink-0 tabular-nums text-white/80">
+          {remainingTotal}s left
+        </span>
+      </div>
+
+      <div className="relative flex-1 flex items-center justify-center overflow-hidden bg-black">
+        {mediaError ? (
+          <div className="px-6 text-center space-y-1">
+            <p className="text-[14px] font-bold">{ad.title}</p>
+            {ad.caption && <p className="text-[12px] text-white/75">{ad.caption}</p>}
+          </div>
+        ) : ad.media_type === 'image' ? (
+          <img
+            src={ad.media_url}
+            alt={ad.title}
+            referrerPolicy="no-referrer"
+            onError={() => setMediaError(true)}
+            className="max-h-full max-w-full object-contain"
+          />
+        ) : (
+          <video
+            src={ad.media_url}
+            autoPlay
+            muted={muted}
+            playsInline
+            referrerPolicy="no-referrer"
+            onEnded={handleVideoEnded}
+            onError={() => setMediaError(true)}
+            className="w-full h-full object-contain"
+          />
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-gradient-to-t from-black/85 to-transparent px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-[12px] font-bold truncate">{ad.title}</p>
+          {ad.click_url && (
+            <a
+              href={ad.click_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[11px] font-semibold text-[#A6B0FF] underline"
+            >
+              Learn more
+            </a>
+          )}
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {ad.media_type === 'video' && (
+            <button
+              type="button"
+              onClick={() => setMuted((m) => !m)}
+              aria-label={muted ? 'Unmute advert' : 'Mute advert'}
+              className="h-9 px-3 rounded-full border border-white/25 bg-black/60 text-[11px] font-bold inline-flex items-center gap-1"
+            >
+              {muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+              <span>{muted ? 'Unmute' : 'Sound on'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={!canSkip || skipping}
+            onClick={handleSkip}
+            className="h-9 px-4 rounded-full bg-white text-black text-[11.5px] font-bold tabular-nums disabled:bg-white/20 disabled:text-white/80"
+          >
+            {skipping ? 'Skipping…' : canSkip ? 'Skip ad' : `Skip in ${skipRemaining}s`}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function StageRoom() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -328,6 +483,19 @@ export default function StageRoom() {
   const [proposalHat, setProposalHat] = useState(null)
   const [animation, setAnimation] = useState(null)
   const [localMedia, setLocalMedia] = useState({ mic: true, camera: true })
+  const [reportOpen, setReportOpen] = useState(false)
+  const [reportReason, setReportReason] = useState('harassment')
+  const [reportDetails, setReportDetails] = useState('')
+  const [reportBusy, setReportBusy] = useState(false)
+  const [blockBusyId, setBlockBusyId] = useState('')
+  const [moderation, setModeration] = useState(null)
+  const [liveDiscoveryStatus, setLiveDiscoveryStatus] = useState('')
+  const [replayUrlInput, setReplayUrlInput] = useState('')
+  const [replayBusy, setReplayBusy] = useState(false)
+  const [exportBusy, setExportBusy] = useState(false)
+  const [clipForm, setClipForm] = useState({ title: '', start_seconds: '0', duration_seconds: '30', hat_id: '', clip_url: '' })
+  const [clipBusy, setClipBusy] = useState(false)
+  const [deletingClipId, setDeletingClipId] = useState('')
 
   const load = useCallback(async () => setRoom(await api.getLiveRoom(id)), [id])
   const isHost = Boolean(room?.is_owner)
@@ -357,16 +525,68 @@ export default function StageRoom() {
   useEffect(() => {
     let dead = false
     load().catch((err) => !dead && setError(err.message || 'Failed to load Live.')).finally(() => !dead && setLoading(false))
+    api.getMyLiveModeration().then((m) => { if (!dead) setModeration(m) }).catch(() => {})
     const timer = setInterval(() => load().catch(() => {}), 6000)
     return () => { dead = true; clearInterval(timer) }
   }, [load])
 
   useEffect(() => {
-    if (!room || room.is_owner || room.status === 'ended') return
-    const beat = () => api.liveAction({ action: 'heartbeat_viewer', stream_id: id }).catch(() => {})
-    beat()
-    const timer = setInterval(beat, 20000)
-    return () => clearInterval(timer)
+    if (!room || room.is_owner || !['live', 'reconnecting'].includes(room.status)) return
+    let cancelled = false
+    let session = null
+    let startedAt = null
+
+    const sendHeartbeat = async () => {
+      if (cancelled || document.hidden) return
+      api.liveAction({ action: 'heartbeat_viewer', stream_id: id }).catch(() => {})
+      if (!session?.id || session.done) return
+      try {
+        await api.liveAction({ action: 'live_discovery_heartbeat', session_id: session.id, visible: true })
+        if (!cancelled && !session.done && startedAt && Date.now() - startedAt > 30500) {
+          const result = await api.liveAction({ action: 'live_discovery_complete', session_id: session.id }).catch((err) => {
+            if (err?.status === 409) return null
+            throw err
+          })
+          if (result && (['awarded', 'held', 'rejected'].includes(result.status) || result.alreadyProcessed)) {
+            session.done = true
+            setLiveDiscoveryStatus(result.status || 'awarded')
+          }
+        }
+      } catch {
+        // Ignore transient discovery heartbeat errors; next interval retries safely.
+      }
+    }
+
+    api.liveAction({ action: 'heartbeat_viewer', stream_id: id }).catch(() => {})
+    api.liveAction({ action: 'live_discovery_open', stream_id: id })
+      .then((res) => {
+        if (cancelled) return
+        if (res?.alreadyQualified) {
+          setLiveDiscoveryStatus('already_qualified')
+          return
+        }
+        if (res?.session_id) {
+          session = { id: res.session_id, done: false }
+          startedAt = Date.now()
+          if (!document.hidden) {
+            void api.liveAction({ action: 'live_discovery_heartbeat', session_id: session.id, visible: true }).catch(() => {})
+          }
+        }
+      })
+      .catch(() => {})
+
+    const beatTimer = setInterval(() => { void sendHeartbeat() }, 15000)
+    const completeTimer = setTimeout(() => { void sendHeartbeat() }, 32000)
+    const onVisibility = () => {
+      if (!document.hidden) void sendHeartbeat()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      cancelled = true
+      clearInterval(beatTimer)
+      clearTimeout(completeTimer)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
   }, [id, room?.is_owner, room?.status])
 
   useEffect(() => {
@@ -637,7 +857,7 @@ export default function StageRoom() {
       }
       await bookHat(freshHat, navigate, null, (err) => {
         showNotice('error', err?.message || 'Could not start booking.')
-      })
+      }, id)
     } catch (err) {
       showNotice('error', err.message || 'Could not load Hat details for booking.')
     } finally {
@@ -658,6 +878,47 @@ export default function StageRoom() {
     setHatPickerOpen(true)
   }
 
+  async function submitReport(event) {
+    event.preventDefault()
+    if (reportBusy || isHost) return
+    setReportBusy(true)
+    try {
+      const res = await api.liveAction({
+        action: 'report_stream',
+        stream_id: id,
+        reason: reportReason,
+        details: reportDetails.trim(),
+      })
+      setReportOpen(false)
+      setReportDetails('')
+      showNotice('success', res.already_reported ? 'You already reported this Live for admin review.' : 'Report submitted for admin review.')
+    } catch (err) {
+      showNotice('error', err.message || 'Could not submit report.')
+    } finally {
+      setReportBusy(false)
+    }
+  }
+
+  async function handleBlockToggle(targetUserId, currentlyBlocked) {
+    if (!targetUserId || blockBusyId) return
+    if (!currentlyBlocked && !window.confirm('Block private interactions with this subscriber across the platform? Existing sealed deals remain intact.')) {
+      return
+    }
+    setBlockBusyId(targetUserId)
+    try {
+      await api.liveAction({
+        action: currentlyBlocked ? 'unblock_user' : 'block_user',
+        target_user_id: targetUserId,
+      })
+      await load()
+      showNotice('success', currentlyBlocked ? 'Subscriber unblocked.' : 'Private interactions blocked. Existing sealed deals remain intact.')
+    } catch (err) {
+      showNotice('error', err.message || 'Could not update block setting.')
+    } finally {
+      setBlockBusyId('')
+    }
+  }
+
   async function endLive() {
     if (!confirm('End this Live?')) return
     setBusy(true)
@@ -672,6 +933,74 @@ export default function StageRoom() {
       setError(err.message || 'Could not end Live cleanly.')
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function handleSaveReplay(event) {
+    event.preventDefault()
+    if (!replayUrlInput.trim() || replayBusy) return
+    setReplayBusy(true)
+    try {
+      await api.liveAction({ action: 'save_replay', stream_id: id, replay_url: replayUrlInput.trim() })
+      setReplayUrlInput('')
+      await load()
+      showNotice('success', '7-day replay attached and retention timer started.')
+    } catch (err) {
+      showNotice('error', err.message || 'Could not save 7-day replay.')
+    } finally {
+      setReplayBusy(false)
+    }
+  }
+
+  async function handleExportReplay() {
+    if (exportBusy) return
+    setExportBusy(true)
+    try {
+      await api.liveAction({ action: 'export_replay', stream_id: id })
+      await load()
+      showNotice('success', 'Session exported to permanent external storage.')
+    } catch (err) {
+      showNotice('error', err.message || 'Could not export session to external storage.')
+    } finally {
+      setExportBusy(false)
+    }
+  }
+
+  async function handleCreateBentoClip(event) {
+    event.preventDefault()
+    if (clipBusy) return
+    setClipBusy(true)
+    try {
+      await api.liveAction({
+        action: 'create_bento_clip',
+        stream_id: id,
+        title: clipForm.title.trim(),
+        start_seconds: Number(clipForm.start_seconds || 0),
+        duration_seconds: Number(clipForm.duration_seconds || 30),
+        ...(clipForm.hat_id ? { hat_id: clipForm.hat_id } : {}),
+        ...(clipForm.clip_url.trim() ? { clip_url: clipForm.clip_url.trim() } : {}),
+      })
+      setClipForm({ title: '', start_seconds: '0', duration_seconds: '30', hat_id: '', clip_url: '' })
+      await load()
+      showNotice('success', 'Permanent 60-second Bento clip saved.')
+    } catch (err) {
+      showNotice('error', err.message || 'Could not save permanent Bento clip.')
+    } finally {
+      setClipBusy(false)
+    }
+  }
+
+  async function handleDeleteBentoClip(clipId) {
+    if (deletingClipId) return
+    setDeletingClipId(clipId)
+    try {
+      await api.liveAction({ action: 'delete_bento_clip', clip_id: clipId })
+      await load()
+      showNotice('success', 'Bento clip removed.')
+    } catch (err) {
+      showNotice('error', err.message || 'Could not delete Bento clip.')
+    } finally {
+      setDeletingClipId('')
     }
   }
 
@@ -691,12 +1020,18 @@ export default function StageRoom() {
   if (!room) return <><CompactPageHeader title="Live Room"/><p className="text-center text-red-600 py-16 text-[13px] font-medium">Live not found.</p></>
 
   const isLive = ['live', 'reconnecting'].includes(room.status)
-  const canInquire = ['starting', 'live', 'reconnecting'].includes(room.status)
+  const inquireRestrictedUntil = moderation?.inquire_restricted_until || null
+  const isInquireRestricted = Boolean(inquireRestrictedUntil && new Date(inquireRestrictedUntil).getTime() > Date.now())
+  const hostBlocked = Boolean(room.block_status?.blocked)
+  const blockedByMe = Boolean(room.block_status?.blocked_by_me)
+  const blockedIdsByHost = new Set(room.blocked_user_ids || [])
+  const canInquire = ['starting', 'live', 'reconnecting'].includes(room.status) && !isInquireRestricted && !hostBlocked
   const isFallback = room.media_mode === 'fallback' || room.media_status === 'fallback'
   const fallbackMedia = isHost && isFallback ? getLivePublisher(id)?.mediaStream || null : null
-  const feeRate = Number(room.platform_fee_bps || 0) / 100
+  const feeRateBps = Number(room.platform_fee_bps ?? 2000)
+  const feeRate = feeRateBps / 100
   const giftAmount = selectedGift?.custom_amount ? Number(customAmount || 0) : Number(selectedGift?.amount || 0)
-  const fee = Math.floor((giftAmount * Number(room.platform_fee_bps || 0)) / 10000)
+  const fee = Number.isInteger(giftAmount) && giftAmount >= 0 ? percentageFee(giftAmount, feeRateBps) : 0
   const sponsorGift = (room.gifts || []).find((g) => g.custom_amount) || (room.gifts || []).find((g) => g.id === 'talent-sponsor') || null
   const quickQuestions = room.quick_questions || []
   const hostHats = room.host_hats || []
@@ -736,8 +1071,23 @@ export default function StageRoom() {
       )}
 
       <div className="relative aspect-video rounded-[22px] overflow-hidden bg-black border-[1.5px] border-black">
+        {!isHost && isLive && <LiveSessionAdOverlay streamId={id} active={isLive} />}
         {room.status === 'scheduled' || room.status === 'starting' ? <div className="w-full h-full grid place-items-center text-white/70 text-[13px] font-semibold">Talent is preparing the Live</div>
-          : room.status === 'ended' ? <div className="w-full h-full grid place-items-center text-white/70 text-[13px] font-semibold">Live has ended</div>
+          : room.status === 'ended' ? (
+            room.replay?.available && room.replay?.url ? (
+              String(room.replay.url).includes('.m3u8')
+                ? <StreamPlayer src={room.replay.url} quality={quality} onState={setPlaybackState} />
+                : <video src={room.replay.url} controls playsInline referrerPolicy="no-referrer" className="w-full h-full object-contain bg-black" />
+            ) : room.replay?.external_export_url ? (
+              <video src={room.replay.external_export_url} controls playsInline referrerPolicy="no-referrer" className="w-full h-full object-contain bg-black" />
+            ) : (
+              <div className="w-full h-full grid place-items-center text-white/70 text-[13px] font-semibold px-4 text-center">
+                {room.replay?.purged_at
+                  ? 'Live has ended · 7-day temporary replay expired and cleared'
+                  : 'Live has ended'}
+              </div>
+            )
+          )
             : room.status === 'failed' ? <div className="w-full h-full grid place-items-center text-red-300 text-[13px] font-semibold">Live stream failed</div>
               : isFallback ? <FallbackStage mediaStream={fallbackMedia} isHost={isHost} />
                 : room.media_mode==='platform' ? <PlatformLivePlayer id={id}
@@ -746,6 +1096,11 @@ export default function StageRoom() {
                     <LiveKitStage id={id} hostId={room.talent_id} isHost={isHost} onState={setPlaybackState}/>
                   </Suspense>
                 : <StreamPlayer src={room.hls_url} quality={quality} onState={setPlaybackState} />}
+        {room.status === 'ended' && room.replay?.available && room.replay?.expires_at && (
+          <div className="absolute left-3 bottom-3 rounded-full bg-black/75 text-white px-3 py-1.5 text-[10px] font-bold tabular-nums">
+            7-day replay · Available until {new Date(room.replay.expires_at).toLocaleDateString()}
+          </div>
+        )}
         {playerMessage && isLive && !isFallback && <div className="absolute left-3 bottom-3 rounded-full bg-black/70 text-white px-3 py-1.5 text-[10px] font-bold">{playerMessage}</div>}
         {animation && <div className="pointer-events-none absolute inset-x-0 bottom-6 flex justify-center motion-reduce:hidden"><div className="rounded-full bg-black/75 text-white px-5 py-2.5 text-[13px] font-bold shadow-xl animate-bounce">{animation.icon} {animation.name}</div></div>}
         <button onClick={() => shellRef.current?.requestFullscreen?.()} aria-label="Fullscreen" className="absolute top-3 right-3 w-9 h-9 rounded-full bg-black/60 text-white grid place-items-center"><Maximize size={15} /></button>
@@ -760,6 +1115,12 @@ export default function StageRoom() {
             <span className="flex items-center gap-1"><Users size={13} /> {room.viewer_count || 0} watching</span>
             {typeof room.keepup_count === 'number' && room.keepup_count > 0 && (
               <span>{room.keepup_count} KeepUp</span>
+            )}
+            {liveDiscoveryStatus === 'awarded' && (
+              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">Live Discovery qualified</span>
+            )}
+            {liveDiscoveryStatus === 'held' && (
+              <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">Discovery under review</span>
             )}
           </div>
         </div>
@@ -828,6 +1189,34 @@ export default function StageRoom() {
               <GiftIcon size={14} />
               <span>Tip / Support</span>
             </button>
+          )}
+
+          {!isHost && (
+            <>
+              <button
+                type="button"
+                onClick={() => setReportOpen(true)}
+                className="h-10 px-3.5 rounded-full border border-black/20 bg-white text-black text-[12px] font-bold flex items-center gap-1.5 hover:bg-black/[0.04]"
+              >
+                <Flag size={13} />
+                <span>Report</span>
+              </button>
+              {(!hostBlocked || blockedByMe) && (
+                <button
+                  type="button"
+                  disabled={blockBusyId === room.talent_id}
+                  onClick={() => handleBlockToggle(room.talent_id, hostBlocked)}
+                  className={`h-10 px-3.5 rounded-full border text-[12px] font-bold flex items-center gap-1.5 disabled:opacity-50 ${
+                    hostBlocked
+                      ? 'border-black bg-black text-white'
+                      : 'border-red-300 bg-white text-red-700 hover:bg-red-50'
+                  }`}
+                >
+                  <Ban size={13} />
+                  <span>{blockBusyId === room.talent_id ? 'Updating…' : hostBlocked ? 'Unblock' : 'Block'}</span>
+                </button>
+              )}
+            </>
           )}
 
           {isHost && isLive && room.media_mode!=='cloudinary' && <>
@@ -942,6 +1331,19 @@ export default function StageRoom() {
               </div>
             )}
 
+            {isInquireRestricted && (
+              <div role="status" className="rounded-[14px] border border-amber-300 bg-amber-50 p-3 text-[11.5px] font-semibold text-amber-950">
+                24-hour Inquire restriction active until {new Date(inquireRestrictedUntil).toLocaleString()}.{' '}
+                <Link to="/live" className="text-[#0A13E6] underline">Submit appeal in Live</Link>
+              </div>
+            )}
+
+            {hostBlocked && (
+              <div role="status" className="rounded-[14px] border border-red-200 bg-red-50 p-3 text-[11.5px] font-semibold text-red-700">
+                Private Live interactions are blocked between you and this host. Existing sealed deals remain intact.
+              </div>
+            )}
+
             <form onSubmit={submitPrivateInquiry} className="space-y-2 border-t border-black/10 pt-3">
               <label className="block text-[11px] font-bold text-black/70">
                 Inquire privately with {room.full_name || `@${room.username}`}
@@ -954,7 +1356,7 @@ export default function StageRoom() {
                     setInquiryBody(e.target.value)
                     if (!e.target.value.trim()) setQuickQuestionId(null)
                   }}
-                  placeholder={canInquire ? 'Ask about availability, scope, pricing, or booking…' : 'Inquiries are closed because this Live ended.'}
+                  placeholder={isInquireRestricted ? 'Private Inquire is restricted for 24 hours.' : hostBlocked ? 'Unblock to send private inquiries.' : canInquire ? 'Ask about availability, scope, pricing, or booking…' : 'Inquiries are closed because this Live ended.'}
                   className="mt-1.5 w-full min-w-0 resize-none rounded-[14px] border-[1.5px] border-black/20 bg-white p-3 text-[12px] outline-none focus:border-black disabled:bg-black/[0.03]"
                 />
               </label>
@@ -1029,11 +1431,23 @@ export default function StageRoom() {
               <p className="text-[11px] font-bold text-black/70">Private Inquiries Inbox ({privateInquiries.length})</p>
               {privateInquiries.length > 0 ? (
                 <div className="space-y-2.5">
-                  {privateInquiries.map((item) => (
+                  {privateInquiries.map((item) => {
+                    const senderBlocked = blockedIdsByHost.has(item.sender_id)
+                    return (
                     <div key={item.id} className="rounded-[14px] border border-black/10 bg-[#F7F3EB] p-3 space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <UserIdentity user={senderIdentity(item)} layout="inline" avatarClassName="w-6 h-6" nameClassName="font-bold text-[11px]" usernameClassName="text-[10px] text-black/45" />
-                        <span className="shrink-0 text-[10px] font-medium text-black/45">{formatClockTime(item.created_at)}</span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-[10px] font-medium text-black/45">{formatClockTime(item.created_at)}</span>
+                          <button
+                            type="button"
+                            disabled={blockBusyId === item.sender_id}
+                            onClick={() => handleBlockToggle(item.sender_id, senderBlocked)}
+                            className="rounded-full border border-black/20 bg-white px-2.5 py-1 text-[10px] font-bold text-black hover:border-black disabled:opacity-40"
+                          >
+                            {senderBlocked ? 'Unblock' : 'Block'}
+                          </button>
+                        </div>
                       </div>
                       <p className="text-[12px] font-semibold text-black break-words">{item.body}</p>
                       {item.reply_body ? (
@@ -1062,7 +1476,8 @@ export default function StageRoom() {
                         </div>
                       )}
                     </div>
-                  ))}
+                    )
+                  })}
                 </div>
               ) : (
                 <p className="text-[11px] text-black/40">No private viewer inquiries yet.</p>
@@ -1084,6 +1499,187 @@ export default function StageRoom() {
           <div className="space-y-3">{(room.top_supporters || []).map((supporter,index) => <div key={supporter.id} className="flex items-center justify-between gap-3"><div className="flex items-center gap-2 min-w-0"><span className="text-[10px] font-bold text-black/40">{index+1}.</span><UserIdentity user={supporter} layout="inline" avatarClassName="w-7 h-7" nameClassName="font-bold text-[11px]" usernameClassName="text-[10px] font-semibold text-black/45" /></div><span className="shrink-0 text-[10px] font-bold">{money(supporter.amount)}</span></div>)}{!room.top_supporters?.length && <p className="text-[11px] text-black/40">No supporters yet.</p>}</div>
         </section>
       </div>
+
+      {(isHost || (room.bento_clips || []).length > 0 || room.replay?.external_export_url || room.replay?.expires_at) && (
+        <section aria-label="7-day replay retention and permanent Bento clips" className="bg-white rounded-[20px] border-[1.5px] border-black p-4 space-y-4 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-7 h-7 rounded-full bg-[#F7F3EB] border border-black/15 grid place-items-center shrink-0">
+                <Clapperboard size={13} />
+              </span>
+              <div className="min-w-0">
+                <h2 className="text-[13px] font-black">Replay Retention &amp; Permanent 60s Bento Clips</h2>
+                <p className="text-[11px] text-black/55">
+                  Replays auto-clear after 7 days. Exported recordings and selected ≤60s Bento clips stay permanently.
+                </p>
+              </div>
+            </div>
+            {room.replay?.expires_at && (
+              <span className="text-[11px] font-bold text-black/65 tabular-nums flex items-center gap-1 shrink-0">
+                <Clock size={12} />
+                {room.replay?.purged_at
+                  ? '7-day replay purged'
+                  : `Expires ${new Date(room.replay.expires_at).toLocaleDateString()}`}
+              </span>
+            )}
+          </div>
+
+          {room.replay?.external_export_url && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-black/10 bg-[#F7F3EB] px-3 py-2.5 text-[11.5px]">
+              <span className="font-semibold text-black">
+                External storage export saved ({room.replay.external_export_provider || 'external'})
+              </span>
+              <a
+                href={room.replay.external_export_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-bold text-[#0A13E6] underline"
+              >
+                <Download size={12} /> Open export
+              </a>
+            </div>
+          )}
+
+          {isHost && (
+            <div className="space-y-3 border-t border-black/10 pt-3">
+              {!room.replay?.purged_at && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <form onSubmit={handleSaveReplay} className="flex flex-wrap flex-1 min-w-[240px] gap-2">
+                    <input
+                      type="url"
+                      required
+                      value={replayUrlInput}
+                      onChange={(e) => setReplayUrlInput(e.target.value)}
+                      placeholder="Attach HTTPS replay recording URL (7-day window)"
+                      className="h-10 flex-1 min-w-[200px] rounded-full border border-black/20 px-3.5 text-[12px] outline-none focus:border-black"
+                    />
+                    <button
+                      type="submit"
+                      disabled={replayBusy || !replayUrlInput.trim()}
+                      className="h-10 px-4 rounded-full border border-black bg-white text-[12px] font-bold hover:bg-black hover:text-white transition disabled:opacity-45"
+                    >
+                      {replayBusy ? 'Saving…' : 'Save 7d replay'}
+                    </button>
+                  </form>
+                  <button
+                    type="button"
+                    disabled={exportBusy}
+                    onClick={handleExportReplay}
+                    className="h-10 px-4 rounded-full bg-[#0A13E6] text-white text-[12px] font-bold inline-flex items-center gap-1.5 disabled:opacity-45 shrink-0"
+                  >
+                    <Download size={13} />
+                    <span>{exportBusy ? 'Exporting…' : 'Export to external storage'}</span>
+                  </button>
+                </div>
+              )}
+
+              <form onSubmit={handleCreateBentoClip} className="rounded-[16px] border border-black/10 bg-[#F7F3EB] p-3.5 space-y-2.5">
+                <p className="text-[12px] font-black text-black">Create Permanent Bento Clip (max 60s)</p>
+                <div className="grid sm:grid-cols-2 gap-2">
+                  <input
+                    required
+                    maxLength={120}
+                    value={clipForm.title}
+                    onChange={(e) => setClipForm((p) => ({ ...p, title: e.target.value }))}
+                    placeholder="Clip title (e.g. Encore Freestyle)"
+                    className="h-10 rounded-xl border border-black/15 bg-white px-3 text-[12px] outline-none focus:border-black"
+                  />
+                  <select
+                    value={clipForm.hat_id}
+                    onChange={(e) => setClipForm((p) => ({ ...p, hat_id: e.target.value }))}
+                    className="h-10 rounded-xl border border-black/15 bg-white px-3 text-[12px]"
+                  >
+                    <option value="">Optional: attach to one of your Hats</option>
+                    {hostHats.map((h) => (
+                      <option key={h.id} value={h.id}>{h.hat_title}</option>
+                    ))}
+                  </select>
+                  <label className="text-[11px] font-bold text-black/65">
+                    Start offset (seconds)
+                    <input
+                      type="number"
+                      min={0}
+                      max={86400}
+                      value={clipForm.start_seconds}
+                      onChange={(e) => setClipForm((p) => ({ ...p, start_seconds: e.target.value }))}
+                      className="mt-1 h-10 w-full rounded-xl border border-black/15 bg-white px-3 text-[12px] tabular-nums"
+                    />
+                  </label>
+                  <label className="text-[11px] font-bold text-black/65">
+                    Clip length (1–60 seconds max)
+                    <input
+                      required
+                      type="number"
+                      min={1}
+                      max={60}
+                      value={clipForm.duration_seconds}
+                      onChange={(e) => setClipForm((p) => ({ ...p, duration_seconds: e.target.value }))}
+                      className="mt-1 h-10 w-full rounded-xl border border-black/15 bg-white px-3 text-[12px] tabular-nums"
+                    />
+                  </label>
+                  <input
+                    type="url"
+                    value={clipForm.clip_url}
+                    onChange={(e) => setClipForm((p) => ({ ...p, clip_url: e.target.value }))}
+                    placeholder="Optional HTTPS clip URL (uses session replay or export if blank)"
+                    className="sm:col-span-2 h-10 rounded-xl border border-black/15 bg-white px-3 text-[12px]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={clipBusy || !clipForm.title.trim()}
+                  className="h-10 px-4 rounded-full bg-black text-white text-[12px] font-bold disabled:opacity-45"
+                >
+                  {clipBusy ? 'Saving clip…' : 'Save permanent Bento clip'}
+                </button>
+              </form>
+            </div>
+          )}
+
+          {(room.bento_clips || []).length > 0 && (
+            <div className="grid sm:grid-cols-2 gap-3 pt-1">
+              {room.bento_clips.map((clip) => (
+                <article key={clip.id} className="rounded-[16px] border border-black/15 overflow-hidden bg-white">
+                  <video
+                    src={clip.clip_url}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    referrerPolicy="no-referrer"
+                    className="w-full aspect-video object-contain bg-black"
+                  />
+                  <div className="p-3 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[12.5px] font-bold text-black truncate">{clip.title}</p>
+                      <span className="shrink-0 text-[11px] font-bold text-black/55 tabular-nums">{clip.duration_seconds}s</span>
+                    </div>
+                    <p className="text-[11px] text-black/55 truncate">
+                      Permanent Bento clip{clip.hat_title ? ` · Hat: ${clip.hat_title}` : ''}
+                    </p>
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      {clip.hat_id ? (
+                        <Link to={`/hats/${clip.hat_id}`} className="text-[11px] font-bold text-[#0A13E6] underline">
+                          View linked Hat
+                        </Link>
+                      ) : <span />}
+                      {isHost && (
+                        <button
+                          type="button"
+                          disabled={deletingClipId === clip.id}
+                          onClick={() => handleDeleteBentoClip(clip.id)}
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-red-700 disabled:opacity-40"
+                        >
+                          <Trash2 size={12} /> {deletingClipId === clip.id ? 'Removing…' : 'Remove'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {supportOpen && (
         <div className="fixed inset-0 z-50 bg-black/45 flex items-end sm:items-center justify-center" role="dialog" aria-modal="true" aria-label="Tip or Support Talent" onClick={() => setSupportOpen(false)}>
@@ -1225,6 +1821,7 @@ export default function StageRoom() {
           if (!targetHat?.id) return null
           const res = await api.createEscrow({
             hat_id: targetHat.id,
+            source_stream_id: id,
             proposed_amount: proposal.amount,
             proposal_message: proposal.message || '',
           })
@@ -1233,6 +1830,50 @@ export default function StageRoom() {
           return res
         }}
       />
+
+      {reportOpen && (
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-end sm:items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Report Live stream" onClick={() => setReportOpen(false)}>
+          <form onSubmit={submitReport} className="w-full max-w-[440px] rounded-[24px] border-[1.5px] border-black bg-white p-5 space-y-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[16px] font-black">Report Live session</h2>
+              <button type="button" onClick={() => setReportOpen(false)} className="text-[12px] font-bold">Close</button>
+            </div>
+            <p className="text-[11.5px] text-black/55">Reports are reviewed by admins. Confirmed patterns issue a warning, 24h Inquire restriction, and 7-day Live restriction.</p>
+            <label className="block text-[11.5px] font-bold text-black">
+              Reason
+              <select
+                value={reportReason}
+                onChange={(e) => setReportReason(e.target.value)}
+                className="mt-1 h-11 w-full rounded-xl border border-black/20 bg-white px-3 text-[12.5px]"
+              >
+                <option value="harassment">Harassment or abuse</option>
+                <option value="spam">Spam or misleading promotion</option>
+                <option value="unsafe_content">Unsafe content</option>
+                <option value="scam">Scam or off-platform fraud</option>
+                <option value="impersonation">Impersonation</option>
+                <option value="other">Other policy issue</option>
+              </select>
+            </label>
+            <label className="block text-[11.5px] font-bold text-black">
+              Details (optional)
+              <textarea
+                rows={3}
+                maxLength={1000}
+                value={reportDetails}
+                onChange={(e) => setReportDetails(e.target.value)}
+                placeholder="Share helpful context for the admin reviewer…"
+                className="mt-1 w-full rounded-xl border border-black/20 p-3 text-[12px] outline-none focus:border-black"
+              />
+            </label>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setReportOpen(false)} className="h-10 rounded-full border border-black/20 px-4 text-[12px] font-bold">Cancel</button>
+              <button type="submit" disabled={reportBusy} className="h-10 rounded-full bg-red-700 px-5 text-[12px] font-bold text-white disabled:opacity-50">
+                {reportBusy ? 'Submitting…' : 'Submit report'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   )
 }

@@ -36,6 +36,7 @@ import AdminVibesVideoReview from '../components/AdminVibesVideoReview.jsx'
 import AdminFinanceLedger from '../components/AdminFinanceLedger.jsx'
 import AdminAdvertising from '../components/AdminAdvertising.jsx'
 import AdminShowroomConfig from '../components/AdminShowroomConfig.jsx'
+import AdminLiveModeration from '../components/AdminLiveModeration.jsx'
 import UserIdentity from '../components/UserIdentity'
 import { identityFromHat, identityFromRow, resolveIdentity } from '../lib/profile.js'
 
@@ -47,6 +48,7 @@ const SECTIONS = [
   { id: 'advertising', label: 'Advertising Review', icon: Activity },
   { id: 'billing', label: 'Membership & Verification', icon: BadgeCheck },
   { id: 'disputes', label: 'Disputes', icon: Gavel },
+  { id: 'live-moderation', label: 'Live Moderation', icon: Flag },
   { id: 'hats', label: 'Hats', icon: Briefcase },
   { id: 'orbit', label: 'Orbit & Hat Review', icon: ShieldCheck },
   { id: 'applications', label: 'Applications', icon: ClipboardList },
@@ -242,7 +244,9 @@ export default function Admin() {
                   ? metrics.open_disputes
                   : item.id === 'finance'
                     ? metrics.pending_withdrawals
-                    : null
+                    : item.id === 'live-moderation'
+                      ? Number(metrics.pending_live_reports || 0) + Number(metrics.pending_live_appeals || 0)
+                      : null
               return (
                 <button
                   key={item.id}
@@ -295,6 +299,7 @@ export default function Admin() {
                 <WalletTable rows={filtered} busy={busy} runAction={runAction} />
               </>}
               {tab === 'disputes' && <AdminDisputes />}
+              {tab === 'live-moderation' && <AdminLiveModeration />}
               {tab === 'hats' && <HatsTable rows={filtered} busy={busy} runAction={runAction} />}
               {tab === 'applications' && <ApplicationsTable rows={filtered} busy={busy} runAction={runAction} />}
               {tab === 'showroom' && <AdminShowroomReports />}
@@ -560,6 +565,7 @@ function OverviewPanel({ dashboard, setTab }) {
           <h2 className="text-[16px] font-bold tracking-tight mt-0.5 mb-3">Operations queue</h2>
           <div className="space-y-2">
             <QueueItem label="Open disputes" value={metrics.open_disputes || 0} tone="danger" onClick={() => setTab('disputes')} />
+            <QueueItem label="Pending Live reports & appeals" value={Number(metrics.pending_live_reports || 0) + Number(metrics.pending_live_appeals || 0)} tone="warning" onClick={() => setTab('live-moderation')} />
             <QueueItem label="Pending withdrawals" value={metrics.pending_withdrawals || 0} tone="warning" onClick={() => setTab('finance')} />
             <QueueItem label="Awaiting completion QR" value={awaitingCompletion} onClick={() => setTab('deals')} />
             <QueueItem label="Awaiting start QR" value={awaitingStart} onClick={() => setTab('deals')} />

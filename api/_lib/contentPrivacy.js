@@ -30,6 +30,13 @@ export async function updateContentPrivacy(userId,field,value,q=query){
 }
 export async function assertShowroomInquiryAllowed(ownerId,clientId,q=query){
   if(ownerId===clientId)return
+  const {rows:linksTable}=await q("SELECT to_regclass('associate_links') AS relation")
+  if(linksTable[0]?.relation){
+    const {rows}=await q(`SELECT status FROM associate_links
+      WHERE member_low=LEAST($1::uuid,$2::uuid)
+        AND member_high=GREATEST($1::uuid,$2::uuid) LIMIT 1`,[ownerId,clientId])
+    if(rows[0]?.status==='blocked')throw fail(403,'Private inquiries and new deals are blocked between these subscribers.')
+  }
   const policy=(await getContentPrivacy(ownerId,q)).showroom_inquiries
   if(policy==='nobody')throw fail(403,'This talent has paused new Showroom hiring inquiries.')
   if(policy==='verified_clients'){

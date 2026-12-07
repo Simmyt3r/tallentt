@@ -22,6 +22,16 @@ async function lookupProfile(username){
   return rows[0]
 }
 
+async function hasBlockedByColumn(db = { query }) {
+  const { rows } = await db.query(
+    `SELECT EXISTS (
+       SELECT 1 FROM information_schema.columns
+       WHERE table_name = 'associate_links' AND column_name = 'blocked_by'
+     ) AS ok`,
+  )
+  return Boolean(rows[0]?.ok)
+}
+
 export async function associatesGet(viewerId,params){
   await requireInstalled()
   if(params.get('associate_privacy')==='1'){
@@ -30,12 +40,13 @@ export async function associatesGet(viewerId,params){
   }
   const target=await lookupProfile(params.get('associates'))
   const own=viewerId===target.id
+  const withBlockedBy=await hasBlockedByColumn()
   const [counts,relation,privacy,people,incoming]=await Promise.all([
     query(`SELECT
       (SELECT COUNT(*)::int FROM associate_links
         WHERE status='accepted' AND (member_low=$1 OR member_high=$1)) AS associates,
       (SELECT COUNT(*)::int FROM subscriber_follows WHERE followed_id=$1) AS subscribers`,[target.id]),
-    own?Promise.resolve({rows:[]}):query(`SELECT status,requester_id,member_low,member_high,vouched_by_low,vouched_by_high
+    own?Promise.resolve({rows:[]}):query(`SELECT status,requester_id,member_low,member_high,vouched_by_low,vouched_by_high${withBlockedBy?',blocked_by':''}
       FROM associate_links WHERE member_low=LEAST($1::uuid,$2::uuid)
         AND member_high=GREATEST($1::uuid,$2::uuid) LIMIT 1`,[viewerId,target.id]),
     own?query('SELECT who_can_request FROM associate_settings WHERE user_id=$1',[viewerId]):Promise.resolve({rows:[]}),
@@ -56,6 +67,7 @@ export async function associatesGet(viewerId,params){
   ])
   const follow=own?false:(await query('SELECT 1 FROM subscriber_follows WHERE follower_id=$1 AND followed_id=$2',[viewerId,target.id])).rows.length>0
   const relationRow=relation.rows[0]||null
+  const blockerId=relationRow?.status==='blocked'?(relationRow.blocked_by||relationRow.requester_id):null
   return {
     user_id:target.id,counts:counts.rows[0],
     relation:relationRow?{
@@ -63,6 +75,7 @@ export async function associatesGet(viewerId,params){
       incoming:relationRow.status==='pending'&&relationRow.requester_id!==viewerId,
       outgoing:relationRow.status==='pending'&&relationRow.requester_id===viewerId,
       vouched_by_me:relationRow.member_low===viewerId?relationRow.vouched_by_low:relationRow.vouched_by_high,
+      blocked_by_me:Boolean(blockerId&&blockerId===viewerId),
     }:null,
     following:follow,
     privacy:own?privacy.rows[0]?.who_can_request||'everyone':null,
@@ -142,35 +155,76 @@ export async function associatesAction(userId,body){
       metadata:{other_id:userId}})
     return {status:'pending'}
   }
-  if(!['associate_accept','associate_decline','associate_block','associate_remove','associate_vouch','associate_unvouch'].includes(action))
+  if(!['associate_accept','associate_decline','associate_block','associate_unblock','associate_remove','associate_vouch','associate_unvouch'].includes(action))
     throw fail(400,'Unknown Associate action.')
+  const withBlockedBy=await hasBlockedByColumn()
   const client=await getClient()
   let updated
   try{
     await client.query('BEGIN')
     // Lock in the same order as follow/unfollow to avoid cross-action races.
-    await client.query('SELECT id FROM users WHERE id IN ($1,$2) ORDER BY id FOR UPDATE',[lo,hi])
+    const {rows:members}=await client.query('SELECT id FROM users WHERE id IN ($1,$2) ORDER BY id FOR UPDATE',[lo,hi])
+    if(members.length!==2)throw fail(404,'Subscriber unavailable.')
     const {rows}=await client.query(`SELECT * FROM associate_links
       WHERE member_low=$1 AND member_high=$2 FOR UPDATE`,[lo,hi])
     const link=rows[0]
-    if(!link)throw fail(404,'Associate connection not found.')
-    const recipient=link.requester_id===link.member_low?link.member_high:link.member_low
-    if(['associate_accept','associate_decline'].includes(action)){
-      if(link.status!=='pending'||recipient!==userId)throw fail(403,'Only the recipient can answer this pending Associate request.')
-      updated=action==='associate_accept'?'accepted':'declined'
-      await client.query(`UPDATE associate_links SET status=$3,accepted_at=CASE WHEN $3='accepted' THEN NOW() ELSE NULL END, updated_at=NOW()
-        WHERE member_low=$1 AND member_high=$2`,[lo,hi,updated])
-    } else if(action==='associate_block'){
+    if(action==='associate_block'){
+      // Platform-wide private block works even without a prior Associate connection,
+      // and strictly preserves any existing funded/released sealed escrows untouched.
       updated='blocked'
-      await client.query(`UPDATE associate_links SET status='blocked',
-        vouched_by_low=FALSE,vouched_by_high=FALSE,updated_at=NOW()
-        WHERE member_low=$1 AND member_high=$2`,[lo,hi])
+      if(link){
+        if(withBlockedBy){
+          await client.query(`UPDATE associate_links SET status='blocked',
+            blocked_by=COALESCE(blocked_by,$3),
+            vouched_by_low=FALSE,vouched_by_high=FALSE,accepted_at=NULL,updated_at=NOW()
+            WHERE member_low=$1 AND member_high=$2`,[lo,hi,userId])
+        }else{
+          await client.query(`UPDATE associate_links SET status='blocked',
+            vouched_by_low=FALSE,vouched_by_high=FALSE,accepted_at=NULL,updated_at=NOW()
+            WHERE member_low=$1 AND member_high=$2`,[lo,hi])
+        }
+      }else{
+        if(withBlockedBy){
+          await client.query(`INSERT INTO associate_links(member_low,member_high,requester_id,status,blocked_by,created_at,updated_at)
+            VALUES($1,$2,$3,'blocked',$3,NOW(),NOW())`,[lo,hi,userId])
+        }else{
+          await client.query(`INSERT INTO associate_links(member_low,member_high,requester_id,status,created_at,updated_at)
+            VALUES($1,$2,$3,'blocked',NOW(),NOW())`,[lo,hi,userId])
+        }
+      }
       const {rows:revoked}=await client.query(`DELETE FROM subscriber_follows
         WHERE (follower_id=$1 AND followed_id=$2) OR (follower_id=$2 AND followed_id=$1)
         RETURNING follower_id,followed_id`,[lo,hi])
       for(const follow of revoked){
         await recordKeepUpTransition(client,follow.follower_id,follow.followed_id,false)
       }
+      await client.query('COMMIT')
+      return {ok:true,status:updated,blocked_by_me:true}
+    }
+    if(!link)throw fail(404,'Associate connection not found.')
+    if(action==='associate_unblock'){
+      if(link.status!=='blocked')throw fail(409,'This subscriber is not currently blocked.')
+      const blocker=withBlockedBy?(link.blocked_by||link.requester_id):link.requester_id
+      if(blocker&&blocker!==userId)throw fail(403,'Only the subscriber who placed this block can unblock.')
+      updated='removed'
+      if(withBlockedBy){
+        await client.query(`UPDATE associate_links SET status='removed',blocked_by=NULL,
+          vouched_by_low=FALSE,vouched_by_high=FALSE,accepted_at=NULL,updated_at=NOW()
+          WHERE member_low=$1 AND member_high=$2`,[lo,hi])
+      }else{
+        await client.query(`UPDATE associate_links SET status='removed',
+          vouched_by_low=FALSE,vouched_by_high=FALSE,accepted_at=NULL,updated_at=NOW()
+          WHERE member_low=$1 AND member_high=$2`,[lo,hi])
+      }
+      await client.query('COMMIT')
+      return {ok:true,status:updated,blocked_by_me:false}
+    }
+    const recipient=link.requester_id===link.member_low?link.member_high:link.member_low
+    if(['associate_accept','associate_decline'].includes(action)){
+      if(link.status!=='pending'||recipient!==userId)throw fail(403,'Only the recipient can answer this pending Associate request.')
+      updated=action==='associate_accept'?'accepted':'declined'
+      await client.query(`UPDATE associate_links SET status=$3,accepted_at=CASE WHEN $3='accepted' THEN NOW() ELSE NULL END, updated_at=NOW()
+        WHERE member_low=$1 AND member_high=$2`,[lo,hi,updated])
     }else if(action==='associate_remove'){
       if(link.status!=='accepted')throw fail(409,'No active Associate connection to remove.')
       updated='removed'

@@ -29,6 +29,8 @@ import {
   notifyWithdrawalStatusByTransaction,
 } from '../_lib/notifications.js'
 import { resolveDispute as resolveLiveDispute } from '../_lib/live.js'
+import { adminLiveModerationQueue, moderationSchemaInstalled, resolveLiveReport, resolveModerationAppeal } from '../_lib/liveModeration.js'
+import { listAdminLiveAds, upsertLiveAdUnit, toggleLiveAdRemoval, runLiveRetentionCleanup } from '../_lib/liveRetentionAds.js'
 import { getShowroomReviewQueue, resolveShowroomReport } from '../_lib/showroomReports.js'
 import { showroomAppealsQueue, resolveShowroomAppeal } from '../_lib/showroomAppeals.js'
 import { mediaScreeningReviewQueue, decideMediaScreening, screenQueuedMedia } from '../_lib/showroomMediaScreening.js'
@@ -96,6 +98,8 @@ export default async function handler(req, res) {
       if (params.get('action') === 'showroom_screening_config') return json(res, 200, await adminScreeningStatus())
       if (params.get('action') === 'showroom_screening_ops') return json(res, 200, await screeningOperationalStatus())
       if (params.get('action') === 'showroom_preflight') return json(res, 200, await getShowroomDeploymentPreflight())
+      if (params.get('action') === 'live_moderation_queue') return json(res, 200, await adminLiveModerationQueue())
+      if (params.get('action') === 'live_ads_retention') return json(res, 200, await listAdminLiveAds())
       if (params.get('action') === 'disputes') return json(res, 200, await listDisputes(params.get('status') || 'open', params.get('before')))
       if (params.get('action') === 'dispute') return json(res, 200, await getDispute(params.get('escrow_id'), params.get('before'), params.get('events_before')))
       if (params.get('action') === 'live_disputes') {
@@ -297,9 +301,18 @@ async function getDashboard() {
 
   const pushStatus = await pushStatusPromise
   const mediaStatus=await mediaStatusPromise
+  let liveModerationCounts = { pending_live_reports: 0, pending_live_appeals: 0 }
+  if (await moderationSchemaInstalled()) {
+    const { rows: modCounts } = await query(`
+      SELECT
+        (SELECT COUNT(*)::int FROM live_reports WHERE status = 'pending') AS pending_live_reports,
+        (SELECT COUNT(*)::int FROM live_moderation_appeals WHERE status = 'pending') AS pending_live_appeals
+    `)
+    liveModerationCounts = modCounts[0] || liveModerationCounts
+  }
 
   return {
-    metrics: metrics.rows[0],
+    metrics: { ...metrics.rows[0], ...liveModerationCounts },
     services: {
       database: Boolean(process.env.DATABASE_URL),
       paystack: Boolean(process.env.PAYSTACK_SECRET_KEY),
@@ -404,8 +417,34 @@ async function handleAdminAction(admin, body) {
     return result
   }
 
+  if (action === 'resolve_live_report') {
+    return resolveLiveReport(admin.id, body)
+  }
+
+  if (action === 'resolve_live_moderation_appeal') {
+    return resolveModerationAppeal(admin.id, body)
+  }
+
   if (action === 'resolve_live_dispute') {
     return resolveLiveDispute(admin.id, body)
+  }
+
+  if (action === 'upsert_live_ad') {
+    return upsertLiveAdUnit(admin.id, body)
+  }
+
+  if (action === 'toggle_live_ad_removal') {
+    return toggleLiveAdRemoval(admin.id, body)
+  }
+
+  if (action === 'run_live_retention_cleanup') {
+    const result = await runLiveRetentionCleanup()
+    await query(
+      `INSERT INTO admin_audit_logs (admin_id, action, target_type, metadata)
+       VALUES ($1, 'run_live_retention_cleanup', 'live_retention', $2::jsonb)`,
+      [admin.id, JSON.stringify({ purged_count: result.purged_count })],
+    )
+    return result
   }
 
   if (action === 'set_hat_active') {

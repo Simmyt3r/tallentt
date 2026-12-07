@@ -242,6 +242,7 @@ export default async function handler(req, res) {
     const result = await createBooking(session.sub, hat_id, {
       proposedAmount: body.proposed_amount,
       proposalMessage: body.proposal_message,
+      sourceStreamId: body.source_stream_id || null,
     })
     return json(res, result.already_exists ? 200 : 201, result)
   } catch (err) {
@@ -268,6 +269,29 @@ async function createBooking(userId, hatId, proposal = {}) {
     if (!isNegotiable && proposal.proposedAmount != null && proposal.proposedAmount !== '') {
       throw bookingError(409, 'This Hat has a fixed, non-negotiable price.')
     }
+    let validatedSourceStreamId = null
+    let hasSourceStreamCol = false
+    if (proposal.sourceStreamId) {
+      requireBookingId(proposal.sourceStreamId)
+      const { rows: meta } = await client.query(
+        `SELECT to_regclass('live_streams') IS NOT NULL AS has_streams,
+                EXISTS (
+                  SELECT 1 FROM information_schema.columns
+                  WHERE table_name = 'escrows' AND column_name = 'source_stream_id'
+                ) AS has_col`,
+      )
+      hasSourceStreamCol = Boolean(meta[0]?.has_col)
+      if (meta[0]?.has_streams) {
+        const { rows: streamRows } = await client.query(
+          `SELECT id, talent_id FROM live_streams WHERE id = $1`,
+          [proposal.sourceStreamId],
+        )
+        if (!streamRows[0] || streamRows[0].talent_id !== hat.user_id) {
+          throw bookingError(400, 'This Live stream does not match the booked Talent Hat.')
+        }
+        validatedSourceStreamId = streamRows[0].id
+      }
+    }
     const { rows: existing } = await client.query(
       `SELECT * FROM escrows WHERE hat_id = $1 AND client_id = $2 AND status IN ('not_funded', 'secured')
        ORDER BY created_at DESC LIMIT 1`, [hatId, userId],
@@ -279,11 +303,17 @@ async function createBooking(userId, hatId, proposal = {}) {
       if (!Number.isInteger(amount) || amount <= 0) throw bookingError(400, 'This Hat has no price set yet.')
       const payUnit = hat.rate_unit === 'custom' ? hat.rate_unit_custom : hat.rate_unit
       const agreedAt = isNegotiable ? null : new Date()
-      const { rows } = await client.query(
-        `INSERT INTO escrows (hat_id, client_id, talent_id, amount, request_kind, currency, pay_unit, agreed_at)
-         VALUES ($1, $2, $3, $4, 'booking', $5, $6, $7) RETURNING *`,
-        [hatId, userId, hat.user_id, amount, hat.currency || 'NGN', payUnit || null, agreedAt],
-      )
+      const { rows } = validatedSourceStreamId && hasSourceStreamCol
+        ? await client.query(
+            `INSERT INTO escrows (hat_id, client_id, talent_id, amount, request_kind, currency, pay_unit, agreed_at, source_stream_id)
+             VALUES ($1, $2, $3, $4, 'booking', $5, $6, $7, $8) RETURNING *`,
+            [hatId, userId, hat.user_id, amount, hat.currency || 'NGN', payUnit || null, agreedAt, validatedSourceStreamId],
+          )
+        : await client.query(
+            `INSERT INTO escrows (hat_id, client_id, talent_id, amount, request_kind, currency, pay_unit, agreed_at)
+             VALUES ($1, $2, $3, $4, 'booking', $5, $6, $7) RETURNING *`,
+            [hatId, userId, hat.user_id, amount, hat.currency || 'NGN', payUnit || null, agreedAt],
+          )
       escrow = rows[0]
 
       if (isNegotiable && proposal.proposedAmount != null && proposal.proposedAmount !== '') {

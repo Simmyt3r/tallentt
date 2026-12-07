@@ -1,4 +1,5 @@
 import {summarizeRecordedIncome} from '../../shared/incomeTotals.js'
+import {LIVE_TIP_FEE_BPS} from '../../shared/monetization.js'
 import {query} from './db.js'
 
 // Financial reporting treats only source-linked platform fees as income.
@@ -25,6 +26,7 @@ export async function financeSummary(){
     const {rows}=await query(`SELECT
       COALESCE(SUM(platform_fee::bigint),0)::text AS accrued_fees,
       COALESCE(SUM(gross_amount::bigint),0)::text AS support_gross,
+      COALESCE(SUM(net_amount::bigint),0)::text AS net_payouts,
       COUNT(*)::int AS transactions
       FROM live_support_transactions WHERE status='success'`)
     live=rows[0]
@@ -104,6 +106,12 @@ export async function financeSummary(){
       gross:gig!==null?(BigInt(gig.accrued_fees||0)+BigInt(gig.commission_reversals||0)).toString():null,
       reversed:gig!==null?(gig.commission_reversals||'0'):null,
       net:gig?.accrued_fees??null,deals:gig?.deals??null,unrecorded_deals:gig?.unrecorded_deals??null},
+    live_support:{recorded:exists,
+      gross_support:live?.support_gross??null,
+      platform_fees:live?.accrued_fees??null,
+      net_payouts:live?.net_payouts??null,
+      transactions:live?.transactions??null,
+      default_fee_bps:LIVE_TIP_FEE_BPS},
     recognized_revenue:incomeTotals.earned_revenue,
     recognized_revenue_partial:true,
     net_profit:null,
@@ -115,15 +123,19 @@ export async function financeAudit({stream='live_support',cursor=null}={}){
   if(BILLING_AUDIT_KINDS.has(stream))return billingChargeAudit({kind:stream,cursor})
   if(stream!=='live_support')
     throw Object.assign(new Error('An accrual audit is not yet available for this income stream.'),{status:400})
-  const {rows:found}=await query("SELECT to_regclass('live_support_transactions') AS present")
+  const {rows:found}=await query("SELECT to_regclass('live_support_transactions') AS present, to_regclass('live_streams') AS streams")
   if(!found[0]?.present)return {transactions:[],next_cursor:null,recorded:false}
   const regex=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
   if(cursor&&!regex.test(cursor))
     throw Object.assign(new Error('Invalid audit cursor.'),{status:400})
+  const hasStreams=Boolean(found[0]?.streams)
   const {rows}=await query(`SELECT st.id,st.stream_id,st.supporter_id,st.talent_id,
      st.gross_amount,st.platform_fee,st.net_amount,st.status,st.created_at,
+     CASE WHEN st.gross_amount>0 THEN ROUND((st.platform_fee::numeric*10000)/st.gross_amount)::int ELSE 0 END AS fee_bps,
+     ${hasStreams?'ls.title AS stream_title,ls.category AS stream_category':'NULL::text AS stream_title,NULL::text AS stream_category'},
      s.username AS supporter_username,t.username AS talent_username
      FROM live_support_transactions st
+     ${hasStreams?'LEFT JOIN live_streams ls ON ls.id=st.stream_id':''}
      LEFT JOIN users s ON s.id=st.supporter_id
      LEFT JOIN users t ON t.id=st.talent_id
      WHERE st.status='success'
@@ -214,6 +226,7 @@ async function dealCommissionAudit({cursor=null}={}){
       ${hasAdjustments?'a.created_at':'NULL::timestamptz'} AS reversed_at,
       ${hasAdjustments?'GREATEST(COALESCE(f.last_charge_at,e.funded_at,e.released_at,e.created_at),a.created_at)':'COALESCE(f.last_charge_at,e.funded_at,e.released_at,e.created_at)'} AS created_at,
       COALESCE(f.events,'[]'::jsonb) AS events,
+      NULLIF(to_jsonb(e)->>'source_stream_id','') AS source_stream_id,
       ${hasAdjustments?"to_jsonb(a)->>'source_transaction_id'":'NULL::text'} AS refund_transaction_id
     FROM escrows e LEFT JOIN commissions f ON e.id=f.escrow_id
     LEFT JOIN hats h ON h.id=e.hat_id

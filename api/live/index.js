@@ -18,26 +18,61 @@ import {
   sendPrivateInquiry,
   replyPrivateInquiry,
   toggleKeepUp,
+  blockLiveParticipant,
+  unblockLiveParticipant,
   sendSupport,
   endStream,
+  liveNowCount,
   getCloudinaryPublisherDetails,
   getLivekitParticipantCredentials,
 } from '../_lib/live.js'
+import {
+  submitLiveReport,
+  getMyModerationState,
+  submitModerationAppeal,
+} from '../_lib/liveModeration.js'
+import { discoveryAction } from '../_lib/qualifiedDiscovery.js'
+import {
+  saveStreamReplay,
+  issueLiveExportPermit,
+  exportStreamReplay,
+  createBentoClip,
+  listBentoClips,
+  deleteBentoClip,
+  serveSessionAd,
+  skipSessionAd,
+  completeSessionAd,
+} from '../_lib/liveRetentionAds.js'
 
 const POST_ACTIONS = {
   create_stream: createStream,
   mark_live: markStreamLive,
   publisher_state: publisherState,
   heartbeat_viewer: heartbeatViewer,
+  live_discovery_open: discoveryAction,
+  live_discovery_heartbeat: discoveryAction,
+  live_discovery_complete: discoveryAction,
   like: likeStream,
   share: recordShare,
   private_emoji: sendPrivateEmoji,
   private_inquire: sendPrivateInquiry,
   reply_inquiry: replyPrivateInquiry,
   toggle_keepup: toggleKeepUp,
+  block_user: blockLiveParticipant,
+  unblock_user: unblockLiveParticipant,
+  report_stream: submitLiveReport,
+  appeal_moderation: submitModerationAppeal,
   send_support: sendSupport,
   end_stream: endStream,
   upload_video: uploadPlatformSegment,
+  save_replay: saveStreamReplay,
+  live_export_sign: issueLiveExportPermit,
+  export_replay: exportStreamReplay,
+  create_bento_clip: createBentoClip,
+  delete_bento_clip: deleteBentoClip,
+  serve_live_ad: serveSessionAd,
+  skip_live_ad: skipSessionAd,
+  complete_live_ad: completeSessionAd,
 }
 
 export default async function handler(req, res) {
@@ -58,6 +93,9 @@ export default async function handler(req, res) {
     if (!session?.sub) return json(res, 401, { error: 'Unauthorized' })
 
     if (req.method === 'GET') {
+      if (url.searchParams.get('my_moderation') === '1') {
+        return json(res, 200, await getMyModerationState(session.sub))
+      }
       if(url.searchParams.has('media_manifest'))
         return json(res,200,await platformManifest(url.searchParams.get('media_manifest')))
       if(url.searchParams.has('media_segment')){
@@ -79,10 +117,25 @@ export default async function handler(req, res) {
       if (url.searchParams.get('stage_competitions') === '1') return json(res,200,await listStageCompetitions())
       if (url.searchParams.get('stage_streams') === '1') return json(res,200,await ownCompetitionStreams(session.sub))
       if (url.searchParams.get('stage_competition')) return json(res,200,await stageCompetition(session.sub,url.searchParams.get('stage_competition')))
+      if (url.searchParams.get('bento_clips') === '1') {
+        const clips = await listBentoClips({
+          talentId: url.searchParams.get('talent_id') || null,
+          hatId: url.searchParams.get('hat_id') || null,
+          streamId: url.searchParams.get('stream_id') || null,
+        })
+        return json(res, 200, { clips })
+      }
       const streamId = url.searchParams.get('room_id') || url.searchParams.get('stream_id')
       if (streamId) return json(res, 200, await getStream(streamId, session.sub))
       const status = url.searchParams.get('status')
-      return json(res, 200, { rooms: await listStreams({ viewerId: session.sub, status }) })
+      const filter = url.searchParams.get('filter')
+      const category = url.searchParams.get('category')
+      const q = url.searchParams.get('q')
+      const [rooms, liveNowTotal] = await Promise.all([
+        listStreams({ viewerId: session.sub, status, filter, category, q }),
+        liveNowCount(),
+      ])
+      return json(res, 200, { rooms, live_now_count: liveNowTotal })
     }
 
     if (req.method !== 'POST') return methodNotAllowed(res, ['GET', 'POST'])

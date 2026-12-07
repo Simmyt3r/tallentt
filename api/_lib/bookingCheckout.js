@@ -5,7 +5,7 @@ import { bookingError, assertExpectedAmount, requireBookingId } from './bookingR
 import { creditWallet, debitWallet } from './wallet.js'
 import { notifyEscrowSecured } from './notifications.js'
 import {ensureCommissionLedger} from './commissionLedger.js'
-import { GIG_FEE_BPS, gigQuote } from '../../shared/monetization.js'
+import { GIG_FEE_BPS, LIVE_BOOK_FEE_BPS, gigQuote } from '../../shared/monetization.js'
 import { emitMyDealsEvent, upsertDealReadState } from './myDeals.js'
 
 function assertNegotiationSettled(escrow) {
@@ -52,7 +52,8 @@ export async function payBookingWithWallet(userId, escrowId, expectedAmount) {
     assertExpectedAmount(escrow, expectedAmount)
     await assertNoPendingOffer(client, escrow.id)
     if((escrow.currency||'NGN')!=='NGN')throw bookingError(400,'Commission-based checkout supports NGN only.')
-    const quote=gigQuote(Number(escrow.amount))
+    const feeRateBps = escrow.source_stream_id ? LIVE_BOOK_FEE_BPS : GIG_FEE_BPS
+    const quote=gigQuote(Number(escrow.amount),feeRateBps)
 
     await debitWallet(client, {
       userId,
@@ -72,16 +73,15 @@ export async function payBookingWithWallet(userId, escrowId, expectedAmount) {
            checkout_reference = NULL, gig_fee_bps = $2, gig_fee_sealed = TRUE
        WHERE id = $1
        RETURNING *`,
-      [escrow.id,GIG_FEE_BPS],
+      [escrow.id,feeRateBps],
     )
     if(quote.platformFee>0){
       // At the moment the client funds and seals the agreed deal, the
-      // 5% seller-side commission is reserved and booked exactly once.
-      // Talent milestones still receive the agreed net; no later fee
-      // accrual is created for this already sealed deal.
+      // seller-side service charge (5% standard, or 5% + 0.5% from Live) is
+      // booked once; no later fee accrual is created for this sealed deal.
       await client.query(`INSERT INTO gig_fee_events
         (escrow_id,stage,gross_released,fee_amount,rate_bps)
-        VALUES($1,'sealed',$2,$3,$4)`,[escrow.id,quote.gigAmount,quote.platformFee,GIG_FEE_BPS])
+        VALUES($1,'sealed',$2,$3,$4)`,[escrow.id,quote.gigAmount,quote.platformFee,feeRateBps])
     }
     await upsertDealReadState(client.query.bind(client), userId, 'escrow', escrow.id)
     return { escrow: rows[0], checkout: quote }
@@ -189,6 +189,7 @@ export async function applyVerifiedLegacyBookingCharge({ escrowId, reference, tx
       escrowId: escrow.id,
     })
 
+    const feeRateBps = escrow.source_stream_id ? LIVE_BOOK_FEE_BPS : GIG_FEE_BPS
     const { rows: secured } = await client.query(
       `UPDATE escrows
        SET status = 'secured',
@@ -199,13 +200,13 @@ export async function applyVerifiedLegacyBookingCharge({ escrowId, reference, tx
            checkout_reference = NULL, gig_fee_bps = $3, gig_fee_sealed = TRUE
        WHERE id = $1
        RETURNING *`,
-      [escrow.id,cleanReference,GIG_FEE_BPS],
+      [escrow.id,cleanReference,feeRateBps],
     )
-    const quote=gigQuote(Number(escrow.amount))
+    const quote=gigQuote(Number(escrow.amount),feeRateBps)
     if(quote.platformFee>0)await client.query(`INSERT INTO gig_fee_events
         (escrow_id,stage,gross_released,fee_amount,rate_bps)
         VALUES($1,'sealed',$2,$3,$4)`,[
-          escrow.id,quote.gigAmount,quote.platformFee,GIG_FEE_BPS,
+          escrow.id,quote.gigAmount,quote.platformFee,feeRateBps,
         ])
     result = { escrow: secured[0], alreadyProcessed: false }
     await client.query('COMMIT')

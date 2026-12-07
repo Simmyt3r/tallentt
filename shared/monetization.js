@@ -2,6 +2,9 @@
 // points; percentages are never computed using binary floating-point money.
 // A Work Pass tier is an earned reputation tier, NOT a paid subscription.
 export const GIG_FEE_BPS = 500
+export const LIVE_BOOK_SURCHARGE_BPS = 50
+export const LIVE_BOOK_FEE_BPS = GIG_FEE_BPS + LIVE_BOOK_SURCHARGE_BPS
+export const LIVE_TIP_FEE_BPS = 2000
 export const SALARY_BANK_FEE_NGN = 1000
 export const SALARY_CASH_FEE_NGN = 500
 export const BUSINESS_VERIFICATION_FEE_NGN = 3000
@@ -43,6 +46,13 @@ export function gigReleaseFee(totalGross,previouslyGrossReleased,releaseGross,ra
   // Cumulative rounding ensures milestones and refunds align with the quoted fee.
   return percentageFee(previouslyGrossReleased+releaseGross,rateBps)-
     percentageFee(previouslyGrossReleased,rateBps)
+}
+export function liveTipQuote(amount,rateBps=LIVE_TIP_FEE_BPS){
+  const gross=naira(amount), fee=percentageFee(gross,rateBps)
+  return {currency:'NGN',grossAmount:gross,platformFee:fee,talentNet:gross-fee,rateBps}
+}
+export function liveBookQuote(amount){
+  return gigQuote(amount,LIVE_BOOK_FEE_BPS)
 }
 export function salaryTrackingQuote(salary,method){
   const amount=naira(salary)
