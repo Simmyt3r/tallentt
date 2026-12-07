@@ -37,6 +37,8 @@ import LiveHub from './pages/Live/LiveHub.jsx'
 import StageRoom from './pages/Live/StageRoom.jsx'
 import StageCompetitions from './pages/Live/StageCompetitions.jsx'
 import StageCompetitionRoom from './pages/Live/StageCompetitionRoom.jsx'
+import StageGames from './pages/Live/StageGames.jsx'
+import VaultRoom from './pages/VaultRoom.jsx'
 import { decideLanding } from './lib/landing.js'
 import { safeVibeReturnPath } from './lib/vibeSharing.js'
 import {safeAuthReturnPath} from './lib/guestIntent.js'
@@ -138,6 +140,10 @@ export default function App() {
     <Route path="/live/stage/:id" element={<ProtectedRoute><StageRoom /></ProtectedRoute>} />
     <Route path="/live/competitions" element={<ProtectedRoute><StageCompetitions /></ProtectedRoute>} />
     <Route path="/live/competitions/:id" element={<ProtectedRoute><StageCompetitionRoom /></ProtectedRoute>} />
+    <Route path="/stage/games" element={<ProtectedRoute><StageGames /></ProtectedRoute>} />
+    <Route path="/stage/games/:matchId" element={<ProtectedRoute><StageGames /></ProtectedRoute>} />
+    <Route path="/vault" element={<ProtectedRoute><VaultRoom /></ProtectedRoute>} />
+    <Route path="/vault/:username" element={<ProtectedRoute><VaultRoom /></ProtectedRoute>} />
     <Route path="/live/stage" element={<Navigate to="/live" replace />} />
     <Route path="/live/arena/:id?" element={<Navigate to="/live" replace />} />
     <Route path="/guest-resume" element={<ProtectedRoute><GuestResume/></ProtectedRoute>} />

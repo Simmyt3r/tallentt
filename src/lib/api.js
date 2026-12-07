@@ -477,10 +477,28 @@ export const api = {
     request('/api/admin', { method: 'POST', body: JSON.stringify({ action: 'toggle_live_ad_removal', ...body }) }),
   runAdminLiveRetentionCleanup: () =>
     request('/api/admin', { method: 'POST', body: JSON.stringify({ action: 'run_live_retention_cleanup' }) }),
-  getStageCompetitions: () => request('/api/live?stage_competitions=1'),
-  getStageCompetition: (id) => request(`/api/live?stage_competition=${encodeURIComponent(id)}`),
-  getMyCompetitionStreams: () => request('/api/live?stage_streams=1'),
-  stageAction: (body) => request('/api/live', {method:'POST',body:JSON.stringify(body)}),
+  getStageCompetitions: () => request('/api/live?stage_competitions=1', { cache: 'no-store' }),
+  getStageCompetition: (id) => request(`/api/live?stage_competition=${encodeURIComponent(id)}`, { cache: 'no-store' }),
+  getMyCompetitionStreams: () => request('/api/live?stage_streams=1', { cache: 'no-store' }),
+  stageAction: (body) => request('/api/live', { method: 'POST', body: JSON.stringify(body) }),
+  adminStageOversight: (body) => request('/api/admin', { method: 'POST', body: JSON.stringify({ action: 'stage_admin_oversight', ...body }) }),
+  getStageGames: () => request('/api/live?stage_games=1', { cache: 'no-store' }),
+  getStageGameMatch: (matchId) => request(`/api/live?stage_game_match=${encodeURIComponent(matchId)}`, { cache: 'no-store' }),
+  gameAction: (body) => request('/api/live', { method: 'POST', body: JSON.stringify(body) }),
+  adminGameLicensing: (body) => request('/api/admin', { method: 'POST', body: JSON.stringify({ action: 'stage_game_licensing', ...body }) }),
+  getStageVault: (username = '') => request(`/api/live?stage_vault=1${username ? `&username=${encodeURIComponent(username)}` : ''}`, { cache: 'no-store' }),
+  updateVaultPrivacy: (body) => request('/api/live', { method: 'POST', body: JSON.stringify({ action: 'vault_update_privacy', ...body }) }),
+  getHallOfFame: () => request('/api/live?hall_of_fame=1', { cache: 'no-store' }),
+  getSponsoredChallenge: ({ competitionId, gameMatchId, sponsoredId } = {}) => {
+    const p = new URLSearchParams({ stage_sponsored: '1' })
+    if (competitionId) p.set('competition_id', competitionId)
+    if (gameMatchId) p.set('game_match_id', gameMatchId)
+    if (sponsoredId) p.set('sponsored_id', sponsoredId)
+    return request(`/api/live?${p.toString()}`, { cache: 'no-store' })
+  },
+  sponsorAction: (body) => request('/api/live', { method: 'POST', body: JSON.stringify(body) }),
+  adminSponsorPolicy: (body) => request('/api/admin', { method: 'POST', body: JSON.stringify({ action: 'stage_sponsor_policy', ...body }) }),
+  getStakingSafetySpec: () => request('/api/live?staking_safety_spec=1', { cache: 'no-store' }),
   getLiveMediaStatus: () => request('/api/live?media_status=1'),
   getCloudinaryPublisher:(id)=>request('/api/live?cloudinary_publisher='+encodeURIComponent(id),{cache:'no-store'}),
   getLivekitToken:(id)=>request('/api/live?livekit_token='+encodeURIComponent(id),{cache:'no-store'}),

@@ -34,7 +34,7 @@ export async function getWorkPass(username, viewerId=null) {
       COUNT(*) FILTER(WHERE client_id=$1 AND status='released')::int AS successful_hires
       FROM escrows WHERE talent_id=$1 OR client_id=$1`,[user.id]),
     accountOrbit(user.id).catch(()=>null),
-    query("SELECT to_regclass('work_pass_evidence') AS evidence, to_regclass('work_pass_robots') AS robots, to_regclass('work_pass_endorsements') AS endorsements"),
+    query("SELECT to_regclass('work_pass_evidence') AS evidence, to_regclass('work_pass_robots') AS robots, to_regclass('work_pass_endorsements') AS endorsements, to_regclass('work_pass_achievements') AS achievements"),
   ])
   const counts=history.rows[0]||{}
   const completedJobs=Number(counts.completed_jobs||0)
@@ -58,7 +58,7 @@ export async function getWorkPass(username, viewerId=null) {
   const tier=user.role==='client'?roleTiers.client:user.role==='talent'?roleTiers.talent:
     (order.indexOf(roleTiers.talent)>=order.indexOf(roleTiers.client)?roleTiers.talent:roleTiers.client)
   const installed=Boolean(schema.rows[0]?.evidence)
-  const [evidence, robots, endorsements]=await Promise.all([
+  const [evidence, robots, endorsements, achievements]=await Promise.all([
     installed?query(`SELECT id,escrow_id,image_url,image_sha256,reviewed_at
       FROM work_pass_evidence WHERE talent_id=$1 AND status='approved'
       ORDER BY reviewed_at DESC LIMIT 60`,[user.id]):Promise.resolve({rows:[]}),
@@ -69,6 +69,8 @@ export async function getWorkPass(username, viewerId=null) {
       WHERE e.subject_id=$1 AND e.approved_at IS NOT NULL AND e.revoked_at IS NULL
         AND i.approved_at IS NOT NULL AND i.revoked_at IS NULL
       ORDER BY e.approved_at DESC LIMIT 20`,[user.id]):Promise.resolve({rows:[]}),
+    schema.rows[0]?.achievements?query(`SELECT id,achievement_code,title,category,tier,points,award_metadata,source_type,source_id,is_permanent,awarded_at
+      FROM work_pass_achievements WHERE user_id=$1 ORDER BY awarded_at DESC LIMIT 60`,[user.id]):Promise.resolve({rows:[]}),
   ])
   const claim={
     id:user.id,username:user.username,role:user.role,name:user.full_name,
@@ -84,7 +86,7 @@ export async function getWorkPass(username, viewerId=null) {
     ...(viewerId===user.id?{printEligibility}:{}),
     claim,token,keyId,
     signatureStatus:token?'signed':'not_configured',disclaimer:WORK_PASS_DISCLAIMER,
-    evidence:evidence.rows,robots:robots.rows,endorsements:endorsements.rows,
+    evidence:evidence.rows,robots:robots.rows,endorsements:endorsements.rows,achievements:achievements.rows,
     evidenceAvailable:installed}
 }
 export async function submitWorkPassEvidence(userId, body){

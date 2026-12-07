@@ -31,6 +31,11 @@ import {
 import { resolveDispute as resolveLiveDispute } from '../_lib/live.js'
 import { adminLiveModerationQueue, moderationSchemaInstalled, resolveLiveReport, resolveModerationAppeal } from '../_lib/liveModeration.js'
 import { listAdminLiveAds, upsertLiveAdUnit, toggleLiveAdRemoval, runLiveRetentionCleanup } from '../_lib/liveRetentionAds.js'
+import { adminStageOversight } from '../_lib/stageCompetitions.js'
+import { adminGameLicensingAction } from '../_lib/stageGames.js'
+import { adminAwardAchievement, pruneInactiveHallOfFame } from '../_lib/stageVault.js'
+import { adminConfigureSponsorPolicy } from '../_lib/stageSponsored.js'
+import { getStakingSafetySpec, dryRunStakingEligibilityCheck } from '../_lib/stakingSafety.js'
 import { getShowroomReviewQueue, resolveShowroomReport } from '../_lib/showroomReports.js'
 import { showroomAppealsQueue, resolveShowroomAppeal } from '../_lib/showroomAppeals.js'
 import { mediaScreeningReviewQueue, decideMediaScreening, screenQueuedMedia } from '../_lib/showroomMediaScreening.js'
@@ -100,6 +105,7 @@ export default async function handler(req, res) {
       if (params.get('action') === 'showroom_preflight') return json(res, 200, await getShowroomDeploymentPreflight())
       if (params.get('action') === 'live_moderation_queue') return json(res, 200, await adminLiveModerationQueue())
       if (params.get('action') === 'live_ads_retention') return json(res, 200, await listAdminLiveAds())
+      if (params.get('action') === 'staking_safety_spec') return json(res, 200, getStakingSafetySpec())
       if (params.get('action') === 'disputes') return json(res, 200, await listDisputes(params.get('status') || 'open', params.get('before')))
       if (params.get('action') === 'dispute') return json(res, 200, await getDispute(params.get('escrow_id'), params.get('before'), params.get('events_before')))
       if (params.get('action') === 'live_disputes') {
@@ -427,6 +433,30 @@ async function handleAdminAction(admin, body) {
 
   if (action === 'resolve_live_dispute') {
     return resolveLiveDispute(admin.id, body)
+  }
+
+  if (action === 'stage_admin_oversight') {
+    return adminStageOversight(admin.id, body)
+  }
+
+  if (action === 'stage_game_licensing') {
+    return adminGameLicensingAction(admin.id, body)
+  }
+
+  if (action === 'admin_award_achievement') {
+    return adminAwardAchievement(admin.id, body)
+  }
+
+  if (action === 'prune_hall_of_fame') {
+    return pruneInactiveHallOfFame()
+  }
+
+  if (action === 'stage_sponsor_policy') {
+    return adminConfigureSponsorPolicy(admin.id, body)
+  }
+
+  if (action === 'staking_safety_dry_run') {
+    return dryRunStakingEligibilityCheck(body)
   }
 
   if (action === 'upsert_live_ad') {

@@ -209,12 +209,25 @@ export default function WorkPass({username,onClose,compact=false}) {
         </section>}
         {!!data.endorsements?.length&&<section><h3 className="text-[13px] font-black text-[#171D39]">Approved endorsements</h3>
           {data.endorsements.map((item,i)=><p key={i} className="mt-2 text-[11px] text-[#535E7D]"><ShieldCheck size={13} className="mr-1 inline text-[#0A13E6]"/>{item.issuer} · {item.statement}</p>)}</section>}
+        {!!data.achievements?.length&&<section aria-label="Lifetime Stage achievements">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-[13px] font-black text-[#171D39]">Lifetime achievements</h3>
+            <span className="text-[10px] font-extrabold text-[#0A13E6]">{data.achievements.length} permanent</span>
+          </div>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {data.achievements.slice(0,4).map(ach=><div key={ach.id} className="rounded-xl border border-[#DCE0FB] bg-[#F8F9FF] p-2.5">
+              <div className="flex items-center justify-between text-[10px] font-extrabold text-[#0A13E6]"><span>{ach.tier}</span><span>+{ach.points} pts</span></div>
+              <p className="mt-0.5 text-[11px] font-black text-[#111837]">{ach.title}</p>
+            </div>)}
+          </div>
+        </section>}
         <p className="border-t border-black/10 pt-3 text-[10px] leading-relaxed text-[#767D8E]">{data.disclaimer||WORK_PASS_DISCLAIMER}</p>
       </div>
     </div>}
     {data&&isOwner&&compact&&owner?.role!=='client'&&<WorkPassRobots robots={data.robots||[]} onCreated={robot=>setData(current=>({...current,robots:[robot,...(current.robots||[])]}))}/>}
     {data&&<div className="workpass-actions mt-3 flex flex-wrap gap-2" aria-label="Work Pass actions">
       {isOwner&&<Link to="/milestones" onClick={onClose} className="inline-flex min-h-10 items-center gap-2 rounded-full border border-black/15 bg-white px-4 text-[11px] font-bold">My milestones &amp; Seals</Link>}
+      {isOwner&&<Link to="/vault" onClick={onClose} className="inline-flex min-h-10 items-center gap-2 rounded-full border border-black/15 bg-white px-4 text-[11px] font-bold">My Vault 3D</Link>}
       <button type="button" onClick={share} className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[#0A13E6] px-4 text-[11px] font-black text-white hover:bg-[#080fb8]"><Share2 size={15}/> Share profile</button>
       <button type="button" onClick={flex} disabled={exporting} className="inline-flex min-h-10 items-center gap-2 rounded-full border border-black/15 bg-white px-4 text-[11px] font-bold text-[#17203C] disabled:opacity-60"><Download size={15}/>{exporting?'Creating story…':'Flex My Work Pass'}</button>
       {!isOwner&&<Link to={'/profile/'+encodeURIComponent(owner?.username||username)} onClick={onClose} className="inline-flex min-h-10 items-center gap-2 rounded-full border border-black/15 bg-white px-4 text-[11px] font-bold"><UserRound size={15}/> View profile</Link>}

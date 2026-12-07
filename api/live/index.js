@@ -1,6 +1,16 @@
 // Path: api/live/index.js
 import { getSessionUser } from '../_lib/auth.js'
 import { listStageCompetitions, ownCompetitionStreams, stageCompetition, createStageCompetition, stageCompetitionAction } from '../_lib/stageCompetitions.js'
+import { listStageGames, getStageGameMatch, createStageGameMatch, stageGameAction } from '../_lib/stageGames.js'
+import { getVaultRoom, updateVaultPrivacy, getHallOfFameRanking } from '../_lib/stageVault.js'
+import {
+  getSponsoredChallengeDetail,
+  getSponsoredPolicyConfig,
+  createSponsoredChallenge,
+  acceptSponsoredSplit,
+  settleSponsoredChallenge,
+} from '../_lib/stageSponsored.js'
+import { getStakingSafetySpec, rejectRealMoneyStakingActivation } from '../_lib/stakingSafety.js'
 import {resolveBroadcastAvailability} from '../_lib/liveTransport.js'
 import { json, methodNotAllowed, readBody } from '../_lib/http.js'
 import {uploadPlatformSegment,platformManifest,platformSegment} from '../_lib/platformLive.js'
@@ -114,9 +124,22 @@ export default async function handler(req, res) {
         return json(res,200,await getLivekitParticipantCredentials(session.sub,url.searchParams.get('livekit_token')))
       if(url.searchParams.has('cloudinary_publisher'))
         return json(res,200,await getCloudinaryPublisherDetails(session.sub,url.searchParams.get('cloudinary_publisher')))
-      if (url.searchParams.get('stage_competitions') === '1') return json(res,200,await listStageCompetitions())
+      if (url.searchParams.get('stage_competitions') === '1') return json(res,200,await listStageCompetitions(session.sub))
       if (url.searchParams.get('stage_streams') === '1') return json(res,200,await ownCompetitionStreams(session.sub))
       if (url.searchParams.get('stage_competition')) return json(res,200,await stageCompetition(session.sub,url.searchParams.get('stage_competition')))
+      if (url.searchParams.get('stage_games') === '1') return json(res,200,await listStageGames(session.sub))
+      if (url.searchParams.get('stage_game_match')) return json(res,200,await getStageGameMatch(session.sub,url.searchParams.get('stage_game_match')))
+      if (url.searchParams.get('stage_vault') === '1') return json(res,200,await getVaultRoom(session.sub,url.searchParams.get('username')||null))
+      if (url.searchParams.get('hall_of_fame') === '1') return json(res,200,await getHallOfFameRanking(session.sub))
+      if (url.searchParams.get('stage_sponsored') === '1') {
+        return json(res, 200, await getSponsoredChallengeDetail(session.sub, {
+          competitionId: url.searchParams.get('competition_id') || null,
+          gameMatchId: url.searchParams.get('game_match_id') || null,
+          sponsoredId: url.searchParams.get('sponsored_id') || null,
+        }))
+      }
+      if (url.searchParams.get('sponsor_policy') === '1') return json(res, 200, await getSponsoredPolicyConfig())
+      if (url.searchParams.get('staking_safety_spec') === '1') return json(res, 200, getStakingSafetySpec())
       if (url.searchParams.get('bento_clips') === '1') {
         const clips = await listBentoClips({
           talentId: url.searchParams.get('talent_id') || null,
@@ -142,8 +165,18 @@ export default async function handler(req, res) {
     const body = await readBody(req,{maxBytes:1100000})
     if (!body || typeof body !== 'object' || Array.isArray(body)) return json(res, 400, { error: 'A JSON object is required.' })
     if (body.action === 'stage_create') return json(res,201,await createStageCompetition(session.sub,body))
-    if (['stage_join','stage_vote','stage_start','stage_complete','stage_cancel'].includes(body.action))
+    if (['stage_join','stage_vote','stage_start','stage_complete','stage_cancel','stage_invite','stage_respond_invite','stage_register_camera','stage_focus','stage_judge_score'].includes(body.action))
       return json(res,200,await stageCompetitionAction(session.sub,body))
+    if (body.action === 'game_create') return json(res,201,await createStageGameMatch(session.sub,body))
+    if (['game_join','game_cancel','game_move','game_offer_draw','game_accept_draw','game_decline_draw','game_resign','game_heartbeat','game_disconnect','game_report_disconnect','game_claim_disconnect_forfeit'].includes(body.action))
+      return json(res,200,await stageGameAction(session.sub,body))
+    if (body.action === 'vault_update_privacy') return json(res,200,await updateVaultPrivacy(session.sub,body))
+    if (body.action === 'sponsor_create') return json(res,201,await createSponsoredChallenge(session.sub,body))
+    if (body.action === 'sponsor_accept_split') return json(res,200,await acceptSponsoredSplit(session.sub,body))
+    if (body.action === 'sponsor_settle') return json(res,200,await settleSponsoredChallenge(session.sub,body))
+    if (['staking_activate', 'staking_wager', 'staking_deposit'].includes(body.action)) {
+      return json(res, 503, rejectRealMoneyStakingActivation(body))
+    }
     const run = POST_ACTIONS[body.action]
     if (!run) return json(res, 400, { error: 'Unknown Live action.' })
     return json(res, 200, await run(session.sub, body))
