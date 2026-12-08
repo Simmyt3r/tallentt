@@ -147,9 +147,16 @@ export default function BookingProgress({
   const noteLabel = action === 'approve_delivery' ? 'Approval note (optional)'
     : action === 'submit_delivery' ? 'Work submission details' : 'Booking update'
 
+  const negotiable = thread.price_type === 'range' || Boolean(thread.price_negotiable)
   const title =
     thread.status === 'not_funded'
-      ? 'Ready for payment'
+      ? negotiable && !thread.agreed_at
+        ? 'Negotiating price'
+        : !thread.contacts_unlocked
+          ? 'Pending acceptance'
+          : thread.checkout_locked_at
+            ? 'Checkout in progress'
+            : 'Ready for payment'
       : workLabels[thread.work_status] || 'Deal progress'
 
   return (

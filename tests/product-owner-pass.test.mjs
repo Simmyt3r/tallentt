@@ -38,11 +38,14 @@ test('wallet transfer is ChombuTar-only and idempotent with a paired atomic debi
 })
 test('wallet account history shows the receiving and sending counterpart and masked private balances',()=>{
  const wallet=source('src/pages/Wallet.jsx')
- assert.match(wallet,/wallet_transfer_sent:'Transfer sent'/)
- assert.match(wallet,/wallet_transfer_received:'Transfer received'/)
- assert.match(wallet,/CREDIT_TYPES = new Set/)
+ const sharedWallet=source('shared/walletTransaction.js')
+ assert.match(sharedWallet,/wallet_transfer_sent:\s*'Transfer sent'/)
+ assert.match(sharedWallet,/wallet_transfer_received:\s*'Transfer received'/)
+ assert.match(sharedWallet,/WALLET_CREDIT_TYPES\s*=/)
+ assert.match(wallet,/walletTypeLabel\(t\.type/)
+ assert.match(wallet,/isWalletCredit\(t\.type\)/)
  assert.match(wallet,/WalletTransferDialog/)
- assert.match(wallet,/balanceVisible\?fmtMoney\(t.amount\):'••••'/)
+ assert.match(wallet,/balanceVisible\?fmtMoney\(t\.amount\):'••••'/)
 })
 test('sealed deals display exact title and private transaction actions without opening negotiations',()=>{
  const details=source('src/pages/DealDetails.jsx')

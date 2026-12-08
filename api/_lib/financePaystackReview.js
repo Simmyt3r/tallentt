@@ -54,6 +54,20 @@ export async function financePaystackReferenceReview(reference,{q=query,verify=v
     ||ledger.status!=='success'||String(ledger.user_id)!==expectedPayer
     ||Number(ledger.amount)!==(mode==='legacy_booking'?Math.floor(txn.amount/100):requested))
     code='wallet_provider_mismatch'
+  let webhookEvents = []
+  const { rows: whMeta } = await q("SELECT to_regclass('paystack_webhook_events') AS tbl")
+  if (whMeta[0]?.tbl) {
+    const { rows: whRows } = await q(
+      `SELECT id, event_type, status, attempts, last_error, first_seen_at, last_seen_at, processed_at
+       FROM paystack_webhook_events
+       WHERE reference = $1
+       ORDER BY last_seen_at DESC
+       LIMIT 20`,
+      [clean],
+    )
+    webhookEvents = whRows
+  }
+
   return {
     reference:clean,checked_at:new Date().toISOString(),mode,
     provider:{status:txn.status||'unknown',currency:txn.currency||null,
@@ -64,6 +78,7 @@ export async function financePaystackReferenceReview(reference,{q=query,verify=v
       type:row.type,status:row.status,amount_naira:Number(row.amount),
       created_at:row.created_at,
     })),
+    webhook_events:webhookEvents,
     linked_escrow:sourceEscrow?{id:sourceEscrow.id,status:sourceEscrow.status}:null,
     assessment:{code,matched:code==='matched'},
     bank_settlement:{status:'unverified',records_checked:false},

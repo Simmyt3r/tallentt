@@ -182,6 +182,13 @@ export async function discoveryAction(actorId,body){
       const {rows:already}=await client.query("SELECT 1 FROM orbit_verified_events WHERE verb='Discover' AND actor_id=$1 AND subject_id=$2",[actorId,talentId])
       if(already.length){await client.query('COMMIT');return {alreadyQualified:true}}
       await requireDiscoveryQuota(client,actorId)
+      const {rows:existing}=await client.query(`SELECT id,expires_at FROM orbit_discovery_sessions
+        WHERE viewer_id=$1 AND hat_id=$2 AND state='open' AND expires_at>NOW()
+        ORDER BY opened_at DESC LIMIT 1`,[actorId,body.hat_id])
+      if(existing[0]){
+        await client.query('COMMIT')
+        return {session_id:existing[0].id,expires_at:existing[0].expires_at,reused:true}
+      }
       const {rows:rate}=await client.query(`SELECT COUNT(*)::int AS total,
         COUNT(*) FILTER(WHERE opened_at>NOW()-INTERVAL '1 hour')::int AS hourly
         FROM orbit_discovery_sessions WHERE viewer_id=$1 AND opened_at>NOW()-INTERVAL '24 hours'`,[actorId])

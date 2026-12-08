@@ -24,6 +24,29 @@ const statusLabel = {
   refunded: 'Refunded to wallet',
 }
 
+function conversationStatusText(item) {
+  const negotiable = item.price_type === 'range' || Boolean(item.price_negotiable)
+  if (['cancelled', 'refunded', 'released'].includes(item.status)) {
+    return item.agreed_at
+      ? `${statusLabel[item.status]} • ${money(item.amount, item.currency)}`
+      : statusLabel[item.status]
+  }
+  if (item.status === 'secured') {
+    const work = workLabels[item.work_status] || 'Payment secured'
+    return `${work} • ${money(item.amount, item.currency)}`
+  }
+  if (negotiable && !item.agreed_at) return 'Price in Negotiation Center'
+  if (item.agreed_at) {
+    const stage = item.checkout_locked_at
+      ? 'Checkout in progress'
+      : item.contacts_unlocked
+        ? 'Awaiting payment'
+        : 'Pending acceptance'
+    return `Agreed • ${money(item.amount, item.currency)} · ${stage}`
+  }
+  return item.contacts_unlocked ? statusLabel[item.status] : 'Pending acceptance'
+}
+
 const button =
   'px-3 py-2 rounded-full border-[1.5px] border-black/20 text-xs font-semibold disabled:opacity-40 hover:bg-black/5 transition'
 
@@ -169,13 +192,7 @@ export default function Messages({ embedded = false, searchText = '' }) {
                   >
                     <span className="block text-xs text-black/60 truncate">{item.hat_title}</span>
                     <span className="block text-[11px] text-black/50 mt-1">
-                      {item.agreed_at
-                        ? `Agreed • ${money(item.amount, item.currency)}`
-                        : item.price_type === 'range'
-                          ? 'Price in Negotiation Center'
-                          : item.status === 'secured'
-                            ? workLabels[item.work_status]
-                            : statusLabel[item.status]}
+                      {conversationStatusText(item)}
                     </span>
                   </UserIdentity>
                   {item.unread_count > 0 && (
@@ -368,10 +385,19 @@ export function BookingThread({ id, onBack }) {
 
   const thread = data.thread
   const closed = ['cancelled', 'refunded'].includes(thread.status)
+  const threadNegotiable = thread.price_type === 'range' || Boolean(thread.price_negotiable)
   const dealStatus =
     ['secured', 'released', 'refunded'].includes(thread.status)
       ? workLabels[thread.work_status] || statusLabel[thread.status] || 'Active deal'
-      : statusLabel[thread.status] || thread.status
+      : thread.status === 'not_funded'
+        ? threadNegotiable && !thread.agreed_at
+          ? 'Negotiating price'
+          : !thread.contacts_unlocked
+            ? 'Pending acceptance'
+            : thread.checkout_locked_at
+              ? 'Checkout in progress'
+              : statusLabel.not_funded
+        : statusLabel[thread.status] || thread.status
   return (
     <section className="min-w-0 min-h-0 h-full flex flex-col bg-white">
       <header className="shrink-0 border-b border-black/10 px-3 sm:px-4 py-3">

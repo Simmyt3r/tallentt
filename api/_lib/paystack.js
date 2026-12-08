@@ -100,22 +100,67 @@ export async function createTransferRecipient({ name, accountNumber, bankCode })
 // the dashboard — there's no way to supply an OTP from an unattended
 // server process.
 export async function initiateTransfer({ amountNaira, recipientCode, reference, reason }) {
-  const res = await fetch(`${PAYSTACK_BASE}/transfer`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${getSecretKey()}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      source: 'balance',
-      amount: Math.round(amountNaira * 100), // kobo
-      recipient: recipientCode,
-      reference,
-      reason,
-    }),
-  })
+  let res
+  try {
+    res = await fetch(`${PAYSTACK_BASE}/transfer`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${getSecretKey()}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source: 'balance',
+        amount: Math.round(amountNaira * 100), // kobo
+        recipient: recipientCode,
+        reference,
+        reason,
+      }),
+      signal: AbortSignal.timeout(10000),
+    })
+  } catch (err) {
+    throw Object.assign(
+      new Error('Paystack transfer request timed out or lost connection.'),
+      { status: 503, ambiguous: true, retryable: true, cause: err },
+    )
+  }
   const data = await res.json().catch(() => null)
   if (!res.ok || !data?.status) {
-    throw new Error(data?.message || 'Could not initiate the payout.')
+    const isClientRejection = res.status >= 400 && res.status < 500 && data?.status === false
+    throw Object.assign(
+      new Error(data?.message || 'Could not initiate the payout.'),
+      {
+        status: isClientRejection ? 400 : 502,
+        definitiveFailure: isClientRejection,
+        ambiguous: !isClientRejection,
+      },
+    )
   }
   return data.data // { transfer_code, status: 'success' | 'otp' | 'pending', reference, ... }
+}
+
+// Verifies a Paystack transfer directly against Paystack's servers before
+// honoring transfer.success / transfer.failed / transfer.reversed webhooks or
+// resolving ambiguous payout timeouts.
+export async function verifyPaystackTransfer(reference) {
+  if (typeof reference !== 'string' || !reference.trim() || reference.length > 200) {
+    throw Object.assign(new Error('A valid transfer reference is required.'), { status: 400 })
+  }
+  let res
+  try {
+    res = await fetch(`${PAYSTACK_BASE}/transfer/verify/${encodeURIComponent(reference.trim())}`, {
+      headers: { Authorization: `Bearer ${getSecretKey()}` },
+      signal: AbortSignal.timeout(8000),
+    })
+  } catch {
+    throw verificationUnavailable('Paystack transfer verification is temporarily unavailable.')
+  }
+  let payload
+  try {
+    payload = await res.json()
+  } catch {
+    throw verificationUnavailable('Paystack transfer verification returned an unreadable response.')
+  }
+  if (!res.ok || payload?.status !== true || !payload?.data || typeof payload.data !== 'object') {
+    throw verificationUnavailable('Paystack could not verify this transfer yet.')
+  }
+  return payload.data
 }
 
 // Confirms a webhook POST actually came from Paystack. Paystack signs
@@ -123,12 +168,15 @@ export async function initiateTransfer({ amountNaira, recipientCode, reference, 
 // secret key — must be computed over the exact bytes received, before
 // any JSON.parse, or the signature won't match.
 export function verifyPaystackWebhookSignature(rawBody, signature) {
-  if (!signature) return false
-  const expected = crypto.createHmac('sha512', getSecretKey()).update(rawBody).digest('hex')
+  if (typeof signature !== 'string' || !signature) return false
+  const secret = process.env.PAYSTACK_SECRET_KEY
+  if (!secret) return false
+  const bodyBuffer = Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(String(rawBody ?? ''), 'utf8')
+  const expected = crypto.createHmac('sha512', secret).update(bodyBuffer).digest('hex')
   // Constant-time compare — a signature check that leaks timing info via
   // early-exit string comparison defeats the point of having one.
   const a = Buffer.from(expected, 'utf8')
-  const b = Buffer.from(String(signature), 'utf8')
+  const b = Buffer.from(signature, 'utf8')
   return a.length === b.length && crypto.timingSafeEqual(a, b)
 }
 
@@ -136,6 +184,7 @@ export function verifyPaystackWebhookSignature(rawBody, signature) {
 // signing secret. Support the older X-Paystack-Signature during migration.
 // Never fall back to a legacy header when the newer one is invalid.
 export function verifyPaystackSignedWebhook(rawBody,{newSignature,legacySignature}={},nowMs=Date.now()){
+  const bodyBuffer = Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(String(rawBody ?? ''), 'utf8')
   if(newSignature!==undefined&&newSignature!==null){
     const secret=process.env.PAYSTACK_WEBHOOK_SECRET||process.env.PAYSTACK_WEBHOOK_SIGNING_SECRET
     if(!secret||!secret.startsWith('whsec_')||typeof newSignature!=='string')return false
@@ -145,12 +194,12 @@ export function verifyPaystackSignedWebhook(rawBody,{newSignature,legacySignatur
     const timestamp=Number(timestamps[0].slice(2))
     if(!Number.isSafeInteger(timestamp)||Math.abs(Math.trunc(nowMs/1000)-timestamp)>300)return false
     const expected=crypto.createHmac('sha512',secret)
-      .update(Buffer.concat([Buffer.from(timestamp+'.'),Buffer.from(rawBody)])).digest('hex')
+      .update(Buffer.concat([Buffer.from(timestamp+'.'),bodyBuffer])).digest('hex')
     const target=Buffer.from(expected,'hex')
     return parts.some(part=>{
       const match=/^v1=whk_[A-Za-z0-9_-]+:([a-f0-9]{128})$/.exec(part)
       return Boolean(match)&&crypto.timingSafeEqual(target,Buffer.from(match[1],'hex'))
     })
   }
-  return verifyPaystackWebhookSignature(rawBody,legacySignature)
+  return verifyPaystackWebhookSignature(bodyBuffer,legacySignature)
 }

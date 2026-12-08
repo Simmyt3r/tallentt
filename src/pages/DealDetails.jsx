@@ -13,6 +13,7 @@ import {
 import { useAuth } from '../context/AuthContext.jsx'
 import BookingProgress from '../components/BookingProgress.jsx'
 import DealQrCheckpoint from '../components/DealQrCheckpoint.jsx'
+import DealAttendancePanel from '../components/DealAttendancePanel.jsx'
 import EscrowFundingCard from '../components/EscrowFundingCard.jsx'
 import UserIdentity from '../components/UserIdentity.jsx'
 import WorkPassEvidence from '../components/WorkPassEvidence.jsx'
@@ -191,9 +192,13 @@ export default function DealDetails({ dealKind = 'escrow' }) {
         ? 'Refunded (archived)'
         : thread.status === 'cancelled'
           ? 'Cancelled before funding'
-          : thread.agreed_at && thread.contacts_unlocked
-            ? 'Commercially sealed · Awaiting funding'
-            : 'Draft / pre-funding'
+          : thread.checkout_locked_at
+            ? 'Checkout in progress · Funding locked'
+            : commercialKey === 'sealed'
+              ? 'Commercially sealed · Awaiting funding'
+              : commercialKey === 'negotiating'
+                ? 'Price negotiation open · Pre-funding'
+                : 'Draft / pre-funding'
   const statusDisplay = isApplicationView && !applicationActiveInEscrow
     ? nice(applicationStatus || thread.status)
     : commercialLabel
@@ -689,6 +694,10 @@ export default function DealDetails({ dealKind = 'escrow' }) {
                 role={thread.is_client ? 'client' : 'talent'}
                 onComplete={(result) => run(() => Promise.resolve(result))}
               />
+            )}
+
+            {hasEscrowRecord && ['secured', 'released', 'refunded', 'cancelled'].includes(thread.status) && (
+              <DealAttendancePanel escrowId={thread.id} closed={closed} />
             )}
 
             {hasEscrowRecord && <WorkPassEvidence thread={thread} />}

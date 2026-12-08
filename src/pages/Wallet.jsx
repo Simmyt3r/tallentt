@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowDownToLine, ArrowUpFromLine, ArrowLeftRight, Eye, EyeOff, Landmark, Wallet as WalletIcon } from 'lucide-react'
 import { api, payWithPaystack } from '../lib/api'
-import { WALLET_CREDIT_TYPES } from '../../shared/walletTransaction.js'
+import { isWalletCredit, walletSign, walletTypeLabel } from '../../shared/walletTransaction.js'
 import { useAuth } from '../context/AuthContext'
 import UserIdentity from '../components/UserIdentity'
 import { identityFromRow } from '../lib/profile.js'
@@ -15,24 +15,12 @@ import WalletTransferDialog from '../components/WalletTransferDialog.jsx'
 // TalentProfile.jsx) rather than pulled into a shared helper.
 function fmtMoney(n) {
   if (n == null) return '₦0'
+  const abs = Math.abs(Number(n))
   try {
-    return new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 0 }).format(n)
+    return new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 0 }).format(abs)
   } catch {
-    return `₦${Number(n).toLocaleString()}`
+    return `₦${abs.toLocaleString()}`
   }
-}
-
-const TYPE_LABEL = {
-  topup: 'Wallet top-up',
-  billing_charge: 'Service charge',
-  billing_refund: 'Service charge refund',
-  escrow_fund: 'Booking payment',
-  escrow_start: 'Work start payment (30%)',
-  escrow_release: 'Booking earnings',
-  withdrawal: 'Withdrawal',
-  refund: 'Withdrawal refund',
-  wallet_transfer_sent:'Transfer sent',
-  wallet_transfer_received:'Transfer received',
 }
 
 const STATUS_STYLE = {
@@ -40,11 +28,6 @@ const STATUS_STYLE = {
   pending: 'bg-[#FFF6DB] text-[#8A6D00]',
   failed: 'bg-red-50 text-red-600',
 }
-
-// Direction is implied by `type`, mirroring api/_lib/wallet.js — topup,
-// escrow_start, escrow_release, and refund credit the wallet; escrow_fund and
-// withdrawal debit it.
-const CREDIT_TYPES = new Set(WALLET_CREDIT_TYPES)
 
 export default function Wallet() {
   const { user, refreshUser } = useAuth()
@@ -176,8 +159,9 @@ export default function Wallet() {
       return
     }
     setBusy(true)
+    const clientToken = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : null
     try {
-      const { payoutStatus } = await api.withdrawWallet(amount)
+      const { payoutStatus } = await api.withdrawWallet(amount, clientToken)
       await reload()
       alert(
         payoutStatus === 'success'
@@ -267,18 +251,18 @@ export default function Wallet() {
 
       <div>
         <h2 className="text-[13px] font-bold tracking-tight mb-2">Activity</h2>
-        {transactions.filter((t) => [TYPE_LABEL[t.type], t.type, t.status, t.counterparty_username, t.id, t.escrow_id, t.amount]
+        {transactions.filter((t) => [walletTypeLabel(t.type, { escrowId: t.escrow_id }), t.type, t.status, t.counterparty_username, t.id, t.escrow_id, t.amount]
           .some((value) => String(value ?? '').toLowerCase().includes(activitySearch.trim().toLowerCase()))).length === 0 ? (
           <div className="text-center py-12 bg-white rounded-[20px] border-[1.5px] border-dashed border-black/20">
             <p className="text-black/50 text-[13px] font-medium">{activitySearch.trim() ? 'No matching wallet activity.' : 'No wallet activity yet.'}</p>
           </div>
         ) : (
           <ul className="bg-white rounded-[20px] border-[1.5px] border-black divide-y divide-black/10 overflow-hidden">
-            {transactions.filter((t) => [TYPE_LABEL[t.type], t.type, t.status, t.counterparty_username, t.id, t.escrow_id, t.amount]
+            {transactions.filter((t) => [walletTypeLabel(t.type, { escrowId: t.escrow_id }), t.type, t.status, t.counterparty_username, t.id, t.escrow_id, t.amount]
               .some((value) => String(value ?? '').toLowerCase().includes(activitySearch.trim().toLowerCase()))).map((t) => (
               <li key={t.id} className="flex items-center gap-3 p-4">
                 <div className="min-w-0 flex-1">
-                  <p className="font-semibold text-[13px]">{t.type === 'refund' && t.escrow_id ? 'Booking refund' : TYPE_LABEL[t.type] || t.type}</p>
+                  <p className="font-semibold text-[13px]">{walletTypeLabel(t.type, { escrowId: t.escrow_id })}</p>
                   {t.escrow_id && <Link to={`/deals/${t.escrow_id}`} className="mt-1 inline-block text-[11px] font-bold text-[#0A13E6] underline">View deal</Link>}
                   {t.counterparty_username && (
                     <p className="text-[11px] text-black/50 mt-0.5 truncate">
@@ -288,9 +272,9 @@ export default function Wallet() {
                   <p className="text-[11px] text-black/40 mt-0.5">{new Date(t.created_at).toLocaleString()}</p>
                 </div>
                 <span
-                  className={`text-[13px] font-bold shrink-0 ${CREDIT_TYPES.has(t.type) ? 'text-green-700' : 'text-black'}`}
+                  className={`text-[13px] font-bold shrink-0 tabular-nums ${isWalletCredit(t.type) ? 'text-green-700' : 'text-black'}`}
                 >
-                  {CREDIT_TYPES.has(t.type) ? '+' : '-'}
+                  {walletSign(t.type)}
                   {balanceVisible?fmtMoney(t.amount):'••••'}
                 </span>
                 <span

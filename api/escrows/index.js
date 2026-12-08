@@ -4,6 +4,15 @@ import {getMilestoneSeals,milestoneSealAction} from '../_lib/milestoneSeals.js'
 import {hideInboxThread} from '../_lib/inboxHidden.js'
 import {getDealAgreement,verifyAgreementToken} from '../_lib/dealAgreement.js'
 import {cancelUnfundedDeal} from '../_lib/dealCancellation.js'
+import {
+  getSessionAttendance,
+  scheduleSession,
+  recordPageOpen,
+  recordCameraCheck,
+  checkInWithinWindow,
+  rescheduleSession,
+  reportNoShow,
+} from '../_lib/attendanceCancellation.js'
 import {reviewAction,reviewJobs} from '../_lib/reputation.js'
 // Path: api/escrows/index.js
 import { query, getClient } from '../_lib/db.js'
@@ -16,8 +25,9 @@ import {talentAdvertisingPolicy,talentAdvertisingAction} from '../_lib/adPlaceme
 import {advertisingGet,advertisingCreatives,advertisingAction} from '../_lib/adCampaigns.js'
 import { billingOverview, buySubscription, requestBusinessVerification } from '../_lib/billing.js'
 import { json, methodNotAllowed, readBody, readRawBody } from '../_lib/http.js'
-import { verifyPaystackSignedWebhook, verifyPaystackTransaction, initiateTransfer } from '../_lib/paystack.js'
-import { getWalletBalance, creditWallet, debitWallet, applyVerifiedTopup } from '../_lib/wallet.js'
+import { verifyPaystackTransaction, verifyPaystackTransfer, initiateTransfer } from '../_lib/paystack.js'
+import { processPaystackWebhook } from '../_lib/paystackWebhooks.js'
+import { getWalletBalance, creditWallet, debitWallet, applyVerifiedTopup, prepareWalletWithdrawal, finalizeWalletWithdrawal, refundFailedWalletWithdrawal } from '../_lib/wallet.js'
 import {findWalletRecipient,transferWalletBalance} from '../_lib/walletPeerTransfers.js'
 import { applyVerifiedLegacyBookingCharge } from '../_lib/bookingCheckout.js'
 import { notifyWithdrawalFailed, notifyWithdrawalStarted } from '../_lib/notifications.js'
@@ -78,6 +88,13 @@ export default async function handler(req, res) {
       }
       if (url.searchParams.get('deal_call') === '1')
         return json(res,200,await getDealCall(session.sub,url.searchParams.get('escrow_id'),url.searchParams.get('after')))
+      if (url.searchParams.get('session_attendance') === '1') {
+        return json(res, 200, await getSessionAttendance(session.sub, {
+          sessionId: url.searchParams.get('session_id') || null,
+          targetType: url.searchParams.get('target_type') || 'escrow',
+          targetId: url.searchParams.get('target_id') || url.searchParams.get('escrow_id') || null,
+        }))
+      }
       if (url.searchParams.get('conversations') === '1') {
         return json(res, 200, await getConversations(session.sub, url.searchParams.get('before')))
       }
@@ -197,6 +214,12 @@ export default async function handler(req, res) {
     if(['ad_register','ad_create','ad_edit','ad_creative_add','ad_submit'].includes(body.action))return json(res,200,await advertisingAction(session.sub,body))
     if(['seal_create','seal_sign','seal_cancel'].includes(body.action))return json(res,200,await milestoneSealAction(session.sub,body))
     if(body.action==='cancel_unfunded_deal')return json(res,200,await cancelUnfundedDeal(session.sub,body.deal_id,body.reason))
+    if(body.action==='attendance_schedule')return json(res,201,await scheduleSession(session.sub,body))
+    if(body.action==='attendance_page_open')return json(res,200,await recordPageOpen(session.sub,body))
+    if(body.action==='attendance_camera_check')return json(res,200,await recordCameraCheck(session.sub,body))
+    if(body.action==='attendance_check_in')return json(res,200,await checkInWithinWindow(session.sub,body))
+    if(body.action==='attendance_reschedule')return json(res,200,await rescheduleSession(session.sub,body))
+    if(body.action==='attendance_report_no_show')return json(res,201,await reportNoShow(session.sub,body))
     if(body.action==='billing_subscribe')return json(res,200,await buySubscription(session.sub,body))
     if(body.action==='billing_verify_business')return json(res,200,await requestBusinessVerification(session.sub,body))
     if(['review_submit','review_hide'].includes(body.action))return json(res,200,await reviewAction(session.sub,body))
@@ -394,42 +417,60 @@ async function handleTopup(res, session, body) {
 // its own committed transaction, then calls Paystack; if the transfer
 // call itself fails, the debit is refunded rather than left in limbo.
 async function handleWithdraw(res, session, body) {
-  const amount = Number(body?.amount)
-  if (!Number.isFinite(amount) || amount <= 0) {
-    return json(res, 400, { error: 'Enter a valid amount to withdraw.' })
-  }
-
-  const { rows: userRows } = await query(`SELECT paystack_recipient_code FROM users WHERE id = $1`, [session.sub])
-  const recipientCode = userRows[0]?.paystack_recipient_code
-  if (!recipientCode) {
-    return json(res, 409, { error: 'Add your payout bank account in your profile before withdrawing.' })
-  }
-
-  const reference = `withdrawal_${session.sub}_${Date.now()}`
-
-  const client = await getClient()
+  let prep
   try {
-    await client.query('BEGIN')
-    await debitWallet(client, { userId: session.sub, amount, type: 'withdrawal', reference, status: 'pending' })
-    await client.query('COMMIT')
+    prep = await prepareWalletWithdrawal(session.sub, {
+      amount: body?.amount,
+      clientToken: body?.client_token,
+    })
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {})
     return json(res, err.status || 500, { error: err.message || 'Could not start withdrawal.' })
-  } finally {
-    client.release()
   }
 
+  if (prep.alreadyProcessed) {
+    return json(res, 200, { balance: prep.balance, payoutStatus: prep.payoutStatus, alreadyProcessed: true })
+  }
+
+  const amount = Number(body?.amount)
   let transfer
   try {
     transfer = await initiateTransfer({
       amountNaira: amount,
-      recipientCode,
-      reference,
+      recipientCode: prep.recipientCode,
+      reference: prep.reference,
       reason: 'ChombuTar wallet withdrawal',
     })
   } catch (err) {
     console.error('Wallet withdrawal transfer failed:', err)
-    const refunded = await refundFailedWithdrawal(session.sub, reference, amount)
+    if (err.ambiguous) {
+      try {
+        const verified = await verifyPaystackTransfer(prep.reference)
+        const vStatus = String(verified?.status || '').toLowerCase()
+        if (['success', 'pending', 'otp', 'queued'].includes(vStatus)) {
+          const payoutStatus = vStatus === 'success' ? 'success' : 'pending'
+          await finalizeWalletWithdrawal(prep.reference, payoutStatus)
+          const balance = await getWalletBalance(session.sub)
+          await notifyWithdrawalStarted({ userId: session.sub, amount, payoutStatus })
+          return json(res, 200, { balance, payoutStatus, alreadyProcessed: false })
+        }
+        if (['failed', 'reversed', 'abandoned'].includes(vStatus)) {
+          const refunded = await refundFailedWalletWithdrawal(session.sub, prep.reference, amount)
+          if (refunded) await notifyWithdrawalFailed({ userId: session.sub, amount })
+          return json(res, 502, {
+            error: refunded
+              ? `${err.message || 'Could not initiate the withdrawal.'} Your balance has been refunded.`
+              : `${err.message || 'Could not initiate the withdrawal.'} Your refund needs manual reconciliation.`,
+          })
+        }
+      } catch (verifyErr) {
+        console.error('Could not verify ambiguous withdrawal state — leaving pending:', verifyErr)
+      }
+      return json(res, 503, {
+        error: 'Withdrawal confirmation is delayed by Paystack. Do not retry yet; your payout will either complete or refund automatically.',
+      })
+    }
+
+    const refunded = await refundFailedWalletWithdrawal(session.sub, prep.reference, amount)
     if (refunded) await notifyWithdrawalFailed({ userId: session.sub, amount })
     return json(res, 502, {
       error: refunded
@@ -438,99 +479,31 @@ async function handleWithdraw(res, session, body) {
     })
   }
 
-  // Same OTP caveat as the old escrow release used to have: 'success'
-  // only happens with OTP disabled for API transfers on the Paystack
-  // business account. Anything else needs manual finalization in the
-  // Paystack dashboard before the talent actually receives the money.
   const payoutStatus = transfer.status === 'success' ? 'success' : 'pending'
-  await query(`UPDATE wallet_transactions SET status = $1 WHERE reference = $2`, [payoutStatus, reference])
+  await finalizeWalletWithdrawal(prep.reference, payoutStatus)
   const balance = await getWalletBalance(session.sub)
   await notifyWithdrawalStarted({ userId: session.sub, amount, payoutStatus })
-  return json(res, 200, { balance, payoutStatus })
+  return json(res, 200, { balance, payoutStatus, alreadyProcessed: false })
 }
 
-async function refundFailedWithdrawal(userId, reference, amount) {
-  const client = await getClient()
+// Handles signed Paystack webhooks (charge.success, transfer.success,
+// transfer.failed, transfer.reversed) with durable deduplication and retries.
+async function handlePaystackWebhook(req, res, signatures) {
+  let rawBody
   try {
-    await client.query('BEGIN')
-    await creditWallet(client, { userId, amount, type: 'refund', reference: `${reference}_refund` })
-    await client.query(`UPDATE wallet_transactions SET status = 'failed' WHERE reference = $1`, [reference])
-    await client.query('COMMIT')
-    return true
+    rawBody = await readRawBody(req)
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {})
-    // If even the refund fails, the debit above already committed — the
-    // money isn't lost, just stuck. Needs manual reconciliation.
-    console.error('Wallet withdrawal refund failed — needs manual reconciliation:', { userId, reference, amount }, err)
-    return false
-  } finally {
-    client.release()
+    return json(res, err?.status || 400, { error: err?.message || 'Invalid request body' })
   }
-}
 
-// Handles Paystack charge.success. New payments are wallet top-ups only.
-// A legacy escrow_id is accepted solely for cached clients that started a
-// checkout before the wallet-only rollout; that charge is posted to the
-// wallet ledger first and the escrow is then funded from wallet atomically.
-async function handlePaystackWebhook(req,res,signatures){
-  const rawBody=await readRawBody(req)
-  if(!verifyPaystackSignedWebhook(rawBody,signatures)){
+  const outcome = await processPaystackWebhook(rawBody, signatures)
+  if (outcome.statusCode === 401) {
     console.error('Paystack webhook: signature mismatch — rejecting')
-    return json(res, 401, { error: 'Invalid signature' })
   }
-
-  let event
-  try {
-    event = JSON.parse(rawBody.toString('utf8'))
-  } catch {
-    return json(res, 400, { error: 'Invalid payload' })
-  }
-
-  // Non-payment events are acknowledged. The signed charge.success event
-  // below is acknowledged only after payment verification and wallet posting
-  // succeed, or when a permanent validation mismatch is identified.
-  if (event?.event !== 'charge.success') {
-    return json(res, 200, { received: true })
-  }
-
-  const data = event.data || {}
-  const escrowId = data.metadata?.escrow_id
-  const isWalletTopup = data.metadata?.wallet_topup === true || data.metadata?.wallet_topup === 'true'
-  const walletUserId = data.metadata?.user_id
-
-  if (!escrowId && !(isWalletTopup && walletUserId)) {
-    console.error('Paystack webhook: charge.success with no escrow_id/wallet metadata, reference:', data.reference)
-    return json(res, 200, { received: true })
-  }
-
-  try {
-    // Re-verify against Paystack's API rather than trusting the webhook
-    // payload's amount/status directly — belt-and-suspenders even though
-    // the signature already authenticates the sender.
-    const txn = await verifyPaystackTransaction(data.reference)
-    if (isWalletTopup) {
-      await applyVerifiedTopup({ userId: walletUserId, reference: data.reference, txn })
-    } else if (escrowId) {
-      await applyVerifiedLegacyBookingCharge({
-        escrowId,
-        reference: data.reference,
-        txn,
-      })
+  if (outcome.headers) {
+    for (const [k, v] of Object.entries(outcome.headers)) {
+      res.setHeader(k, v)
     }
-  } catch(err){
-    console.error('Paystack webhook: failed to apply payment',{
-      escrowId,walletUserId,reference:data.reference,retryable:err?.retryable===true,
-    },err)
-    // An unavailable Paystack verifier, DB outage or unexpected internal
-    // error must not return 200: Paystack would consider the event delivered
-    // and stop retrying. Permanent amount/owner/currency mismatches remain
-    // rejected and logged for manual finance reconciliation.
-    const retry=err?.retryable===true||!Number.isInteger(err?.status)||err.status>=500
-    if(retry){
-      res.setHeader('Retry-After','60')
-      return json(res,503,{error:'Temporary payment-processing failure. Please retry delivery.'})
-    }
-    return json(res,200,{received:true,processed:false})
   }
-  return json(res,200,{received:true,processed:true})
+  return json(res, outcome.statusCode, outcome.body)
 }

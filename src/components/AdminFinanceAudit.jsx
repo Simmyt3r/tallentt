@@ -17,6 +17,8 @@ export default function AdminFinanceAudit({stream,onClose}){
   const [error,setError]=useState('')
   const deals=stream==='deal_fees'
   const billing=['salary_tracking','salary_tracking_talent','business_verification','subscription'].includes(stream)
+  const advertising=stream==='advertising'
+  const sponsored=stream==='sponsored_challenges'
   const billingNames={
     salary_tracking:'Client salary tracking',
     salary_tracking_talent:'Talent salary tracking',
@@ -34,9 +36,18 @@ export default function AdminFinanceAudit({stream,onClose}){
       .finally(()=>{if(!cancelled)setBusy(false)})
     return ()=>{cancelled=true}
   },[stream,page])
+  const heading=deals
+    ?'Service charges by deal'
+    :billing
+      ?(billingNames[stream]+' charge audit')
+      :advertising
+        ?'Campaign advertising earned revenue audit'
+        :sponsored
+          ?'Sponsored Challenge 20% platform fee audit'
+          :'Live support fee audit trail'
   return <section className="min-w-0 rounded-2xl border border-black/15 bg-white p-4" aria-label="Platform fee accrual audit" aria-busy={busy}>
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h4 className="text-[14px] font-black">{deals?'Service charges by deal':billing?(billingNames[stream]+' charge audit'):'Live support fee audit trail'}</h4>
+      <h4 className="text-[14px] font-black">{heading}</h4>
       <button type="button" onClick={onClose} className="rounded-full border border-black/20 px-3 py-2 text-[11px]">Close audit</button>
     </div>
     {error&&<div role="alert" className="mt-3 text-[12px] text-red-700">
@@ -111,6 +122,41 @@ export default function AdminFinanceAudit({stream,onClose}){
             <p className="mt-1 break-all font-mono text-black/55">{item.reference}</p>
           </td>
         </tr>)}</tbody>
+      </table>:advertising?<table className="w-full min-w-[720px] text-left text-[11px]">
+        <caption className="sr-only">Verified campaign advertising earned revenue ledger entries</caption>
+        <thead><tr className="border-b border-black/15">
+          {['Recorded','Campaign','Advertiser','Direction','Amount','Entry reference'].map(title=>
+            <th key={title} scope="col" className="p-2">{title}</th>)}
+        </tr></thead>
+        <tbody>{rows.map(item=><tr key={item.id} className="border-b border-black/10 align-top">
+          <td className="p-2">{date(item.created_at)}</td>
+          <td className="p-2 font-bold">{item.campaign_title||item.campaign_id}</td>
+          <td className="p-2">{item.advertiser_name||'—'}</td>
+          <td className="p-2 capitalize">{item.direction}</td>
+          <td className={`p-2 font-bold tabular-nums ${item.direction==='debit'?'text-amber-800':'text-green-700'}`}>
+            {item.direction==='debit'?'-':'+'}{money(item.amount_naira)}
+          </td>
+          <td className="max-w-52 break-all p-2 font-mono text-black/60">{item.entry_reference}</td>
+        </tr>)}</tbody>
+      </table>:sponsored?<table className="w-full min-w-[720px] text-left text-[11px]">
+        <caption className="sr-only">Sponsored challenge 20% platform fee accounting entries verified against sponsor wallet debits</caption>
+        <thead><tr className="border-b border-black/15">
+          {['Recorded','Sponsor','Challenge pool','Platform 20%','Status','Wallet verification'].map(title=>
+            <th key={title} scope="col" className="p-2">{title}</th>)}
+        </tr></thead>
+        <tbody>{rows.map(item=><tr key={item.id} className="border-b border-black/10 align-top">
+          <td className="p-2">{date(item.created_at)}</td>
+          <td className="p-2">{item.sponsor_username||'Unavailable'}</td>
+          <td className="p-2 tabular-nums">{money(item.total_pool_naira)}</td>
+          <td className="p-2 font-bold tabular-nums text-[#0A13E6]">{money(item.amount_naira)}</td>
+          <td className="p-2 capitalize">{label(item.status)} · {label(item.challenge_status)}</td>
+          <td className="p-2">
+            <strong className={item.matching_debits===1?'text-green-700':'text-amber-800'}>
+              {item.matching_debits===1?'Matched sponsor_fund debit':'Sponsor debit missing or duplicated'}
+            </strong>
+            <p className="mt-1 break-all font-mono text-black/55">{item.reference}</p>
+          </td>
+        </tr>)}</tbody>
       </table>:<table className="w-full min-w-[680px] text-left text-[11px]">
         <thead><tr className="border-b border-black/15">
           {['Recorded','Source reference','Supporter / Talent','Gross','Platform fee','Talent net'].map(title=><th key={title} scope="col" className="p-2">{title}</th>)}
@@ -128,8 +174,8 @@ export default function AdminFinanceAudit({stream,onClose}){
         </tr>)}</tbody>
       </table>}
     </div>
-    {!busy&&!error&&!recorded&&<p className="p-3 text-[12px] text-amber-800">{billing?'Billing charge records are unavailable. Apply the Monetization migration in Admin.':'Service charge records are unavailable. Apply the billing migration in Database Migrations.'}</p>}
-    {!busy&&!error&&recorded&&!rows.length&&<p className="p-3 text-[12px] text-black/50">{deals?'No deal service charges recorded yet.':billing?'No billing receipts in this category.':'No posted, successful accruals found.'}</p>}
+    {!busy&&!error&&!recorded&&<p className="p-3 text-[12px] text-amber-800">{billing?'Billing charge records are unavailable. Apply the Monetization migration in Admin.':advertising?'Advertising ledger records are unavailable.':sponsored?'Sponsored challenge ledger records are unavailable.':'Service charge records are unavailable. Apply the billing migration in Database Migrations.'}</p>}
+    {!busy&&!error&&recorded&&!rows.length&&<p className="p-3 text-[12px] text-black/50">{deals?'No deal service charges recorded yet.':billing?'No billing receipts in this category.':advertising?'No verified advertising earned revenue entries yet.':sponsored?'No sponsored challenge platform fee entries yet.':'No posted, successful accruals found.'}</p>}
     {cursor&&<button type="button" disabled={busy||Boolean(error)} onClick={()=>setPage({cursor,attempt:0})}
       className="mt-3 min-h-10 rounded-full border border-black/20 px-4 py-2 text-[12px] font-bold">{deals?'Load older deals':billing?'Load older billing receipts':'Load older accruals'}</button>}
   </section>

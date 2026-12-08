@@ -11,6 +11,15 @@ import {
   settleSponsoredChallenge,
 } from '../_lib/stageSponsored.js'
 import { getStakingSafetySpec, rejectRealMoneyStakingActivation } from '../_lib/stakingSafety.js'
+import {
+  getSessionAttendance,
+  scheduleSession,
+  recordPageOpen,
+  recordCameraCheck,
+  checkInWithinWindow,
+  rescheduleSession,
+  reportNoShow,
+} from '../_lib/attendanceCancellation.js'
 import {resolveBroadcastAvailability} from '../_lib/liveTransport.js'
 import { json, methodNotAllowed, readBody } from '../_lib/http.js'
 import {uploadPlatformSegment,platformManifest,platformSegment} from '../_lib/platformLive.js'
@@ -140,6 +149,13 @@ export default async function handler(req, res) {
       }
       if (url.searchParams.get('sponsor_policy') === '1') return json(res, 200, await getSponsoredPolicyConfig())
       if (url.searchParams.get('staking_safety_spec') === '1') return json(res, 200, getStakingSafetySpec())
+      if (url.searchParams.get('session_attendance') === '1') {
+        return json(res, 200, await getSessionAttendance(session.sub, {
+          sessionId: url.searchParams.get('session_id') || null,
+          targetType: url.searchParams.get('target_type') || null,
+          targetId: url.searchParams.get('target_id') || null,
+        }))
+      }
       if (url.searchParams.get('bento_clips') === '1') {
         const clips = await listBentoClips({
           talentId: url.searchParams.get('talent_id') || null,
@@ -177,6 +193,12 @@ export default async function handler(req, res) {
     if (['staking_activate', 'staking_wager', 'staking_deposit'].includes(body.action)) {
       return json(res, 503, rejectRealMoneyStakingActivation(body))
     }
+    if (body.action === 'attendance_schedule') return json(res, 201, await scheduleSession(session.sub, body))
+    if (body.action === 'attendance_page_open') return json(res, 200, await recordPageOpen(session.sub, body))
+    if (body.action === 'attendance_camera_check') return json(res, 200, await recordCameraCheck(session.sub, body))
+    if (body.action === 'attendance_check_in') return json(res, 200, await checkInWithinWindow(session.sub, body))
+    if (body.action === 'attendance_reschedule') return json(res, 200, await rescheduleSession(session.sub, body))
+    if (body.action === 'attendance_report_no_show') return json(res, 201, await reportNoShow(session.sub, body))
     const run = POST_ACTIONS[body.action]
     if (!run) return json(res, 400, { error: 'Unknown Live action.' })
     return json(res, 200, await run(session.sub, body))

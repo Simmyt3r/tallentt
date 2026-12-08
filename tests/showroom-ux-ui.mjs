@@ -73,7 +73,10 @@ try{
       if(url.pathname==='/api/hats'){
         if(req.method()==='POST'){
           const body=req.postDataJSON()
-          if(body.action==='upload_sign')return send({enabled:false})
+          if(body.action==='upload_sign')return send({
+            enabled:true,cloudName:'demo',apiKey:'demo_key',signature:'demo_sig',
+            permitId:'permit-1',resourceType:'video',params:{public_id:'portraits/clip'},
+          })
           return send({hat})
         }
         return send({hats:[hat]})

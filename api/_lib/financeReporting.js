@@ -18,7 +18,15 @@ export async function financeSummary(){
       (SELECT COUNT(*)::int FROM booking_disputes WHERE status='open') AS open_disputes,
       (SELECT COALESCE(SUM(amount::bigint),0)::text FROM wallet_transactions
         WHERE type='withdrawal' AND status='pending') AS pending_withdrawal_liability`),
-    query("SELECT to_regclass('live_support_transactions') AS live_support, to_regclass('gig_fee_events') AS gig_fees, to_regclass('billing_charge_events') AS billing_fees, to_regclass('gig_commission_adjustments') AS gig_adjustments"),
+    query(`SELECT
+      to_regclass('live_support_transactions') AS live_support,
+      to_regclass('gig_fee_events') AS gig_fees,
+      to_regclass('billing_charge_events') AS billing_fees,
+      to_regclass('gig_commission_adjustments') AS gig_adjustments,
+      to_regclass('ad_accounting_entries') AS ad_ledger,
+      to_regclass('ad_campaign_settlements') AS ad_settlements,
+      to_regclass('stage_sponsored_ledger') AS sponsored_ledger,
+      to_regclass('stage_sponsored_challenges') AS sponsored_challenges`),
   ])
   const exists=Boolean(tables[0]?.live_support)
   let live=null
@@ -31,7 +39,7 @@ export async function financeSummary(){
       FROM live_support_transactions WHERE status='success'`)
     live=rows[0]
   }
-  let gig=null,billing=null
+  let gig=null,billing=null,dealFeeBreakdown=null
   if(tables[0]?.gig_fees){
     const {rows}=await query(`SELECT COALESCE(SUM(fee_amount::bigint),0)::text AS accrued_fees,
       COUNT(*)::int AS transactions,COUNT(DISTINCT escrow_id)::int AS deals,
@@ -39,10 +47,34 @@ export async function financeSummary(){
         AND NOT EXISTS(SELECT 1 FROM gig_fee_events f WHERE f.escrow_id=e.id)) AS unrecorded_deals
       FROM gig_fee_events`)
     gig=rows[0]
-    if(tables[0]?.gig_adjustments){
+    const hasAdj=Boolean(tables[0]?.gig_adjustments)
+    if(hasAdj){
       const {rows:adjustments}=await query(`SELECT COALESCE(SUM(commission_reversed::bigint),0)::text AS reversals FROM gig_commission_adjustments`)
       gig={...gig,accrued_fees:(BigInt(gig.accrued_fees||0)-BigInt(adjustments[0]?.reversals||0)).toString(),
         commission_reversals:adjustments[0]?.reversals||'0'}
+    }
+    const {rows:breakdownRows}=await query(`WITH deal_agg AS (
+      SELECT f.escrow_id,
+        MAX(CASE WHEN f.rate_bps=550 OR NULLIF(to_jsonb(e)->>'source_stream_id','') IS NOT NULL THEN 1 ELSE 0 END) AS is_live_book,
+        COALESCE(SUM(f.fee_amount::bigint),0) AS gross
+      FROM gig_fee_events f
+      LEFT JOIN escrows e ON e.id=f.escrow_id
+      GROUP BY f.escrow_id
+    )
+    SELECT is_live_book,
+      COALESCE(SUM(gross),0)::text AS gross,
+      ${hasAdj?'COALESCE(SUM(COALESCE(a.commission_reversed,0)::bigint),0)':'0'}::text AS reversed,
+      COALESCE(SUM(gross-${hasAdj?'COALESCE(a.commission_reversed,0)::bigint':'0'}),0)::text AS net,
+      COUNT(*)::int AS deals
+    FROM deal_agg d
+    ${hasAdj?'LEFT JOIN gig_commission_adjustments a ON a.escrow_id=d.escrow_id':''}
+    GROUP BY is_live_book`)
+    const std=breakdownRows.find(r=>Number(r.is_live_book)===0)
+    const liveBook=breakdownRows.find(r=>Number(r.is_live_book)===1)
+    dealFeeBreakdown={
+      recorded:true,
+      standard_deal_fees:{gross:std?.gross||'0',reversed:std?.reversed||'0',net:std?.net||'0',deals:std?.deals||0,rate_bps:500},
+      live_book_fees:{gross:liveBook?.gross||'0',reversed:liveBook?.reversed||'0',net:liveBook?.net||'0',deals:liveBook?.deals||0,rate_bps:550},
     }
   }
   if(tables[0]?.billing_fees){
@@ -66,6 +98,62 @@ export async function financeSummary(){
       FROM verified GROUP BY kind`)
     billing=rows
   }
+  const hasAdLedger=Boolean(tables[0]?.ad_ledger)
+  const hasAdSettlements=Boolean(tables[0]?.ad_settlements)
+  let advertisingStream={id:'advertising',name:'Investor advertising (awaiting verified earned ledger)',verb:'Advertise',recognition:'pending',
+    source:'ad_accounting_entries (not yet integrated)',recorded:false,inflow:null,transactions:null}
+  if(hasAdLedger){
+    // Advertiser deposit liabilities must never be counted as earned income.
+    const {rows:adRows}=await query(`SELECT
+      COALESCE(SUM(CASE WHEN direction='credit' THEN amount_naira::bigint ELSE -amount_naira::bigint END),0)::text AS net_earned,
+      COUNT(*) FILTER(WHERE direction='credit')::int AS credit_entries,
+      COUNT(*) FILTER(WHERE direction='debit')::int AS debit_entries
+      FROM ad_accounting_entries WHERE account_code='advertising_earned_revenue'`)
+    const row=adRows[0]||{}
+    let inflow=row.net_earned||'0'
+    let txCount=Number(row.credit_entries||0)
+    let adSource='ad_accounting_entries'
+    if(txCount===0 && Number(row.debit_entries||0)===0 && hasAdSettlements){
+      const {rows:setRows}=await query(`SELECT
+        COALESCE(SUM(platform_naira::bigint),0)::text AS settlement_fees,
+        COUNT(*)::int AS settlement_count
+        FROM ad_campaign_settlements WHERE status IN ('verified','posted')`)
+      if(Number(setRows[0]?.settlement_count||0)>0){
+        inflow=setRows[0].settlement_fees||'0'
+        txCount=Number(setRows[0].settlement_count||0)
+        adSource='ad_campaign_settlements'
+      }
+    }
+    advertisingStream={
+      id:'advertising',
+      name:'Campaign advertising earned revenue',
+      verb:'Advertise',
+      recognition:'earned',
+      source:adSource,
+      recorded:true,
+      inflow,
+      transactions:txCount,
+    }
+  }
+  const hasSponsored=Boolean(tables[0]?.sponsored_ledger&&tables[0]?.sponsored_challenges)
+  let sponsoredRow=null
+  if(hasSponsored){
+    const {rows}=await query(`WITH verified AS (
+      SELECT l.id,l.amount_naira,l.status,
+        (SELECT COUNT(*)::int FROM wallet_transactions wt
+          WHERE wt.user_id=c.sponsor_id AND wt.type='sponsor_fund'
+            AND wt.status='success' AND wt.amount=c.total_pool_naira
+            AND wt.reference=('sponsor_fund_'||c.id::text)) AS sponsor_debits
+      FROM stage_sponsored_ledger l
+      JOIN stage_sponsored_challenges c ON c.id=l.sponsored_id
+      WHERE l.bucket='platform'
+    ) SELECT
+      COALESCE(SUM(amount_naira::bigint) FILTER(WHERE status='accounted' AND sponsor_debits=1),0)::text AS earned_fees,
+      COUNT(*) FILTER(WHERE status='accounted' AND sponsor_debits=1)::int AS transactions,
+      COUNT(*) FILTER(WHERE status='accounted' AND sponsor_debits<>1)::int AS unmatched_charges
+      FROM verified`)
+    sponsoredRow=rows[0]||null
+  }
   const billingStream=(kind,name,verb)=>(()=>{
     const row=billing?.find(item=>item.kind===kind)
     return {id:kind,name,verb,source:'billing_charge_events',recognition:'pending',
@@ -85,14 +173,18 @@ export async function financeSummary(){
     billingStream('salary_tracking_talent','Talent salary tracking charges','Hire'),
     billingStream('business_verification','Business verification review fees','Verification'),
     billingStream('subscription','Subscription collections','Subscription'),
+    advertisingStream,
+    {id:'sponsored_challenges',name:'Sponsored Challenge platform fees (20%)',verb:'Sponsor',recognition:'earned',
+      source:'stage_sponsored_ledger',recorded:hasSponsored,
+      inflow:hasSponsored?(sponsoredRow?.earned_fees||'0'):null,
+      transactions:hasSponsored?(sponsoredRow?.transactions||0):null,
+      unmatched_charges:hasSponsored?(sponsoredRow?.unmatched_charges||0):null},
     {id:'collab_fees',name:'Collaboration Seal platform fees',verb:'Collab',recognition:'pending',
       source:'no approved fee-event ledger',recorded:false,inflow:null,transactions:null},
     {id:'hire_fees',name:'Hire Seal platform fees (excluding tracking)',verb:'Hire',recognition:'pending',
       source:'no approved fee-event ledger',recorded:false,inflow:null,transactions:null},
     {id:'sponsor_fees',name:'Sponsor Seal platform fees (not sponsor-to-Talent payments)',verb:'Sponsor',recognition:'pending',
       source:'no approved fee-event ledger',recorded:false,inflow:null,transactions:null},
-    {id:'advertising',name:'Investor advertising (awaiting verified earned ledger)',verb:'Advertise',recognition:'pending',
-      source:'ad_accounting_entries (not yet integrated)',recorded:false,inflow:null,transactions:null},
     {id:'other_income',name:'Other platform income',verb:'Other',recognition:'pending',
       source:'no approved fee-event ledger',recorded:false,inflow:null,transactions:null},
   ]
@@ -106,6 +198,7 @@ export async function financeSummary(){
       gross:gig!==null?(BigInt(gig.accrued_fees||0)+BigInt(gig.commission_reversals||0)).toString():null,
       reversed:gig!==null?(gig.commission_reversals||'0'):null,
       net:gig?.accrued_fees??null,deals:gig?.deals??null,unrecorded_deals:gig?.unrecorded_deals??null},
+    deal_fee_breakdown:dealFeeBreakdown,
     live_support:{recorded:exists,
       gross_support:live?.support_gross??null,
       platform_fees:live?.accrued_fees??null,
@@ -115,12 +208,14 @@ export async function financeSummary(){
     recognized_revenue:incomeTotals.earned_revenue,
     recognized_revenue_partial:true,
     net_profit:null,
-    warning:'Only charges with one matching successful wallet debit are counted in billing collections. Unmatched charges and receipts refunded in the wallet but still marked charged require Admin review; they are excluded from collection totals. Recorded charges are partial, not bank-settled cash or net profit. Earned revenue currently includes source-linked live support fees and deal service charges after reversals. Subscription, salary tracking and verification await recognition/refund policy. Collab, Hire Seal and Sponsor Seal platform fees lack an approved event ledger; amounts are unknown, not zero. Investor advertising is separately listed as unavailable until provider-funded campaign earning and settlement verification are implemented; campaign deposits must never be counted as platform earnings. Escrow, sponsor-to-Talent funds, wallet deposits and payouts are never platform earnings. Taxes and processor costs are not reconciled.',
+    warning:'Only charges with one matching successful wallet debit are counted in billing collections and sponsored fees. Unmatched charges and receipts refunded in the wallet but still marked charged require Admin review; they are excluded from collection totals. Recorded charges are partial, not bank-settled cash or net profit. Earned revenue currently includes source-linked live support fees, deal service charges after reversals, verified campaign advertising revenue, and wallet-backed 20% sponsored challenge platform fees. Subscription, salary tracking and verification await recognition/refund policy. Collab, Hire Seal and Sponsor Seal platform fees lack an approved event ledger; amounts are unknown, not zero. Advertiser deposits, escrow, sponsor-to-Talent funds, wallet deposits and payouts are never platform earnings. Taxes and processor costs are not reconciled.',
   }
 }
 export async function financeAudit({stream='live_support',cursor=null}={}){
   if(stream==='deal_fees')return dealCommissionAudit({cursor})
   if(BILLING_AUDIT_KINDS.has(stream))return billingChargeAudit({kind:stream,cursor})
+  if(stream==='advertising')return advertisingAudit({cursor})
+  if(stream==='sponsored_challenges')return sponsoredChallengeAudit({cursor})
   if(stream!=='live_support')
     throw Object.assign(new Error('An accrual audit is not yet available for this income stream.'),{status:400})
   const {rows:found}=await query("SELECT to_regclass('live_support_transactions') AS present, to_regclass('live_streams') AS streams")
@@ -150,6 +245,61 @@ export async function financeAudit({stream='live_support',cursor=null}={}){
 const BILLING_AUDIT_KINDS=new Set([
   'salary_tracking','salary_tracking_talent','business_verification','subscription',
 ])
+
+async function advertisingAudit({cursor=null}={}){
+  if(cursor&&!AUDIT_UUID.test(cursor))
+    throw Object.assign(new Error('Invalid audit cursor.'),{status:400})
+  const {rows:found}=await query("SELECT to_regclass('ad_accounting_entries') AS entries, to_regclass('ad_campaign_settlements') AS settlements, to_regclass('ad_campaigns') AS campaigns, to_regclass('ad_advertisers') AS advertisers")
+  if(!found[0]?.entries)return {transactions:[],next_cursor:null,recorded:false}
+  const hasCampaigns=Boolean(found[0]?.campaigns&&found[0]?.advertisers)
+  const {rows}=await query(`SELECT e.id,e.campaign_id,e.account_code,e.direction,e.amount_naira::text AS amount_naira,
+      e.entry_reference,e.source_type,e.source_id,e.created_at,
+      ${hasCampaigns?'c.title AS campaign_title,a.legal_name AS advertiser_name':'NULL::text AS campaign_title,NULL::text AS advertiser_name'}
+    FROM ad_accounting_entries e
+    ${hasCampaigns?'LEFT JOIN ad_campaigns c ON c.id=e.campaign_id LEFT JOIN ad_advertisers a ON a.id=c.advertiser_id':''}
+    WHERE e.account_code='advertising_earned_revenue'
+      AND ($1::uuid IS NULL OR (e.created_at,e.id)<(
+        SELECT created_at,id FROM ad_accounting_entries WHERE id=$1))
+    ORDER BY e.created_at DESC,e.id DESC LIMIT 26`,[cursor])
+  if(rows.length>0 || !found[0]?.settlements){
+    return {transactions:rows.slice(0,25),next_cursor:rows.length>25?rows[24].id:null,recorded:true}
+  }
+  const {rows:setRows}=await query(`SELECT s.id,s.campaign_id,'advertising_earned_revenue'::text AS account_code,
+      'credit'::text AS direction,s.platform_naira::text AS amount_naira,
+      ('settlement:'||s.id::text) AS entry_reference,'settlement'::text AS source_type,s.id AS source_id,
+      COALESCE(s.verified_at,s.created_at) AS created_at,
+      ${hasCampaigns?'c.title AS campaign_title,a.legal_name AS advertiser_name':'NULL::text AS campaign_title,NULL::text AS advertiser_name'}
+    FROM ad_campaign_settlements s
+    ${hasCampaigns?'LEFT JOIN ad_campaigns c ON c.id=s.campaign_id LEFT JOIN ad_advertisers a ON a.id=c.advertiser_id':''}
+    WHERE s.status IN ('verified','posted')
+      AND ($1::uuid IS NULL OR (COALESCE(s.verified_at,s.created_at),s.id)<(
+        SELECT COALESCE(verified_at,created_at),id FROM ad_campaign_settlements WHERE id=$1))
+    ORDER BY COALESCE(s.verified_at,s.created_at) DESC,s.id DESC LIMIT 26`,[cursor])
+  return {transactions:setRows.slice(0,25),next_cursor:setRows.length>25?setRows[24].id:null,recorded:true}
+}
+
+async function sponsoredChallengeAudit({cursor=null}={}){
+  if(cursor&&!AUDIT_UUID.test(cursor))
+    throw Object.assign(new Error('Invalid audit cursor.'),{status:400})
+  const {rows:found}=await query("SELECT to_regclass('stage_sponsored_ledger') AS ledger, to_regclass('stage_sponsored_challenges') AS challenges")
+  if(!found[0]?.ledger||!found[0]?.challenges)return {transactions:[],next_cursor:null,recorded:false}
+  const {rows}=await query(`SELECT l.id,l.sponsored_id,l.amount_naira::text AS amount_naira,
+      l.status,l.reference,l.notes,l.created_at,
+      c.sponsor_id,c.challenge_mode,c.total_pool_naira::text AS total_pool_naira,c.status AS challenge_status,
+      u.username AS sponsor_username,
+      (SELECT COUNT(*)::int FROM wallet_transactions wt
+        WHERE wt.user_id=c.sponsor_id AND wt.type='sponsor_fund'
+          AND wt.status='success' AND wt.amount=c.total_pool_naira
+          AND wt.reference=('sponsor_fund_'||c.id::text)) AS matching_debits
+    FROM stage_sponsored_ledger l
+    JOIN stage_sponsored_challenges c ON c.id=l.sponsored_id
+    LEFT JOIN users u ON u.id=c.sponsor_id
+    WHERE l.bucket='platform'
+      AND ($1::uuid IS NULL OR (l.created_at,l.id)<(
+        SELECT created_at,id FROM stage_sponsored_ledger WHERE id=$1))
+    ORDER BY l.created_at DESC,l.id DESC LIMIT 26`,[cursor])
+  return {transactions:rows.slice(0,25),next_cursor:rows.length>25?rows[24].id:null,recorded:true}
+}
 
 // Read-only source reconciliation; never treats a charged row alone as
 // proof of collection, and never conflates wallet debits with bank cash.

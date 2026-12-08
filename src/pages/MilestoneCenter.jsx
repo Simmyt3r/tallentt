@@ -104,10 +104,14 @@ export default function MilestoneCenter(){
       <h2 className="text-[16px] font-bold">My verified Orbit milestones</h2>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
-          {name:'Explorer',points:scored('Explorer'),note:'You discovered verified Talent'},
-          {name:'Discover',points:scored('Discover'),note:'Qualified first-time discovery of your work'},
-          {name:'Showcase',points:scored('Showcase'),note:'Published approved Hats'},
-          {name:'KeepUp',points:Number(orbit.milestones?.keep_up?.points||0),note:'Your active first-time followers'},
+          {name:'Book',points:scored('Book'),note:'Completed paid bookings (+5.0 weight, +10 slots)'},
+          {name:'Collab',points:scored('Collab'),note:'Two-party Collab Seals (+3.0 weight, +6 slots)'},
+          {name:'Hire',points:scored('Hire'),note:'Confirmed employment Seals (+10.0 weight, +10 slots)'},
+          {name:'Sponsor',points:scored('Sponsor'),note:'Settled sponsor Seals (+5.0 weight, +10 slots)'},
+          {name:'Discover',points:scored('Discover'),note:'Qualified first-time discovery (+1.0 weight, +2 slots)'},
+          {name:'Explorer',points:scored('Explorer'),note:'You discovered verified Talent (+1.0 weight)'},
+          {name:'Showcase',points:scored('Showcase'),note:'Published approved Hats (+0.1 weight)'},
+          {name:'KeepUp',points:Number(orbit.milestones?.keep_up?.points||0),note:'Active first-time followers (+1.0 weight, +3 slots)'},
         ].map(item=><div key={item.name} className="rounded-xl border border-black/10 bg-white p-3">
           <p className="text-[11px] font-bold text-black/60">{item.name}</p>
           <p className="mt-1 text-[22px] font-black tabular-nums">+{item.points.toFixed(1)}</p>

@@ -83,7 +83,9 @@ async function fund(req, res, id) {
       txn = await verifyPaystackTransaction(reference)
     } catch (err) {
       console.error('Paystack verification failed for legacy booking checkout:', err)
-      return json(res, 402, { error: err.message || 'Could not verify payment.' })
+      return json(res, err.retryable === true ? 503 : (err.status || 402), {
+        error: err.retryable === true ? 'Payment verification is temporarily unavailable. Please retry.' : (err.message || 'Could not verify payment.'),
+      })
     }
 
     // Old cached clients may still complete a Paystack checkout that began

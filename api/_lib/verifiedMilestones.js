@@ -152,3 +152,27 @@ export async function awardPublishedShowcase(db,hatId){
   return awardVerifiedMilestone(db,{actorId:rows[0].user_id,subjectId:rows[0].user_id,
     beneficiaryId:rows[0].user_id,lane:'talent',verb:'Showcase',sourceId:hatId})
 }
+
+export async function verifyMilestonePolicyWeights(db={query}){
+  if(!await verifiedMilestonesReady(db))return {enabled:false,ok:false,policy:MILESTONE_POLICY,mismatches:[]}
+  const {rows}=await db.query(`SELECT id,verb,points,hats_unlocked,source_type
+    FROM orbit_verified_events WHERE status='verified'`)
+  const mismatches=[]
+  for(const row of rows){
+    const expected=row.verb==='Explorer'?EXPLORER_BONUS:MILESTONE_POLICY[row.verb]
+    if(!expected){
+      mismatches.push({event_id:row.id,verb:row.verb,issue:'unknown_verb'})
+      continue
+    }
+    if(Number(row.points)!==expected.points){
+      mismatches.push({event_id:row.id,verb:row.verb,issue:'points_mismatch',expected:expected.points,actual:Number(row.points)})
+    }
+    if(Number(row.hats_unlocked)>expected.slots){
+      mismatches.push({event_id:row.id,verb:row.verb,issue:'slots_exceeded',max:expected.slots,actual:Number(row.hats_unlocked)})
+    }
+    if(row.source_type!==expected.source){
+      mismatches.push({event_id:row.id,verb:row.verb,issue:'source_mismatch',expected:expected.source,actual:row.source_type})
+    }
+  }
+  return {enabled:true,ok:mismatches.length===0,checked:rows.length,policy:MILESTONE_POLICY,mismatches}
+}

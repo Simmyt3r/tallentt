@@ -88,6 +88,7 @@ export const api = {
   reconcileAdminCommissions: () => request('/api/admin',{method:'POST',body:JSON.stringify({action:'reconcile_commissions'})}),
   getAdminFinanceSummary: () => request('/api/admin?action=finance_summary',{cache:'no-store'}),
   getAdminFinanceIntegrity: () => request('/api/admin?action=finance_integrity',{cache:'no-store'}),
+  getAdminFinanceReconciliation: () => request('/api/admin?action=finance_reconciliation',{cache:'no-store'}),
   reviewAdminPaystackReference: (reference) => request('/api/admin',{method:'POST',body:JSON.stringify({action:'finance_paystack_reference',reference})}),
   getAdminLiabilityAudit: (kind,cursor) => request('/api/admin?'+new URLSearchParams({action:'finance_liability_audit',kind,...(cursor?{cursor}:{})}),{cache:'no-store'}),
   getAdminFinanceAudit: (stream,cursor) => request('/api/admin?'+new URLSearchParams({
@@ -361,8 +362,8 @@ export const api = {
   }),
   topupWallet: (reference) =>
     request('/api/escrows', { method: 'POST', body: JSON.stringify({ action: 'topup', reference }) }),
-  withdrawWallet: (amount) =>
-    request('/api/escrows', { method: 'POST', body: JSON.stringify({ action: 'withdraw', amount }) }),
+  withdrawWallet: (amount, client_token = null) =>
+    request('/api/escrows', { method: 'POST', body: JSON.stringify({ action: 'withdraw', amount, ...(client_token ? { client_token } : {}) }) }),
 
   // Applications — same PATCH-action pattern as toggleLike/recordView
   // above, on the same /api/hats/:id endpoint (see api/hats/[id].js).
@@ -499,6 +500,15 @@ export const api = {
   sponsorAction: (body) => request('/api/live', { method: 'POST', body: JSON.stringify(body) }),
   adminSponsorPolicy: (body) => request('/api/admin', { method: 'POST', body: JSON.stringify({ action: 'stage_sponsor_policy', ...body }) }),
   getStakingSafetySpec: () => request('/api/live?staking_safety_spec=1', { cache: 'no-store' }),
+  getSessionAttendance: ({ sessionId, targetType, targetId } = {}) => {
+    const p = new URLSearchParams({ session_attendance: '1' })
+    if (sessionId) p.set('session_id', sessionId)
+    if (targetType) p.set('target_type', targetType)
+    if (targetId) p.set('target_id', targetId)
+    return request(`/api/escrows?${p.toString()}`, { cache: 'no-store' })
+  },
+  attendanceAction: (body) => request('/api/escrows', { method: 'POST', body: JSON.stringify(body) }),
+  getAdminAttendanceQueue: () => request('/api/admin?action=attendance_queue', { cache: 'no-store' }),
   getLiveMediaStatus: () => request('/api/live?media_status=1'),
   getCloudinaryPublisher:(id)=>request('/api/live?cloudinary_publisher='+encodeURIComponent(id),{cache:'no-store'}),
   getLivekitToken:(id)=>request('/api/live?livekit_token='+encodeURIComponent(id),{cache:'no-store'}),

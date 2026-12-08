@@ -4,7 +4,7 @@ import { DEAL_WORK_STATUS_SQL } from '../../shared/dealWorkStatus.js'
 import {pendingVibesVideos,reviewVibesVideo} from '../_lib/vibesReview.js'
 import {reconcileCommissionLedger} from '../_lib/commissionLedger.js'
 import {financeSummary,financeAudit,financeLiabilityAudit} from '../_lib/financeReporting.js'
-import {financeIntegritySnapshot} from '../_lib/financeIntegrity.js'
+import {financeIntegritySnapshot,reconcileFullLedger} from '../_lib/financeIntegrity.js'
 import {financePaystackReferenceReview} from '../_lib/financePaystackReview.js'
 import { adminBillingStatus, adminPlanPrice, adminReviewBusiness } from '../_lib/billing.js'
 import { adminSalaryPrice } from '../_lib/salaryTrackingFees.js'
@@ -36,6 +36,13 @@ import { adminGameLicensingAction } from '../_lib/stageGames.js'
 import { adminAwardAchievement, pruneInactiveHallOfFame } from '../_lib/stageVault.js'
 import { adminConfigureSponsorPolicy } from '../_lib/stageSponsored.js'
 import { getStakingSafetySpec, dryRunStakingEligibilityCheck } from '../_lib/stakingSafety.js'
+import {
+  adminNoShowQueue,
+  adminReviewNoShow,
+  runAutoCancellationSweep,
+  adminConfigureAttendancePolicy,
+  applySponsorRefundOrStrike,
+} from '../_lib/attendanceCancellation.js'
 import { getShowroomReviewQueue, resolveShowroomReport } from '../_lib/showroomReports.js'
 import { showroomAppealsQueue, resolveShowroomAppeal } from '../_lib/showroomAppeals.js'
 import { mediaScreeningReviewQueue, decideMediaScreening, screenQueuedMedia } from '../_lib/showroomMediaScreening.js'
@@ -73,6 +80,7 @@ export default async function handler(req, res) {
       if (params.get('action') === 'billing_admin') return json(res,200,await adminBillingStatus())
       if (params.get('action') === 'finance_summary') return json(res,200,await financeSummary())
       if (params.get('action') === 'finance_integrity') return json(res,200,await financeIntegritySnapshot())
+      if (params.get('action') === 'finance_reconciliation') return json(res,200,await reconcileFullLedger())
       if (params.get('action') === 'finance_audit')
         return json(res,200,await financeAudit({stream:params.get('stream')||'live_support',cursor:params.get('cursor')}))
       if (params.get('action') === 'vibes_video_review') return json(res,200,await pendingVibesVideos())
@@ -106,6 +114,7 @@ export default async function handler(req, res) {
       if (params.get('action') === 'live_moderation_queue') return json(res, 200, await adminLiveModerationQueue())
       if (params.get('action') === 'live_ads_retention') return json(res, 200, await listAdminLiveAds())
       if (params.get('action') === 'staking_safety_spec') return json(res, 200, getStakingSafetySpec())
+      if (params.get('action') === 'attendance_queue') return json(res, 200, await adminNoShowQueue())
       if (params.get('action') === 'disputes') return json(res, 200, await listDisputes(params.get('status') || 'open', params.get('before')))
       if (params.get('action') === 'dispute') return json(res, 200, await getDispute(params.get('escrow_id'), params.get('before'), params.get('events_before')))
       if (params.get('action') === 'live_disputes') {
@@ -269,14 +278,19 @@ async function getDashboard() {
     query(
       `SELECT e.id, e.hat_id, e.amount, e.status, e.work_status, e.start_released_amount,
               e.work_started_at, e.refunded_at, e.request_kind, e.currency, e.pay_unit, e.contacts_unlocked,
-              e.payment_reference, e.checkout_locked_at, e.created_at, e.funded_at, e.released_at,
-              h.hat_title,
+              e.payment_reference, e.checkout_locked_at, e.agreed_at, e.application_id,
+              e.created_at, e.funded_at, e.released_at,
+              h.hat_title, h.price_type, h.price_negotiable,
+              a.status as application_status,
+              (SELECT COUNT(*)::int FROM booking_messages bm
+               WHERE bm.escrow_id = e.id AND bm.offer_status = 'pending') as pending_offers_count,
               client.username as client_username, client.full_name as client_full_name,
               client.role as client_role, client.company_suffix as client_company_suffix,
               talent.username as talent_username, talent.full_name as talent_full_name,
               talent.role as talent_role, talent.company_suffix as talent_company_suffix
        FROM escrows e
        LEFT JOIN hats h ON h.id = e.hat_id
+       LEFT JOIN applications a ON a.id = e.application_id
        LEFT JOIN users client ON client.id = e.client_id
        LEFT JOIN users talent ON talent.id = e.talent_id
        ORDER BY e.created_at DESC
@@ -459,6 +473,22 @@ async function handleAdminAction(admin, body) {
     return dryRunStakingEligibilityCheck(body)
   }
 
+  if (action === 'attendance_review_no_show') {
+    return adminReviewNoShow(admin.id, body)
+  }
+
+  if (action === 'attendance_auto_cancel_sweep') {
+    return runAutoCancellationSweep(body)
+  }
+
+  if (action === 'attendance_policy_config') {
+    return adminConfigureAttendancePolicy(admin.id, body)
+  }
+
+  if (action === 'attendance_refund_or_strike') {
+    return applySponsorRefundOrStrike(admin.id, body)
+  }
+
   if (action === 'upsert_live_ad') {
     return upsertLiveAdUnit(admin.id, body)
   }
@@ -564,14 +594,28 @@ async function handleAdminAction(admin, body) {
     const client = await getClient()
     try {
       await client.query('BEGIN')
+      const { rows: existingRows } = await client.query(
+        `SELECT * FROM wallet_transactions WHERE id = $1 AND type = 'withdrawal' FOR UPDATE`,
+        [transactionId],
+      )
+      const current = existingRows[0]
+      if (!current) throw httpError(404, 'Withdrawal transaction not found.')
+      if (current.status === 'failed' && status !== 'failed' && current.reference) {
+        const { rows: refunded } = await client.query(
+          `SELECT 1 FROM wallet_transactions WHERE reference = $1 AND type = 'refund'`,
+          [`${current.reference}_refund`],
+        )
+        if (refunded.length) {
+          throw httpError(409, 'This failed withdrawal has already been refunded to the wallet.')
+        }
+      }
       const { rows } = await client.query(
         `UPDATE wallet_transactions SET status = $1
          WHERE id = $2 AND type = 'withdrawal'
          RETURNING *`,
         [status, transactionId],
       )
-      if (!rows[0]) throw httpError(404, 'Withdrawal transaction not found.')
-      await logAdminAction(client, admin.id, action, 'wallet_transaction', transactionId, { status })
+      await logAdminAction(client, admin.id, action, 'wallet_transaction', transactionId, { previous_status: current.status, status })
       const transaction = rows[0]
       await client.query('COMMIT')
       await notifyWithdrawalStatusByTransaction({ transactionId: transaction.id, status })

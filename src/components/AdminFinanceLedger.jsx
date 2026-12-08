@@ -14,7 +14,7 @@ export default function AdminFinanceLedger(){
   const [summary,setSummary]=useState(null)
   const [stream,setStream]=useState(()=>{
     const allowed=new Set(['live_support','deal_fees','salary_tracking',
-      'salary_tracking_talent','business_verification','subscription'])
+      'salary_tracking_talent','business_verification','subscription','advertising','sponsored_challenges'])
     const initial=new URLSearchParams(window.location.search).get('stream')
     return allowed.has(initial)?initial:'deal_fees'
   })
@@ -85,6 +85,12 @@ export default function AdminFinanceLedger(){
         <p className="mt-3 text-[11px] text-black/60">{summary.deal_commissions?.recorded
           ?`${summary.deal_commissions.deals} deal(s) with recorded service charge. ${summary.deal_commissions.unrecorded_deals||0} paid deal(s) have no recorded service charge; see their status below.`
           :'Service charge records are unavailable. Apply the billing migration in Database Migrations to enable recording.'}</p>
+        {summary.deal_fee_breakdown?.recorded&&(
+          <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-black/70">
+            <span>Standard booking (5%): <strong>{money(summary.deal_fee_breakdown.standard_deal_fees?.net)}</strong> ({summary.deal_fee_breakdown.standard_deal_fees?.deals||0} deal(s))</span>
+            <span>Live booking (5% + 0.5%): <strong>{money(summary.deal_fee_breakdown.live_book_fees?.net)}</strong> ({summary.deal_fee_breakdown.live_book_fees?.deals||0} deal(s))</span>
+          </div>
+        )}
       </section>
       <section aria-label="Live tip platform fee earnings" className="rounded-2xl border border-black/15 bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -144,7 +150,7 @@ export default function AdminFinanceLedger(){
             </div>
             <div className="flex items-center gap-3">
               <strong className="text-[13px] tabular-nums">{money(item.inflow)}</strong>
-              {item.recorded&&['live_support','deal_fees','salary_tracking','salary_tracking_talent','business_verification','subscription'].includes(item.id)&&<button type="button" onClick={()=>setStream(item.id)}
+              {item.recorded&&['live_support','deal_fees','salary_tracking','salary_tracking_talent','business_verification','subscription','advertising','sponsored_challenges'].includes(item.id)&&<button type="button" onClick={()=>setStream(item.id)}
                 className="inline-flex min-h-10 items-center rounded-full border border-[#0A13E6]/30 px-3 text-[11px] font-bold text-[#0A13E6]">
                 Audit trail
               </button>}

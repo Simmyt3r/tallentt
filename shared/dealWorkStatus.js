@@ -9,6 +9,9 @@ export function workStatusForDeal(deal) {
 
 export function paymentStatusForDeal(deal) {
   if (!deal?.status || deal.status === 'not_funded' || ['pending', 'accepted', 'rejected', 'withdrawn'].includes(deal.status)) {
+    if (deal?.status === 'not_funded' && (deal?.checkout_locked_at || deal?.card_checkout_started)) {
+      return 'checkout_pending'
+    }
     return 'unfunded'
   }
   if (['secured', 'released', 'refunded', 'cancelled'].includes(deal.status)) {
@@ -49,6 +52,7 @@ export const WORK_STATUS_LABELS = Object.freeze({
 
 export const PAYMENT_STATUS_LABELS = Object.freeze({
   unfunded: 'Unfunded',
+  checkout_pending: 'Checkout in progress',
   secured: 'Funded in escrow',
   released: 'Released to talent',
   refunded: 'Refunded',

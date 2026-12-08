@@ -63,6 +63,19 @@ export default function AdminPaystackReferenceReview(){
         </li>)}</ul>
         :<p className="text-amber-800">No matching wallet journal posting found.</p>}
       {result.linked_escrow&&<p className="break-all text-[11px]">Linked booking: {result.linked_escrow.id} · {result.linked_escrow.status}</p>}
+      {result.webhook_events?.length>0&&(
+        <div className="border-t border-black/10 pt-2 space-y-1">
+          <p className="text-[11px] font-bold">Webhook deliveries ({result.webhook_events.length})</p>
+          <ul className="space-y-1">
+            {result.webhook_events.map(ev=>(
+              <li key={ev.id} className="text-[11px] text-black/75">
+                {ev.event_type} · {ev.status} · {ev.attempts} {ev.attempts===1?'delivery':'deliveries'}
+                {ev.last_error?` · ${ev.last_error}`:''}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <p className="text-[11px] text-amber-800">Bank settlement: <strong>not verified</strong>. This checks provider transaction status, not money arriving in a bank account.</p>
       <p className="text-[11px] text-black/55">{result.note}</p>
     </div>}

@@ -5,6 +5,14 @@ import { notifyWalletTopup } from './notifications.js'
 // Wallets are created lazily on first touch (INSERT ... ON CONFLICT DO
 // NOTHING) rather than at registration — keeps the register action in api/auth/index.js
 // untouched, and every call site below already owns its own client.
+const UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
+
+function assertPositiveWalletAmount(amount) {
+  if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 2_147_483_647) {
+    throw Object.assign(new Error('Wallet transaction amount must be a positive whole-naira integer.'), { status: 400 })
+  }
+}
+
 export async function getWalletBalance(userId) {
   await query(`INSERT INTO wallets (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`, [userId])
   const { rows } = await query(`SELECT balance FROM wallets WHERE user_id = $1`, [userId])
@@ -17,6 +25,7 @@ export async function getWalletBalance(userId) {
 // to the talent) both need the balance update and the ledger row to
 // commit or roll back together.
 export async function creditWallet(client, { userId, amount, type, reference = null, escrowId = null, roomId = null, status = 'success' }) {
+  assertPositiveWalletAmount(amount)
   await client.query(`INSERT INTO wallets (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`, [userId])
   const { rows } = await client.query(
     `UPDATE wallets SET balance = balance + $1, updated_at = NOW() WHERE user_id = $2 RETURNING balance`,
@@ -36,6 +45,7 @@ export async function creditWallet(client, { userId, amount, type, reference = n
 // concurrent requests: a lost race just updates 0 rows rather than
 // letting the balance go negative. Throws a 402 when there isn't enough.
 export async function debitWallet(client, { userId, amount, type, reference = null, escrowId = null, roomId = null, status = 'success' }) {
+  assertPositiveWalletAmount(amount)
   await client.query(`INSERT INTO wallets (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`, [userId])
   const { rows } = await client.query(
     `UPDATE wallets SET balance = balance - $1, updated_at = NOW() WHERE user_id = $2 AND balance >= $1 RETURNING balance`,
@@ -51,6 +61,122 @@ export async function debitWallet(client, { userId, amount, type, reference = nu
     [userId, type, amount, balance, status, reference, escrowId, roomId],
   )
   return balance
+}
+
+export async function prepareWalletWithdrawal(userId, { amount, clientToken = null } = {}) {
+  const cleanAmount = Number(amount)
+  if (!Number.isSafeInteger(cleanAmount) || cleanAmount <= 0 || cleanAmount > 2_147_483_647) {
+    throw Object.assign(new Error('Enter a valid whole-naira amount to withdraw.'), { status: 400 })
+  }
+  let reference
+  if (clientToken != null && clientToken !== '') {
+    const tokenStr = String(clientToken).trim()
+    if (!UUID_RE.test(tokenStr)) {
+      throw Object.assign(new Error('Invalid withdrawal idempotency token.'), { status: 400 })
+    }
+    reference = `withdrawal:${userId}:${tokenStr}`
+  } else {
+    reference = `withdrawal_${userId}_${Date.now()}`
+  }
+
+  const client = await getClient()
+  try {
+    await client.query('BEGIN')
+    const { rows: userRows } = await client.query(
+      `SELECT id, paystack_recipient_code FROM users WHERE id = $1 FOR SHARE`,
+      [userId],
+    )
+    if (!userRows[0]) {
+      throw Object.assign(new Error('Unauthorized'), { status: 401 })
+    }
+    const recipientCode = userRows[0].paystack_recipient_code
+    if (!recipientCode) {
+      throw Object.assign(new Error('Add your payout bank account in your profile before withdrawing.'), { status: 409 })
+    }
+
+    await client.query(`INSERT INTO wallets (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`, [userId])
+    const { rows: walletRows } = await client.query(
+      `SELECT balance FROM wallets WHERE user_id = $1 FOR UPDATE`,
+      [userId],
+    )
+    const { rows: existing } = await client.query(
+      `SELECT id, user_id, type, amount, status FROM wallet_transactions WHERE reference = $1 FOR UPDATE`,
+      [reference],
+    )
+    if (existing[0]) {
+      if (String(existing[0].user_id) !== String(userId) || existing[0].type !== 'withdrawal' || Number(existing[0].amount) !== cleanAmount) {
+        throw Object.assign(new Error('This withdrawal reference was already used for different details.'), { status: 409 })
+      }
+      await client.query('COMMIT')
+      return {
+        alreadyProcessed: true,
+        reference,
+        recipientCode,
+        balance: walletRows[0]?.balance ?? 0,
+        payoutStatus: existing[0].status,
+      }
+    }
+
+    const balance = await debitWallet(client, {
+      userId,
+      amount: cleanAmount,
+      type: 'withdrawal',
+      reference,
+      status: 'pending',
+    })
+    await client.query('COMMIT')
+    return { alreadyProcessed: false, reference, recipientCode, balance, payoutStatus: 'pending' }
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {})
+    throw err
+  } finally {
+    client.release()
+  }
+}
+
+export async function finalizeWalletWithdrawal(reference, payoutStatus) {
+  if (!['success', 'pending'].includes(payoutStatus)) return
+  await query(
+    `UPDATE wallet_transactions SET status = $1 WHERE reference = $2 AND type = 'withdrawal' AND status = 'pending'`,
+    [payoutStatus, reference],
+  )
+}
+
+export async function refundFailedWalletWithdrawal(userId, reference, amount) {
+  const client = await getClient()
+  try {
+    await client.query('BEGIN')
+    const { rows } = await client.query(
+      `SELECT id, status, amount FROM wallet_transactions
+       WHERE reference = $1 AND user_id = $2 AND type = 'withdrawal' FOR UPDATE`,
+      [reference, userId],
+    )
+    if (!rows[0] || rows[0].status !== 'pending') {
+      await client.query('COMMIT')
+      return rows[0]?.status === 'failed'
+    }
+    const { rows: existingRefund } = await client.query(
+      `SELECT 1 FROM wallet_transactions WHERE reference = $1`,
+      [`${reference}_refund`],
+    )
+    if (!existingRefund[0]) {
+      await creditWallet(client, {
+        userId,
+        amount: Number(rows[0].amount || amount),
+        type: 'refund',
+        reference: `${reference}_refund`,
+      })
+    }
+    await client.query(`UPDATE wallet_transactions SET status = 'failed' WHERE id = $1`, [rows[0].id])
+    await client.query('COMMIT')
+    return true
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {})
+    console.error('Wallet withdrawal refund failed — needs manual reconciliation:', { userId, reference, amount }, err)
+    return false
+  } finally {
+    client.release()
+  }
 }
 
 // ChombuTar v4 keeps wallet top-ups fee-free. Paystack may charge

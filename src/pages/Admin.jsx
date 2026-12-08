@@ -21,8 +21,8 @@ import {
   Wallet,
 } from 'lucide-react'
 import { api } from '../lib/api.js'
-import { WALLET_CREDIT_TYPES } from '../../shared/walletTransaction.js'
-import { workStatusForDeal } from '../../shared/dealWorkStatus.js'
+import { isWalletCredit, walletSign, walletTypeLabel } from '../../shared/walletTransaction.js'
+import { commercialStatusForDeal, paymentStatusForDeal, workStatusForDeal } from '../../shared/dealWorkStatus.js'
 import AdminDisputes from '../components/AdminDisputes.jsx'
 import CompactPageHeader from '../components/CompactPageHeader.jsx'
 import AdminMigrations from '../components/AdminMigrations.jsx'
@@ -37,6 +37,7 @@ import AdminFinanceLedger from '../components/AdminFinanceLedger.jsx'
 import AdminAdvertising from '../components/AdminAdvertising.jsx'
 import AdminShowroomConfig from '../components/AdminShowroomConfig.jsx'
 import AdminLiveModeration from '../components/AdminLiveModeration.jsx'
+import AdminAttendance from '../components/AdminAttendance.jsx'
 import UserIdentity from '../components/UserIdentity'
 import { identityFromHat, identityFromRow, resolveIdentity } from '../lib/profile.js'
 
@@ -48,6 +49,7 @@ const SECTIONS = [
   { id: 'advertising', label: 'Advertising Review', icon: Activity },
   { id: 'billing', label: 'Membership & Verification', icon: BadgeCheck },
   { id: 'disputes', label: 'Disputes', icon: Gavel },
+  { id: 'attendance', label: 'Attendance', icon: ClipboardList },
   { id: 'live-moderation', label: 'Live Moderation', icon: Flag },
   { id: 'hats', label: 'Hats', icon: Briefcase },
   { id: 'orbit', label: 'Orbit & Hat Review', icon: ShieldCheck },
@@ -85,16 +87,22 @@ const STATUS_STYLE = {
   awaiting_completion: 'bg-cyan-50 text-cyan-700',
   disputed: 'bg-red-50 text-red-700',
   completed: 'bg-[#E8FFE6] text-[#0A7A00]',
+  negotiating: 'bg-[#FFF6DB] text-[#8A6D00]',
+  pending_acceptance: 'bg-[#FFF6DB] text-[#8A6D00]',
+  sealed: 'bg-[#EEF0FF] text-[#0A13E6]',
+  funded_sealed: 'bg-[#E8FFE6] text-[#0A7A00]',
+  settled: 'bg-[#EDEBFF] text-[#3B2FD9]',
+  checkout_pending: 'bg-[#FFF6DB] text-[#8A6D00]',
+  awaiting_funding: 'bg-[#FFF6DB] text-[#8A6D00]',
 }
-
-const MONEY_TYPES = new Set(WALLET_CREDIT_TYPES)
 
 function fmtMoney(n) {
   if (n == null) return '₦0'
+  const abs = Math.abs(Number(n || 0))
   try {
-    return new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 0 }).format(n)
+    return new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 0 }).format(abs)
   } catch {
-    return `₦${Number(n || 0).toLocaleString()}`
+    return `₦${abs.toLocaleString()}`
   }
 }
 
@@ -299,6 +307,7 @@ export default function Admin() {
                 <WalletTable rows={filtered} busy={busy} runAction={runAction} />
               </>}
               {tab === 'disputes' && <AdminDisputes />}
+              {tab === 'attendance' && <AdminAttendance />}
               {tab === 'live-moderation' && <AdminLiveModeration />}
               {tab === 'hats' && <HatsTable rows={filtered} busy={busy} runAction={runAction} />}
               {tab === 'applications' && <ApplicationsTable rows={filtered} busy={busy} runAction={runAction} />}
@@ -697,14 +706,19 @@ function WalletSummary({ rows }) {
         <p className="text-[12px] text-black/40 font-medium">No wallet activity yet.</p>
       ) : (
         <div className="space-y-2 max-h-[126px] overflow-y-auto pr-1">
-          {rows.map((row) => (
-            <div key={`${row.type}-${row.status}`} className="flex items-center justify-between gap-3 text-[12px]">
-              <span className="font-semibold text-black/65">
-                {cleanLabel(row.type)} · {cleanLabel(row.status)}
-              </span>
-              <span className="font-bold">{fmtMoney(row.amount)}</span>
-            </div>
-          ))}
+          {rows.map((row) => {
+            const credit = isWalletCredit(row.type)
+            return (
+              <div key={`${row.type}-${row.status}`} className="flex items-center justify-between gap-3 text-[12px]">
+                <span className="font-semibold text-black/65">
+                  {walletTypeLabel(row.type)} · {cleanLabel(row.status)}
+                </span>
+                <span className={`font-bold tabular-nums ${credit ? 'text-green-700' : 'text-black'}`}>
+                  {walletSign(row.type)}{fmtMoney(row.amount)}
+                </span>
+              </div>
+            )
+          })}
         </div>
       )}
     </div>
@@ -926,10 +940,29 @@ function EscrowsTable({ rows, busy, runAction }) {
             </Td>
             <Td>{fmtMoney(e.amount)}</Td>
             <Td>
-              <StatusPill status={e.status} />
-              {Number(e.start_released_amount || 0) > 0 && (
-                <p className="text-[10px] text-black/40 mt-1">{fmtMoney(e.start_released_amount)} start release</p>
-              )}
+              {(() => {
+                const commercial = commercialStatusForDeal(e)
+                const payment = paymentStatusForDeal(e)
+                return (
+                  <>
+                    <StatusPill status={e.status === 'not_funded' ? commercial : e.status} />
+                    {e.status === 'not_funded' && (
+                      <p className="text-[10px] text-black/50 mt-1">
+                        {payment === 'checkout_pending'
+                          ? 'Checkout in progress'
+                          : commercial === 'negotiating'
+                            ? `${Number(e.pending_offers_count || 0) > 0 ? `${e.pending_offers_count} pending offer · ` : ''}Not funded`
+                            : commercial === 'pending_acceptance'
+                              ? 'Pending acceptance · Not funded'
+                              : 'Sealed · Awaiting funding'}
+                      </p>
+                    )}
+                    {Number(e.start_released_amount || 0) > 0 && (
+                      <p className="text-[10px] text-black/40 mt-1">{fmtMoney(e.start_released_amount)} start release</p>
+                    )}
+                  </>
+                )
+              })()}
             </Td>
             <Td>
               <StatusPill status={workStatusForDeal(e)} />
@@ -982,13 +1015,13 @@ function WalletTable({ rows, busy, runAction }) {
       </thead>
       <tbody>
         {rows.map((t) => {
-          const credit = MONEY_TYPES.has(t.type)
+          const credit = isWalletCredit(t.type)
           return (
             <tr key={t.id} className="border-t border-black/10">
               <Td>{t.username ? <UserIdentity user={resolveIdentity({ username: t.username, fullName: t.user_full_name, role: t.user_role, companySuffix: t.user_company_suffix })} layout="inline" showAvatar={false} nameClassName="font-semibold" usernameClassName="font-semibold text-black/50" /> : '—'}</Td>
-              <Td>{t.type==='billing_charge'?'Service charge':t.type==='billing_refund'?'Service charge refund':cleanLabel(t.type)}</Td>
-              <Td className={credit ? 'text-green-700 font-bold' : 'font-bold'}>
-                {credit ? '+' : '-'}
+              <Td>{walletTypeLabel(t.type, { escrowId: t.escrow_id })}</Td>
+              <Td className={credit ? 'text-green-700 font-bold tabular-nums' : 'font-bold tabular-nums'}>
+                {walletSign(t.type)}
                 {fmtMoney(t.amount)}
               </Td>
               <Td>{fmtMoney(t.balance_after)}</Td>
