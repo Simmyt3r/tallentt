@@ -522,7 +522,15 @@ export function hydrateEngagementFields(status, type, rawFields) {
   return base
 }
 
-export function normalizeEngagementPayload(body = {}) {
+export function statusForHatRole(role) {
+  return String(role || '').trim().toLowerCase() === 'client' ? 'Client' : 'Talent'
+}
+
+export function hatRoleForStatus(status) {
+  return normalizeCardStatus(status) === 'Client' ? 'client' : 'talent'
+}
+
+export function normalizeEngagementPayload(body = {}, { role = null } = {}) {
   const hasStatus = body.engagement_status != null && body.engagement_status !== ''
   if (hasStatus && !['talent', 'client'].includes(String(body.engagement_status).trim().toLowerCase())) {
     return { ok: false, error: 'Select Talent or Client for Card Status / Type.' }
@@ -531,7 +539,14 @@ export function normalizeEngagementPayload(body = {}) {
   if (hasType && !ENGAGEMENT_TYPES.some((t) => t.toLowerCase() === String(body.engagement_type).trim().toLowerCase())) {
     return { ok: false, error: 'Choose a valid Engagement Type.' }
   }
-  const status = normalizeCardStatus(body.engagement_status)
+  const expectedStatus = role === 'talent' || role === 'client' ? statusForHatRole(role) : null
+  if (expectedStatus && hasStatus && normalizeCardStatus(body.engagement_status) !== expectedStatus) {
+    return {
+      ok: false,
+      error: `Card Status / Type must stay in ${expectedStatus} mode for a ${expectedStatus} Hat.`,
+    }
+  }
+  const status = expectedStatus || normalizeCardStatus(body.engagement_status)
   const type = normalizeEngagementType(body.engagement_type)
   const rawNiche = body.engagement_niche == null ? '' : String(body.engagement_niche).trim()
   if (rawNiche.length > ENGAGEMENT_NICHE_MAX) {
@@ -564,7 +579,9 @@ export function normalizeEngagementPayload(body = {}) {
 
 export function publicEngagementSummary(hat) {
   if (!hat) return null
-  const status = normalizeCardStatus(hat.engagement_status)
+  const status = hat.role === 'client' || hat.role === 'talent'
+    ? statusForHatRole(hat.role)
+    : normalizeCardStatus(hat.engagement_status)
   const type = normalizeEngagementType(hat.engagement_type)
   const spec = getEngagementSpec(status, type)
   const rawFields = hat.engagement_fields && typeof hat.engagement_fields === 'object' ? hat.engagement_fields : {}

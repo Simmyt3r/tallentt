@@ -197,7 +197,7 @@ function MediaSection({ items, error, copy, rejected, announcement, onAddFiles, 
   }
 
   return (
-    <Section id="hat-section-media" title={copy.mediaRequired ? "Media * Required" : "Media · Optional"}>
+    <Section id="hat-section-media" title={copy.mediaRequired ? "Media * Required" : "Media · Optional"} description={copy.mediaHint}>
       <div
         onDragOver={(e) => {
           e.preventDefault()

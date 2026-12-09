@@ -12,7 +12,7 @@ import { getHatPresentationMap, saveHatPresentation } from '../_lib/hatPresentat
 import {awardPublishedShowcase} from '../_lib/verifiedMilestones.js'
 import { HAT_TYPES, DELIVERY_MODES, HAT_TITLE_MAX, HAT_DESCRIPTION_MAX, HAT_NAME_MAX, normalizePricing, normalizeAvailableDays, normalizeHiringDuration } from '../_lib/hatFields.js'
 import { createApplicationRequest, notifyApplicationState, respondApplicationDeal, upsertDealReadState } from '../_lib/myDeals.js'
-import { normalizeEngagementPayload, publicEngagementSummary } from '../../shared/engagementTypes.js'
+import { normalizeEngagementPayload, publicEngagementSummary, statusForHatRole } from '../../shared/engagementTypes.js'
 
 async function hasEngagementColumns() {
   try {
@@ -401,11 +401,11 @@ export default async function handler(req, res) {
       let nextEngagement = null
       if (touchedEngagement) {
         const engagement = normalizeEngagementPayload({
-          engagement_status: body.engagement_status ?? existing.engagement_status,
+          engagement_status: body.engagement_status ?? statusForHatRole(existing.role),
           engagement_type: body.engagement_type ?? existing.engagement_type,
           engagement_niche: body.engagement_niche !== undefined ? body.engagement_niche : existing.engagement_niche,
           engagement_fields: body.engagement_fields !== undefined ? body.engagement_fields : existing.engagement_fields,
-        })
+        }, { role: existing.role })
         if (!engagement.ok) return json(res, 400, { error: engagement.error })
         nextEngagement = engagement.value
       }

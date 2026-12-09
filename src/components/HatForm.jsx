@@ -43,7 +43,7 @@ import HatPreview from './hatform/HatPreview'
 import { useHatMedia } from './hatform/useHatMedia'
 import useLeaveGuard from './hatform/useLeaveGuard'
 import { getUsernameLabel } from '../lib/profile.js'
-import { emptyEngagementFields, normalizeCardStatus, normalizeEngagementType } from '../../shared/engagementTypes.js'
+import { emptyEngagementFields, hatRoleForStatus, normalizeCardStatus, normalizeEngagementType, statusForHatRole } from '../../shared/engagementTypes.js'
 
 const idToField = Object.fromEntries(Object.entries(FIELD_IDS).map(([field, id]) => [id, field]))
 
@@ -205,25 +205,41 @@ function HatFormScreen({ editId, showcaseId = '' }) {
     setForm((f) => (f[name] === value ? f : { ...f, [name]: value }))
   }, [])
 
+  const handleHatRoleChange = useCallback((nextRole) => {
+    const safeRole = normalizeHatRole(nextRole)
+    const nextStatus = statusForHatRole(safeRole)
+    setChosenRole(safeRole)
+    setForm((f) => ({
+      ...f,
+      engagementStatus: nextStatus,
+      engagementNiche: '',
+      engagementFields: emptyEngagementFields(nextStatus, f.engagementType),
+    }))
+  }, [])
+
   const onEngagementStatusChange = useCallback((nextStatus) => {
+    if (!canChooseRole) return
     const safeStatus = normalizeCardStatus(nextStatus)
+    setChosenRole(hatRoleForStatus(safeStatus))
     setForm((f) => ({
       ...f,
       engagementStatus: safeStatus,
       engagementNiche: '',
       engagementFields: emptyEngagementFields(safeStatus, f.engagementType),
     }))
-  }, [])
+  }, [canChooseRole])
 
   const onEngagementTypeChange = useCallback((nextType) => {
     const safeType = normalizeEngagementType(nextType)
+    const syncedStatus = statusForHatRole(hatRole)
     setForm((f) => ({
       ...f,
+      engagementStatus: syncedStatus,
       engagementType: safeType,
       engagementNiche: '',
-      engagementFields: emptyEngagementFields(f.engagementStatus, safeType),
+      engagementFields: emptyEngagementFields(syncedStatus, safeType),
     }))
-  }, [])
+  }, [hatRole])
 
   const onEngagementNicheChange = useCallback((value) => {
     setForm((f) => (f.engagementNiche === value ? f : { ...f, engagementNiche: value }))
@@ -429,7 +445,7 @@ function HatFormScreen({ editId, showcaseId = '' }) {
           handle={getUsernameLabel(user)}
           roleLocked={editing || !newRole.canChoose}
           canChooseRole={canChooseRole}
-          onRoleChange={setChosenRole}
+          onRoleChange={handleHatRoleChange}
           hatName={form.hatName}
           title={form.title}
           category={form.category}
@@ -444,10 +460,12 @@ function HatFormScreen({ editId, showcaseId = '' }) {
         />
 
         <EngagementTypesSection
-          engagementStatus={form.engagementStatus}
+          engagementStatus={statusForHatRole(hatRole)}
           engagementType={form.engagementType}
           engagementNiche={form.engagementNiche}
           engagementFields={form.engagementFields}
+          roleLocked={editing || !newRole.canChoose}
+          editing={editing}
           errors={engagementErrors}
           onStatusChange={onEngagementStatusChange}
           onTypeChange={onEngagementTypeChange}
@@ -483,6 +501,7 @@ function HatFormScreen({ editId, showcaseId = '' }) {
         />
 
         <AvailabilitySection
+          copy={copy}
           available={form.available}
           availableDays={form.availableDays}
           flexibleHours={form.flexibleHours}

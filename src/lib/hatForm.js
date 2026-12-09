@@ -24,7 +24,9 @@ import {
   hydrateEngagementFields,
   normalizeCardStatus,
   normalizeEngagementType,
+  publicEngagementSummary,
   sanitizeEngagementFields,
+  statusForHatRole,
 } from '../../shared/engagementTypes.js'
 
 export const COUNTRIES = [
@@ -166,12 +168,17 @@ export function roleCopy(role) {
       titleHint: 'Suggestions come from what talent already offer. Type your own too.',
       descriptionHint: 'What you need: requirements, the outcome you expect, useful conditions.',
       descriptionPlaceholder: 'e.g. Full-day coverage, edited photos within a week',
+      requirementsLabel: 'Job requirements',
+      requirementsHint: 'Describe the work, qualifications, safety requirements and expected deliverables. Not your tagline.',
+      requirementsPlaceholder: 'Describe the job, what you need and what successful delivery means…',
       priceQuestion: 'What is your budget?',
       priceNoun: 'budget',
       fixedLabel: 'Your budget',
       startingLabel: 'Starting budget',
       minLabel: 'Lowest budget',
       maxLabel: 'Highest budget',
+      rateUnitLabel: 'Pay unit',
+      customUnitLabel: 'Custom pay unit',
       rangeNote: 'Set the lowest and highest budget you are willing to consider.',
       whenQuestion: 'When do you need them?',
       whenHint: 'Choose the days and hours you need this talent or service.',
@@ -183,7 +190,7 @@ export function roleCopy(role) {
   }
   return {
     role: 'talent',
-    listingLabel: 'Seeking',
+    listingLabel: 'Offering',
     accountLabel: 'Talent',
     headerSubtitle: "Tell people what you're available for",
     nameQuestion: 'Give this listing a name',
@@ -194,12 +201,17 @@ export function roleCopy(role) {
     titleHint: 'Suggestions come from what clients are seeking. Type your own too.',
     descriptionHint: 'What you offer: experience, style, what people can expect.',
     descriptionPlaceholder: 'e.g. Candid, story-led wedding coverage',
+    requirementsLabel: 'About this service',
+    requirementsHint: 'Describe your experience, what you provide and the deliverables of this particular service.',
+    requirementsPlaceholder: 'Describe exactly what you offer under this Hat and your relevant experience…',
     priceQuestion: 'What do you charge?',
     priceNoun: 'price',
     fixedLabel: 'Your price',
     startingLabel: 'Starting price',
     minLabel: 'Lowest price',
     maxLabel: 'Highest price',
+    rateUnitLabel: 'Rate unit',
+    customUnitLabel: 'Custom rate unit',
     rangeNote: 'Set the lowest and highest price you are willing to accept.',
     whenQuestion: 'When are you available?',
     whenHint: 'Choose the days and hours you can take work.',
@@ -295,6 +307,7 @@ export function isVerifiedName(name) {
 /** Fresh form for Create. Location defaults come from the signed-in profile. */
 export function emptyForm(user) {
   const profileCountry = COUNTRIES.find((c) => c.name === user?.country)
+  const initialStatus = user?.role === 'client' ? 'Client' : DEFAULT_CARD_STATUS
   return {
     hatName: '',
     title: '',
@@ -323,16 +336,19 @@ export function emptyForm(user) {
     city: profileCountry && user?.lga ? String(user.lga) : '',
     deliveryMode: '',
 
-    engagementStatus: DEFAULT_CARD_STATUS,
+    engagementStatus: initialStatus,
     engagementType: DEFAULT_ENGAGEMENT_TYPE,
     engagementNiche: '',
-    engagementFields: emptyEngagementFields(DEFAULT_CARD_STATUS, DEFAULT_ENGAGEMENT_TYPE),
+    engagementFields: emptyEngagementFields(initialStatus, DEFAULT_ENGAGEMENT_TYPE),
   }
 }
 
 /** Existing hat (GET /api/hats/:id) -> form state, so Edit shows what's on file. */
 export function hydrateForm(hat) {
   const isLegacyRange = hat.price_type === 'range'
+  const syncedStatus = hat.role === 'client' || hat.role === 'talent'
+    ? statusForHatRole(hat.role)
+    : normalizeCardStatus(hat.engagement_status)
   return {
     hatName: hat.hat_name || '',
     title: hat.hat_title || '',
@@ -366,11 +382,11 @@ export function hydrateForm(hat) {
     city: hat.lga || '',
     deliveryMode: DELIVERY_MODES.includes(hat.delivery_mode) ? hat.delivery_mode : '',
 
-    engagementStatus: normalizeCardStatus(hat.engagement_status),
+    engagementStatus: syncedStatus,
     engagementType: normalizeEngagementType(hat.engagement_type),
     engagementNiche: hat.engagement_niche || '',
     engagementFields: hydrateEngagementFields(
-      hat.engagement_status,
+      syncedStatus,
       hat.engagement_type,
       hat.engagement_fields,
     ),
@@ -496,7 +512,7 @@ export function validateForm(form, ctx) {
   if ((form.engagementNiche || '').length > ENGAGEMENT_NICHE_MAX) {
     errors.engagementNiche = `Keep your niche to ${ENGAGEMENT_NICHE_MAX} characters or fewer.`
   }
-  const engagementSpec = getEngagementSpec(form.engagementStatus, form.engagementType)
+  const engagementSpec = getEngagementSpec(statusForHatRole(role), form.engagementType)
   for (const item of engagementSpec.fields) {
     const val = form.engagementFields?.[item.key] || ''
     if (val.length > ENGAGEMENT_FIELD_MAX) {
@@ -611,10 +627,10 @@ export function buildPayload(form, { mode, role, media = null }) {
     // null clears the daily window on edit; the server keeps "absent" as "unchanged".
     available_from: form.flexibleHours ? null : form.availableFrom || null,
     available_to: form.flexibleHours ? null : form.availableTo || null,
-    engagement_status: normalizeCardStatus(form.engagementStatus),
+    engagement_status: statusForHatRole(role),
     engagement_type: normalizeEngagementType(form.engagementType),
     engagement_niche: (form.engagementNiche || '').trim() || null,
-    engagement_fields: sanitizeEngagementFields(form.engagementStatus, form.engagementType, form.engagementFields),
+    engagement_fields: sanitizeEngagementFields(statusForHatRole(role), form.engagementType, form.engagementFields),
     ...pricingFields(form),
   }
   const verified = form.verifiedName.trim()
@@ -661,6 +677,7 @@ export function hoursLine(form) {
 export function buildPreview(form, { role }) {
   const copy = roleCopy(role)
   const country = countryByName(form.countryName)
+  const syncedStatus = statusForHatRole(role)
   return {
     role: copy.role,
     listingLabel: copy.listingLabel,
@@ -678,6 +695,12 @@ export function buildPreview(form, { role }) {
     location: [form.city.trim(), country.name].filter(Boolean).join(', '),
     delivery: DELIVERY_OPTIONS.find((o) => o.value === form.deliveryMode)?.label || '',
     price: priceLine(form),
+    engagement: publicEngagementSummary({
+      engagement_status: syncedStatus,
+      engagement_type: form.engagementType,
+      engagement_niche: form.engagementNiche,
+      engagement_fields: sanitizeEngagementFields(syncedStatus, form.engagementType, form.engagementFields),
+    }),
   }
 }
 

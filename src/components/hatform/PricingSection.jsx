@@ -18,7 +18,7 @@ function PricingSection({
   const priceOptions = PRICE_MODES.map(({ value, label }) => ({ value, label }))
 
   return (
-    <Section id="hat-section-pricing" title="Pricing">
+    <Section id="hat-section-pricing" title="Pricing" description={copy.priceQuestion}>
       <RadioCards
         name="hat-price-mode"
         idPrefix="hat-price-mode"
@@ -74,7 +74,11 @@ function PricingSection({
         </Field>
       )}
 
-      <Field id="hat-rate-unit" label="Pay unit">
+      {priceMode === 'range' && copy.rangeNote && (
+        <p className="-mt-1 text-[12px] font-medium text-black/60">{copy.rangeNote}</p>
+      )}
+
+      <Field id="hat-rate-unit" label={copy.rateUnitLabel || 'Pay unit'}>
         {(a11y) => (
           <SelectBox {...a11y} value={rateUnit} onChange={(e) => onChange('rateUnit', e.target.value)}>
             {RATE_UNITS.map((u) => (
@@ -87,7 +91,7 @@ function PricingSection({
       </Field>
 
       {rateUnit === 'custom' && (
-        <Field id="hat-rate-unit-custom" label="Custom unit" error={errors.rateUnitCustom}>
+        <Field id="hat-rate-unit-custom" label={copy.customUnitLabel || 'Custom unit'} error={errors.rateUnitCustom}>
           {(a11y) => (
             <input
               {...a11y}

@@ -13,7 +13,7 @@ function sameDays(a, b) {
   return a.length === b.length && a.every((day, index) => day === b[index])
 }
 
-function AvailabilitySection({ availableDays, flexibleHours, availableFrom, availableTo, errors, onChange }) {
+function AvailabilitySection({ copy, availableDays, flexibleHours, availableFrom, availableTo, errors, onChange }) {
   const selected = Array.isArray(availableDays) ? availableDays : []
 
   function toggleDay(day) {
@@ -24,7 +24,7 @@ function AvailabilitySection({ availableDays, flexibleHours, availableFrom, avai
   }
 
   return (
-    <Section id="hat-section-availability" title="Schedule">
+    <Section id="hat-section-availability" title="Schedule" description={copy?.whenQuestion}>
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-3">
           <p className="text-[12px] font-bold text-black/70">Days</p>

@@ -104,8 +104,14 @@ export default function HatPreview({ open, onClose, preview, cover, owner }) {
             <p className={`text-[16px] font-bold ${preview.price ? '' : muted}`}>{preview.price || `Add a ${preview.priceNoun}`}</p>
 
             {preview.description && <p className="text-[13px] leading-snug text-black/75 break-words">{preview.description}</p>}
+            {preview.engagement && (
+              <div className="rounded-[12px] bg-[#F7F3EB] px-2.5 py-2 text-[12px] space-y-0.5">
+                <p className="font-bold text-black/80">{preview.engagement.status} · {preview.engagement.type}</p>
+                {preview.engagement.niche && <p className="font-medium text-black/75 break-words">{preview.engagement.niche}</p>}
+              </div>
+            )}
             {preview.skills.length > 0 && (
-              <ul className="flex flex-wrap gap-1.5" aria-label="Skills">
+              <ul className="flex flex-wrap gap-1.5" aria-label="Tags">
                 {preview.skills.map((s) => (
                   <li key={s} className="px-2 py-0.5 rounded-full border border-black/10 bg-[#F5F3EF] text-[11.5px] font-medium">
                     {s}

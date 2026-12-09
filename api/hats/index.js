@@ -411,7 +411,7 @@ export default async function handler(req, res) {
       if (!duration.ok) return json(res, 400, { error: duration.error })
       const days = normalizeAvailableDays(available_days)
       if (!days.ok) return json(res, 400, { error: days.error })
-      const engagement = normalizeEngagementPayload(body)
+      const engagement = normalizeEngagementPayload(body, { role })
       if (!engagement.ok) return json(res, 400, { error: engagement.error })
 
       const verified = isVerifiedName(verified_name)

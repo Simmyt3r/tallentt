@@ -14,7 +14,7 @@ import {
   normalizeEngagementPayload,
   publicEngagementSummary,
 } from '../shared/engagementTypes.js'
-import { buildPayload, emptyForm, hydrateForm, validateForm } from '../src/lib/hatForm.js'
+import { buildPayload, buildPreview, emptyForm, hydrateForm, roleCopy, validateForm } from '../src/lib/hatForm.js'
 
 let database, pool, signSession, hatsHandler, hatHandler
 
@@ -108,18 +108,26 @@ test('spec defines all 11 categories x 2 statuses with compliant copy and zero f
   assert.match(collabClient.peerNote, /Client with Client/)
 })
 
-test('emptyForm defaults to Talent + Paid Booking with blank niche and empty fields', () => {
-  const form = emptyForm({ role: 'client', country: 'Nigeria', lga: 'Lagos' })
-  assert.equal(form.engagementStatus, 'Talent')
-  assert.equal(form.engagementType, 'Paid Booking')
-  assert.equal(form.engagementNiche, '')
-  const expectedKeys = ['price_per_project', 'price_per_day', 'availability', 'delivery_time', 'whats_included']
-  assert.deepEqual(Object.keys(form.engagementFields), expectedKeys)
-  for (const key of expectedKeys) assert.equal(form.engagementFields[key], '')
+test('emptyForm syncs default engagementStatus with account role and keeps inputs blank', () => {
+  const talentForm = emptyForm({ role: 'talent', country: 'Nigeria', lga: 'Lagos' })
+  assert.equal(talentForm.engagementStatus, 'Talent')
+  assert.equal(talentForm.engagementType, 'Paid Booking')
+  assert.equal(talentForm.engagementNiche, '')
+  const expectedTalentKeys = ['price_per_project', 'price_per_day', 'availability', 'delivery_time', 'whats_included']
+  assert.deepEqual(Object.keys(talentForm.engagementFields), expectedTalentKeys)
+  for (const key of expectedTalentKeys) assert.equal(talentForm.engagementFields[key], '')
+
+  const clientForm = emptyForm({ role: 'client', country: 'Nigeria', lga: 'Lagos' })
+  assert.equal(clientForm.engagementStatus, 'Client')
+  assert.equal(clientForm.engagementType, 'Paid Booking')
+  assert.equal(clientForm.engagementNiche, '')
+  const expectedClientKeys = ['budget', 'job_description', 'deadline', 'location_remote']
+  assert.deepEqual(Object.keys(clientForm.engagementFields), expectedClientKeys)
+  for (const key of expectedClientKeys) assert.equal(clientForm.engagementFields[key], '')
 
   const payload = buildPayload(
     {
-      ...form,
+      ...clientForm,
       hatName: 'Sample Hat',
       title: 'Wedding Film',
       category: 'Photography & Videography',
@@ -129,14 +137,14 @@ test('emptyForm defaults to Talent + Paid Booking with blank niche and empty fie
     },
     { mode: 'create', role: 'client' },
   )
-  assert.equal(payload.engagement_status, 'Talent')
+  assert.equal(payload.engagement_status, 'Client')
   assert.equal(payload.engagement_type, 'Paid Booking')
   assert.equal(payload.engagement_niche, null)
   assert.deepEqual(payload.engagement_fields, {})
 })
 
 test('validateForm enforces niche and engagement field max lengths cleanly', () => {
-  const base = emptyForm({ role: 'client', country: 'Nigeria' })
+  const base = emptyForm({ role: 'talent', country: 'Nigeria' })
   const errors = validateForm(
     {
       ...base,
@@ -144,12 +152,11 @@ test('validateForm enforces niche and engagement field max lengths cleanly', () 
       title: 'T',
       category: 'Film',
       deliveryMode: 'Remote',
-      hiringDuration: '1 month',
       amount: '5000',
       engagementNiche: 'n'.repeat(161),
       engagementFields: { ...emptyEngagementFields('Talent', 'Paid Booking'), availability: 'a'.repeat(501) },
     },
-    { role: 'client', media: { ready: 0, uploading: 0, failed: 0 } },
+    { role: 'talent', media: { ready: 1, uploading: 0, failed: 0 } },
   )
   assert.match(errors.engagementNiche, /160/)
   assert.match(errors.engagement_availability, /500/)
@@ -248,9 +255,54 @@ test('API persists engagement fields, strips stale fields on update, and redacts
   assert.ok(!publicSummary.fields.some((f) => f.key === 'benefit_sharing'))
 })
 
-test('normalizeEngagementPayload rejects invalid status or engagement type', () => {
+test('normalizeEngagementPayload rejects invalid status or mismatched role mode', () => {
   const badStatus = normalizeEngagementPayload({ engagement_status: 'Agency' })
   assert.equal(badStatus.ok, false)
   const badType = normalizeEngagementPayload({ engagement_type: 'Mystery Deal' })
   assert.equal(badType.ok, false)
+  const mismatch = normalizeEngagementPayload({ engagement_status: 'Client' }, { role: 'talent' })
+  assert.equal(mismatch.ok, false)
+  assert.match(mismatch.error, /Talent mode/)
+  const defaulted = normalizeEngagementPayload({ engagement_type: 'Sponsorship' }, { role: 'client' })
+  assert.equal(defaulted.ok, true)
+  assert.equal(defaulted.value.engagement_status, 'Client')
+})
+
+test('Talent and Client copy, legacy hydration, and preview stay synchronized with Hat mode', () => {
+  const talentCopy = roleCopy('talent')
+  assert.equal(talentCopy.listingLabel, 'Offering')
+  assert.equal(talentCopy.requirementsLabel, 'About this service')
+  assert.equal(talentCopy.rateUnitLabel, 'Rate unit')
+  assert.equal(talentCopy.openSwitch, 'Open for bookings')
+
+  const clientCopy = roleCopy('client')
+  assert.equal(clientCopy.listingLabel, 'Hiring')
+  assert.equal(clientCopy.requirementsLabel, 'Job requirements')
+  assert.equal(clientCopy.rateUnitLabel, 'Pay unit')
+  assert.equal(clientCopy.openSwitch, 'Open for applications')
+  assert.doesNotMatch(clientCopy.requirementsPlaceholder, /\bskill/i)
+
+  const legacyClientHydrated = hydrateForm({
+    role: 'client',
+    engagement_status: 'Talent',
+    engagement_type: 'Paid Booking',
+    availability: true,
+  })
+  assert.equal(legacyClientHydrated.engagementStatus, 'Client')
+
+  const preview = buildPreview(
+    {
+      ...emptyForm({ role: 'talent', country: 'Nigeria' }),
+      hatName: 'Studio Session',
+      title: 'Mixing Engineer',
+      category: 'Music & Audio',
+      amount: '40000',
+      deliveryMode: 'Remote',
+      engagementNiche: 'Afrobeats Mixing & Mastering',
+    },
+    { role: 'talent' },
+  )
+  assert.equal(preview.listingLabel, 'Offering')
+  assert.equal(preview.engagement.status, 'Talent')
+  assert.equal(preview.engagement.niche, 'Afrobeats Mixing & Mastering')
 })

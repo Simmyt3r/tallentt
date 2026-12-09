@@ -290,7 +290,7 @@ export default function BentoCardDetailModal({ hat, escrow, showMedia = true, on
   // actually has one.
   const description = loaded ? detail.description : hat.motto
   const tags = (loaded ? detail.tags : hat.skills) || []
-  const listingLabel = isTalent ? 'Seeking' : 'Hiring'
+  const listingLabel = isTalent ? 'Offering' : 'Hiring'
   const currency = (loaded ? detail.budget?.currency : hat.currency) || 'NGN'
   // Talent's specific location — LGA/city + country, not just a bare city name.
   const location = loaded ? detail.location : [hat.lga, hat.country].filter(Boolean).join(', ')

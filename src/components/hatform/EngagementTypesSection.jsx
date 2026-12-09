@@ -14,6 +14,8 @@ function EngagementTypesSection({
   engagementType,
   engagementNiche,
   engagementFields,
+  roleLocked = false,
+  editing = false,
   errors = {},
   onStatusChange,
   onTypeChange,
@@ -35,11 +37,22 @@ function EngagementTypesSection({
   return (
     <Section id="hat-section-engagement" title="2 Engagement Types">
       <div className="space-y-4">
-        <Field id="hat-engagement-status" label="Card Status / Type">
+        <Field
+          id="hat-engagement-status"
+          label="Card Status / Type"
+          hint={
+            roleLocked
+              ? editing
+                ? `Synced with this ${spec.status} Hat.`
+                : `Synced with your ${spec.status} mode.`
+              : undefined
+          }
+        >
           {(a11y) => (
             <SelectBox
               {...a11y}
               value={spec.status}
+              disabled={roleLocked}
               onChange={(e) => onStatusChange(e.target.value)}
             >
               {CARD_STATUSES.map((status) => (
