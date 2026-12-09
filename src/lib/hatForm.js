@@ -14,6 +14,18 @@
 // existing offer/negotiation flow; there is no separate Negotiable price mode.
 //
 // Limits marked "keep in sync" mirror api/_lib/hatFields.js.
+import {
+  DEFAULT_CARD_STATUS,
+  DEFAULT_ENGAGEMENT_TYPE,
+  ENGAGEMENT_FIELD_MAX,
+  ENGAGEMENT_NICHE_MAX,
+  emptyEngagementFields,
+  getEngagementSpec,
+  hydrateEngagementFields,
+  normalizeCardStatus,
+  normalizeEngagementType,
+  sanitizeEngagementFields,
+} from '../../shared/engagementTypes.js'
 
 export const COUNTRIES = [
   { name: 'Nigeria', flag: '🇳🇬', currency: 'NGN' },
@@ -310,6 +322,11 @@ export function emptyForm(user) {
     countryName: profileCountry ? profileCountry.name : COUNTRIES[0].name,
     city: profileCountry && user?.lga ? String(user.lga) : '',
     deliveryMode: '',
+
+    engagementStatus: DEFAULT_CARD_STATUS,
+    engagementType: DEFAULT_ENGAGEMENT_TYPE,
+    engagementNiche: '',
+    engagementFields: emptyEngagementFields(DEFAULT_CARD_STATUS, DEFAULT_ENGAGEMENT_TYPE),
   }
 }
 
@@ -348,6 +365,15 @@ export function hydrateForm(hat) {
     countryName: countryByName(hat.country).name,
     city: hat.lga || '',
     deliveryMode: DELIVERY_MODES.includes(hat.delivery_mode) ? hat.delivery_mode : '',
+
+    engagementStatus: normalizeCardStatus(hat.engagement_status),
+    engagementType: normalizeEngagementType(hat.engagement_type),
+    engagementNiche: hat.engagement_niche || '',
+    engagementFields: hydrateEngagementFields(
+      hat.engagement_status,
+      hat.engagement_type,
+      hat.engagement_fields,
+    ),
   }
 }
 
@@ -467,6 +493,17 @@ export function validateForm(form, ctx) {
   if (!DELIVERY_MODES.includes(form.deliveryMode)) errors.deliveryMode = 'Choose how this will work.'
   if (form.deliveryMode === 'Physical' && !form.city.trim()) errors.city = 'Location is required for on-site work.'
 
+  if ((form.engagementNiche || '').length > ENGAGEMENT_NICHE_MAX) {
+    errors.engagementNiche = `Keep your niche to ${ENGAGEMENT_NICHE_MAX} characters or fewer.`
+  }
+  const engagementSpec = getEngagementSpec(form.engagementStatus, form.engagementType)
+  for (const item of engagementSpec.fields) {
+    const val = form.engagementFields?.[item.key] || ''
+    if (val.length > ENGAGEMENT_FIELD_MAX) {
+      errors[`engagement_${item.key}`] = `Keep ${item.label} to ${ENGAGEMENT_FIELD_MAX} characters or fewer.`
+    }
+  }
+
   return errors
 }
 
@@ -487,6 +524,7 @@ export const FIELD_IDS = {
   availableTo: 'hat-available-to',
   deliveryMode: 'hat-delivery-0',
   city: 'hat-city',
+  engagementNiche: 'hat-engagement-niche',
 }
 
 const SUMMARY_LABELS = {
@@ -505,6 +543,7 @@ const SUMMARY_LABELS = {
   availableTo: () => 'Availability',
   deliveryMode: () => 'How this will work',
   city: () => 'Location',
+  engagementNiche: () => 'Niche',
 }
 
 /** [{ label, field }] — one row per section, pointing at its first failing field. */
@@ -572,6 +611,10 @@ export function buildPayload(form, { mode, role, media = null }) {
     // null clears the daily window on edit; the server keeps "absent" as "unchanged".
     available_from: form.flexibleHours ? null : form.availableFrom || null,
     available_to: form.flexibleHours ? null : form.availableTo || null,
+    engagement_status: normalizeCardStatus(form.engagementStatus),
+    engagement_type: normalizeEngagementType(form.engagementType),
+    engagement_niche: (form.engagementNiche || '').trim() || null,
+    engagement_fields: sanitizeEngagementFields(form.engagementStatus, form.engagementType, form.engagementFields),
     ...pricingFields(form),
   }
   const verified = form.verifiedName.trim()

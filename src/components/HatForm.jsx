@@ -32,6 +32,7 @@ import {
 } from '../lib/hatForm'
 import Dialog from './hatform/Dialog'
 import BasicInfoSection from './hatform/BasicInfoSection'
+import EngagementTypesSection from './hatform/EngagementTypesSection'
 import MediaSection from './hatform/MediaSection'
 import PricingSection from './hatform/PricingSection'
 import AvailabilityStatusSection from './hatform/AvailabilityStatusSection'
@@ -42,6 +43,7 @@ import HatPreview from './hatform/HatPreview'
 import { useHatMedia } from './hatform/useHatMedia'
 import useLeaveGuard from './hatform/useLeaveGuard'
 import { getUsernameLabel } from '../lib/profile.js'
+import { emptyEngagementFields, normalizeCardStatus, normalizeEngagementType } from '../../shared/engagementTypes.js'
 
 const idToField = Object.fromEntries(Object.entries(FIELD_IDS).map(([field, id]) => [id, field]))
 
@@ -203,6 +205,40 @@ function HatFormScreen({ editId, showcaseId = '' }) {
     setForm((f) => (f[name] === value ? f : { ...f, [name]: value }))
   }, [])
 
+  const onEngagementStatusChange = useCallback((nextStatus) => {
+    const safeStatus = normalizeCardStatus(nextStatus)
+    setForm((f) => ({
+      ...f,
+      engagementStatus: safeStatus,
+      engagementNiche: '',
+      engagementFields: emptyEngagementFields(safeStatus, f.engagementType),
+    }))
+  }, [])
+
+  const onEngagementTypeChange = useCallback((nextType) => {
+    const safeType = normalizeEngagementType(nextType)
+    setForm((f) => ({
+      ...f,
+      engagementType: safeType,
+      engagementNiche: '',
+      engagementFields: emptyEngagementFields(f.engagementStatus, safeType),
+    }))
+  }, [])
+
+  const onEngagementNicheChange = useCallback((value) => {
+    setForm((f) => (f.engagementNiche === value ? f : { ...f, engagementNiche: value }))
+  }, [])
+
+  const onEngagementFieldChange = useCallback((key, value) => {
+    setForm((f) => ({
+      ...f,
+      engagementFields: {
+        ...(f.engagementFields || {}),
+        [key]: value,
+      },
+    }))
+  }, [])
+
   const country = countryByName(form.countryName)
   const symbol = useMemo(() => currencySymbol(country.currency), [country.currency])
 
@@ -226,6 +262,14 @@ function HatFormScreen({ editId, showcaseId = '' }) {
     }),
     [visible.hatName, visible.title, visible.category, visible.categoryCustom, visible.hiringDuration, visible.requirements],
   )
+  const engagementErrors = useMemo(() => {
+    const out = {}
+    if (visible.engagementNiche) out.engagementNiche = visible.engagementNiche
+    for (const [k, v] of Object.entries(visible)) {
+      if (k.startsWith('engagement_')) out[k] = v
+    }
+    return out
+  }, [visible])
   const pricingErrors = useMemo(
     () => ({
       amount: visible.amount,
@@ -397,6 +441,18 @@ function HatFormScreen({ editId, showcaseId = '' }) {
           categories={categories}
           errors={basicErrors}
           onChange={setField}
+        />
+
+        <EngagementTypesSection
+          engagementStatus={form.engagementStatus}
+          engagementType={form.engagementType}
+          engagementNiche={form.engagementNiche}
+          engagementFields={form.engagementFields}
+          errors={engagementErrors}
+          onStatusChange={onEngagementStatusChange}
+          onTypeChange={onEngagementTypeChange}
+          onNicheChange={onEngagementNicheChange}
+          onFieldChange={onEngagementFieldChange}
         />
 
         <MediaSection

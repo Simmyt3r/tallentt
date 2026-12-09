@@ -23,6 +23,19 @@ import {
   normalizeHiringDuration,
   resolveHatRole,
 } from '../_lib/hatFields.js'
+import { normalizeEngagementPayload } from '../../shared/engagementTypes.js'
+
+async function hasEngagementColumns(db = { query }) {
+  try {
+    const { rows } = await db.query(
+      `SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'hats' AND column_name = 'engagement_type' LIMIT 1`,
+    )
+    return rows.length > 0
+  } catch {
+    return false
+  }
+}
 
 async function attachMedia(hats, viewerId = null) {
   if (!hats.length) return hats
@@ -398,6 +411,8 @@ export default async function handler(req, res) {
       if (!duration.ok) return json(res, 400, { error: duration.error })
       const days = normalizeAvailableDays(available_days)
       if (!days.ok) return json(res, 400, { error: days.error })
+      const engagement = normalizeEngagementPayload(body)
+      if (!engagement.ok) return json(res, 400, { error: engagement.error })
 
       const verified = isVerifiedName(verified_name)
       const skillList = Array.isArray(skills) ? skills : []
@@ -417,6 +432,7 @@ export default async function handler(req, res) {
       // arbitrary browser-supplied URLs are not accepted as portfolio media.
       const verifiedPermits = await verifyNewHatMedia(session.sub, media)
       const screeningStatus = await newMediaScreeningStatus()
+      const supportsEngagement = await hasEngagementColumns()
       const client = await getClient()
       let hat
       try {
@@ -425,47 +441,60 @@ export default async function handler(req, res) {
         // keep legacy Hat creation operational. Once present, the quota
         // enforcement becomes mandatory and transactional.
         if(await verifiedMilestonesReady(client))await enforceHatAllowance(client,session.sub)
+      const insertColumns = [
+        'user_id', 'hat_title', 'hat_name', 'username', 'verified_name', 'is_verified', 'category', 'skills',
+        'hat_type', 'hiring_duration', 'delivery_mode', 'country', 'country_flag', 'currency', 'lga', 'motto',
+        'price_type', 'price_min', 'price_max', 'price_negotiable', 'rate', 'rate_unit', 'rate_unit_custom',
+        'role', 'availability', 'available_days', 'available_from', 'available_to', 'orbit_score', 'feed_visible', 'job_requirements',
+        ...(supportsEngagement ? ['engagement_status', 'engagement_type', 'engagement_niche', 'engagement_fields'] : []),
+      ]
+      const insertValues = [
+        session.sub,
+        title,
+        name,
+        accountUsername,
+        verified_name || null,
+        verified,
+        category,
+        skillList,
+        hat_type,
+        duration.value,
+        delivery_mode || null,
+        country || null,
+        country_flag || null,
+        currency,
+        lga || null,
+        motto || null,
+        pricing.fields.price_type,
+        pricing.fields.price_min,
+        pricing.fields.price_max,
+        pricing.fields.price_negotiable,
+        pricing.fields.rate,
+        pricing.fields.rate_unit,
+        pricing.fields.rate_unit_custom,
+        role,
+        availability,
+        days.days,
+        available_from || null,
+        available_to || null,
+        orbitScore,
+        feedVisible,
+        job_requirements?.trim() || null,
+        ...(supportsEngagement ? [
+          engagement.value.engagement_status,
+          engagement.value.engagement_type,
+          engagement.value.engagement_niche,
+          JSON.stringify(engagement.value.engagement_fields),
+        ] : []),
+      ]
+      const placeholders = insertValues.map((_, idx) =>
+        supportsEngagement && idx === insertValues.length - 1 ? `$${idx + 1}::jsonb` : `$${idx + 1}`,
+      )
       const { rows } = await client.query(
-        `INSERT INTO hats (
-          user_id, hat_title, hat_name, username, verified_name, is_verified, category, skills,
-          hat_type, hiring_duration, delivery_mode, country, country_flag, currency, lga, motto,
-          price_type, price_min, price_max, price_negotiable, rate, rate_unit, rate_unit_custom,
-          role, availability, available_days, available_from, available_to, orbit_score, feed_visible, job_requirements
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31)
+        `INSERT INTO hats (${insertColumns.join(', ')})
+        VALUES (${placeholders.join(',')})
         RETURNING *`,
-        [
-          session.sub,
-          title,
-          name,
-          accountUsername,
-          verified_name || null,
-          verified,
-          category,
-          skillList,
-          hat_type,
-          duration.value,
-          delivery_mode || null,
-          country || null,
-          country_flag || null,
-          currency,
-          lga || null,
-          motto || null,
-          pricing.fields.price_type,
-          pricing.fields.price_min,
-          pricing.fields.price_max,
-          pricing.fields.price_negotiable,
-          pricing.fields.rate,
-          pricing.fields.rate_unit,
-          pricing.fields.rate_unit_custom,
-          role,
-          availability,
-          days.days,
-          available_from || null,
-          available_to || null,
-          orbitScore,
-          feedVisible,
-          job_requirements?.trim() || null,
-        ],
+        insertValues,
       )
       hat = rows[0]
       await claimHatMediaPermits(client, session.sub, hat.id, verifiedPermits)

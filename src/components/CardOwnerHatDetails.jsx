@@ -1,5 +1,6 @@
 import {Link} from 'react-router-dom'
 import {formatBudget,formatPrice,formatAvailabilityWindow} from './bentoCardShared.jsx'
+import { publicEngagementSummary } from '../../shared/engagementTypes.js'
 
 function Item({label,children}){
   if(children==null||children===''||children===false)return null
@@ -27,6 +28,7 @@ export default function CardOwnerHatDetails({detail,hat,entertainment=false}){
   const duration=type==='One-Off'?null:job.duration||detail?.hiring_duration||hat?.hiring_duration
   const jobLocation=job.location||detail?.location||[hat?.lga,hat?.country].filter(Boolean).join(', ')
   const requirements=detail?.job_requirements||detail?.description||hat?.job_requirements||null
+  const engagement=detail?.engagement||publicEngagementSummary(hat)
   return <div className="space-y-4" aria-label="Owner and Hat details">
     <section className="space-y-3 rounded-2xl border border-black/10 bg-white p-4"
       aria-labelledby="detail-profile-section">
@@ -113,6 +115,29 @@ export default function CardOwnerHatDetails({detail,hat,entertainment=false}){
       {(detail?.tagline||hat?.motto)&&<p className="text-[11px] italic text-black/45">
         Tagline: {detail?.tagline||hat?.motto}
       </p>}
+      {engagement && (engagement.niche || engagement.fields?.length > 0) && (
+        <div className="rounded-xl border border-black/10 bg-[#F7F3EB]/60 p-3 space-y-2">
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-wide text-black/60">
+            <span>{engagement.status}</span>
+            <span>·</span>
+            <span>{engagement.type}</span>
+          </div>
+          {engagement.niche && (
+            <p className="text-[13px] font-semibold text-black">{engagement.niche}</p>
+          )}
+          {engagement.peerOnly && engagement.peerNote && (
+            <p className="text-[11.5px] font-semibold text-[#0A13E6]">{engagement.peerNote}</p>
+          )}
+          {engagement.fields?.length > 0 && (
+            <dl className="grid gap-2 sm:grid-cols-2">
+              {engagement.fields.map((item) => (
+                <Item key={item.key} label={item.label}>{item.value}</Item>
+              ))}
+            </dl>
+          )}
+          <p className="text-[11.5px] text-black/65">{engagement.instructiveText}</p>
+        </div>
+      )}
     </section>}
   </div>
 }

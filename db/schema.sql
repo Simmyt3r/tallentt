@@ -235,6 +235,32 @@ ALTER TABLE hats ADD CONSTRAINT hats_role_check CHECK (role IN ('talent','client
 ALTER TABLE hats DROP CONSTRAINT IF EXISTS hats_hat_name_length_check;
 ALTER TABLE hats ADD CONSTRAINT hats_hat_name_length_check CHECK (char_length(hat_name) <= 60);
 
+-- Section 2 — BentoCard Engagement Types
+ALTER TABLE hats ADD COLUMN IF NOT EXISTS engagement_status TEXT NOT NULL DEFAULT 'Talent';
+ALTER TABLE hats ADD COLUMN IF NOT EXISTS engagement_type TEXT NOT NULL DEFAULT 'Paid Booking';
+ALTER TABLE hats ADD COLUMN IF NOT EXISTS engagement_niche TEXT;
+ALTER TABLE hats ADD COLUMN IF NOT EXISTS engagement_fields JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE hats DROP CONSTRAINT IF EXISTS hats_engagement_status_check;
+ALTER TABLE hats ADD CONSTRAINT hats_engagement_status_check CHECK (engagement_status IN ('Talent','Client'));
+ALTER TABLE hats DROP CONSTRAINT IF EXISTS hats_engagement_type_check;
+ALTER TABLE hats ADD CONSTRAINT hats_engagement_type_check CHECK (engagement_type IN (
+  'Paid Booking',
+  'Collaboration',
+  'Sponsorship',
+  'Hire',
+  'Volunteer / Exposure',
+  'Post a Challenge',
+  'Mentorship / Coaching',
+  'Audition / Tryout',
+  'Workshop / Masterclass',
+  'Exhibition / Showcase',
+  'Investment / Partnership'
+));
+ALTER TABLE hats DROP CONSTRAINT IF EXISTS hats_engagement_niche_length_check;
+ALTER TABLE hats ADD CONSTRAINT hats_engagement_niche_length_check CHECK (
+  engagement_niche IS NULL OR char_length(engagement_niche) <= 160
+);
+
 DROP INDEX IF EXISTS idx_hats_orbit;
 CREATE INDEX IF NOT EXISTS idx_hats_user ON hats (user_id);
 CREATE INDEX IF NOT EXISTS idx_hats_category ON hats (category);

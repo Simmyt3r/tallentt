@@ -12,6 +12,19 @@ import { getHatPresentationMap, saveHatPresentation } from '../_lib/hatPresentat
 import {awardPublishedShowcase} from '../_lib/verifiedMilestones.js'
 import { HAT_TYPES, DELIVERY_MODES, HAT_TITLE_MAX, HAT_DESCRIPTION_MAX, HAT_NAME_MAX, normalizePricing, normalizeAvailableDays, normalizeHiringDuration } from '../_lib/hatFields.js'
 import { createApplicationRequest, notifyApplicationState, respondApplicationDeal, upsertDealReadState } from '../_lib/myDeals.js'
+import { normalizeEngagementPayload, publicEngagementSummary } from '../../shared/engagementTypes.js'
+
+async function hasEngagementColumns() {
+  try {
+    const { rows } = await query(
+      `SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'hats' AND column_name = 'engagement_type' LIMIT 1`,
+    )
+    return rows.length > 0
+  } catch {
+    return false
+  }
+}
 
 async function getHat(id, viewerId) {
   const { rows } = await query(
@@ -188,6 +201,7 @@ async function buildCardDetail(hat, viewerId) {
     tags: hat.skills || [],
     category: hat.category || null,
     hiring_duration: hat.hiring_duration || null,
+    engagement: publicEngagementSummary(hat),
     budget: {
       type: hat.price_type,
       currency: hat.currency || 'NGN',
@@ -382,6 +396,20 @@ export default async function handler(req, res) {
       const days = normalizeAvailableDays(body.available_days, existing.available_days)
       if (!days.ok) return json(res, 400, { error: days.error })
 
+      const touchedEngagement = ['engagement_status', 'engagement_type', 'engagement_niche', 'engagement_fields']
+        .some((k) => body[k] !== undefined)
+      let nextEngagement = null
+      if (touchedEngagement) {
+        const engagement = normalizeEngagementPayload({
+          engagement_status: body.engagement_status ?? existing.engagement_status,
+          engagement_type: body.engagement_type ?? existing.engagement_type,
+          engagement_niche: body.engagement_niche !== undefined ? body.engagement_niche : existing.engagement_niche,
+          engagement_fields: body.engagement_fields !== undefined ? body.engagement_fields : existing.engagement_fields,
+        })
+        if (!engagement.ok) return json(res, 400, { error: engagement.error })
+        nextEngagement = engagement.value
+      }
+
       // `media` is only replaced when the client actually sends it — a text-only
       // edit leaves existing media untouched. When it is sent, the array order
       // is the display order (index 0 = cover).
@@ -391,6 +419,7 @@ export default async function handler(req, res) {
       // Resolve the policy BEFORE a DB transaction (the production pool has max:1).
       const newScreeningStatus = nextMedia ? await newMediaScreeningStatus() : null
       const verifiedPermits = nextMedia ? await verifyNewHatMedia(session.sub, nextMedia, existing.media || []) : []
+      const supportsEngagement = nextEngagement ? await hasEngagementColumns() : false
 
       // Re-check visible Showroom text on new media and text edits.
       // Legacy content that fails is omitted from discovery until corrected.
@@ -482,6 +511,7 @@ export default async function handler(req, res) {
             available_to = $26,
             orbit_score = $27,
             job_requirements = COALESCE($29, job_requirements)
+            ${supportsEngagement ? `, engagement_status = $30, engagement_type = $31, engagement_niche = $32, engagement_fields = $33::jsonb` : ''}
           WHERE id = $28`,
           [
             body.hat_title ?? null,
@@ -513,6 +543,12 @@ export default async function handler(req, res) {
             orbitScore,
             id,
             body.job_requirements != null ? body.job_requirements.trim() : null,
+            ...(supportsEngagement ? [
+              nextEngagement.engagement_status,
+              nextEngagement.engagement_type,
+              nextEngagement.engagement_niche,
+              JSON.stringify(nextEngagement.engagement_fields),
+            ] : []),
           ],
         )
         await awardPublishedShowcase(client,id)
@@ -524,7 +560,7 @@ export default async function handler(req, res) {
         client.release()
       }
 
-      const hat = await getHat(id)
+      const hat = await getHat(id, session.sub)
       return json(res, 200, { hat })
     } catch (err) {
       console.error(err)

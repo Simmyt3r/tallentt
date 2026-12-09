@@ -8,6 +8,9 @@ import { query, getClient } from './db.js'
 const bad = (status, message) => Object.assign(new Error(message), { status })
 
 export const MIGRATION_CATALOG = Object.freeze([
+  {id:'hat-engagement-types-2026-12',title:'BentoCard Section 2 Engagement Types',
+   description:'Adds Engagement Status (Talent/Client), Engagement Type (11 categories), niche, and category-specific structured fields to Hats.',
+   path:new URL('../../db/patch-hat-engagement-types-2026-12.sql',import.meta.url)},
   {id:'deal-read-status-2026-12',title:'Unified My Deals persistent read status',
    description:'Adds per-subscriber read timestamps for bookings and applications so My Deals Unread filter and read badges persist across sessions.',
    path:new URL('../../db/patch-deal-read-status-2026-12.sql',import.meta.url)},
