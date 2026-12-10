@@ -77,7 +77,10 @@ export default function Layout({ children }) {
 
 
   return (
-    <div className="min-h-screen bg-[#F7F3EB] text-black antialiased">
+    <div
+      className="min-h-screen bg-[#F7F3EB] text-black antialiased"
+      style={{ '--ct-sidebar-width': collapsed ? '72px' : '236px' }}
+    >
       <DesktopSidebar collapsed={collapsed} onOpenWorkPass={openWorkPass} />
       <MobileDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
 

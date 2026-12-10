@@ -134,6 +134,34 @@ try {
     await typeSelect.selectOption('Paid Booking')
     assert.match(await page.locator('#hat-section-media').innerText(), /Media · Required/)
 
+    // (13) Sync Mode (#hat-type) with Schedule (#hat-section-availability)
+    const scheduleFieldset = page.locator('#hat-section-availability fieldset')
+    assert.equal(await scheduleFieldset.isDisabled(), false)
+    for (const inactiveMode of ['Full-time', 'Contract', 'One-Off']) {
+      await page.locator('#hat-type').selectOption(inactiveMode)
+      assert.equal(await scheduleFieldset.isDisabled(), true, `Schedule should be inactive for ${inactiveMode}`)
+      assert.match(await page.locator('#hat-section-availability').innerText(), new RegExp(`Schedule is inactive for ${inactiveMode} mode`))
+    }
+    for (const activeMode of ['Part-time', 'Freelance']) {
+      await page.locator('#hat-type').selectOption(activeMode)
+      assert.equal(await scheduleFieldset.isDisabled(), false, `Schedule should be active for ${activeMode}`)
+    }
+
+    // (14) Preview & Publish action bar stays permanently locked at viewport bottom regardless of scroll
+    const checkActionBarLocked = async () => {
+      const box = await page.locator('#hat-form-actions').evaluate((el) => {
+        const rect = el.getBoundingClientRect()
+        const style = getComputedStyle(el)
+        return { position: style.position, bottom: Math.round(window.innerHeight - rect.bottom) }
+      })
+      assert.equal(box.position, 'fixed')
+      assert.equal(box.bottom, width < 768 ? 60 : 0)
+    }
+    await checkActionBarLocked()
+    await page.evaluate(() => window.scrollTo(0, 600))
+    await checkActionBarLocked()
+    await page.evaluate(() => window.scrollTo(0, 0))
+
     // Single bottom Preview button & Preview omits blank media box when no media uploaded
     const previewButtons = page.locator('main button:has-text("Preview")')
     assert.equal(await previewButtons.count(), 1)

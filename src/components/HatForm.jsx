@@ -412,7 +412,7 @@ function HatFormScreen({ editId, showcaseId = '' }) {
           // Enter in a text box shouldn't publish by accident; the Publish button does that.
           if (e.key === 'Enter' && e.target instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit'].includes(e.target.type)) e.preventDefault()
         }}
-        className="space-y-4"
+        className="space-y-4 pb-28 md:pb-24"
         aria-label={editing ? 'Edit Hat' : 'Create Hat'}
       >
         {summary.length > 0 && (
@@ -477,6 +477,7 @@ function HatFormScreen({ editId, showcaseId = '' }) {
 
         <AvailabilitySection
           copy={copy}
+          hatType={form.hatType}
           available={form.available}
           availableDays={form.availableDays}
           flexibleHours={form.flexibleHours}
@@ -509,30 +510,37 @@ function HatFormScreen({ editId, showcaseId = '' }) {
           <FeedVisibilitySection visible={feedChoice.visible} priceMode={form.priceMode} onChange={setFeedChoice} disabled={submitting} />
         )}
 
-        <div className="sticky bottom-[60px] z-10 -mx-4 px-4 py-3 space-y-2 bg-[#F7F3EB]/95 backdrop-blur border-t border-black/10 md:static md:mx-0 md:px-0 md:pt-1 md:pb-6 md:bg-transparent md:border-0 md:backdrop-blur-none">
-          {submitError && (
-            <div role="alert" className="rounded-[14px] border-[1.5px] border-red-300 bg-red-50 px-3.5 py-2.5 text-[13px] font-semibold text-red-700">
-              {submitError.message}
-              {submitError.sessionExpired && (
-                <>
-                  {' '}
-                  <a href="/auth" target="_blank" rel="noreferrer" className="underline">
-                    Sign in
-                  </a>
-                </>
+        <div
+          id="hat-form-actions"
+          className="fixed bottom-[60px] inset-x-0 z-10 border-t border-black/10 bg-[#F7F3EB]/95 backdrop-blur px-4 py-3 md:bottom-0 md:left-[var(--ct-sidebar-width,236px)] md:right-0 md:px-6 lg:px-8"
+        >
+          <div className="max-w-[1600px] mx-auto">
+            <div className="max-w-[680px] mx-auto space-y-2">
+              {submitError && (
+                <div role="alert" className="rounded-[14px] border-[1.5px] border-red-300 bg-red-50 px-3.5 py-2.5 text-[13px] font-semibold text-red-700">
+                  {submitError.message}
+                  {submitError.sessionExpired && (
+                    <>
+                      {' '}
+                      <a href="/auth" target="_blank" rel="noreferrer" className="underline">
+                        Sign in
+                      </a>
+                    </>
+                  )}
+                </div>
               )}
+              <div className="flex items-center gap-2 md:justify-end">
+                <button type="button" onClick={() => requestLeave('/my-hats')} className="tw-btn-ghost hidden md:inline-flex items-center px-6">
+                  Cancel
+                </button>
+                <button type="button" onClick={() => setPreviewOpen(true)} aria-haspopup="dialog" className="tw-btn-ghost inline-flex items-center justify-center gap-1.5 px-5">
+                  <Eye size={15} aria-hidden="true" /> Preview
+                </button>
+                <button type="submit" disabled={submitting || uploading} aria-busy={submitting} className="tw-btn-primary flex-1 md:flex-none md:px-10 disabled:opacity-60 disabled:hover:bg-[#0A13E6]">
+                  {submitLabel}
+                </button>
+              </div>
             </div>
-          )}
-          <div className="flex items-center gap-2 md:justify-end">
-            <button type="button" onClick={() => requestLeave('/my-hats')} className="tw-btn-ghost hidden md:inline-flex items-center px-6">
-              Cancel
-            </button>
-            <button type="button" onClick={() => setPreviewOpen(true)} aria-haspopup="dialog" className="tw-btn-ghost inline-flex items-center justify-center gap-1.5 px-5">
-              <Eye size={15} aria-hidden="true" /> Preview
-            </button>
-            <button type="submit" disabled={submitting || uploading} aria-busy={submitting} className="tw-btn-primary flex-1 md:flex-none md:px-10 disabled:opacity-60 disabled:hover:bg-[#0A13E6]">
-              {submitLabel}
-            </button>
           </div>
         </div>
       </form>

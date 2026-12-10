@@ -390,3 +390,52 @@ test('media requirement and mandatory fields sync with engagement type on fronte
   assert.equal(paidRes.status, 400)
   assert.match(paidRes.body.error, /Portfolio media is required for Paid Booking Talent Hats/)
 })
+
+test('Schedule skips validation and clears custom schedule when Mode is Full-time, Contract, or One-Off', async () => {
+  const { ALL_WEEKDAYS, isScheduleActiveForMode } = await import('../src/lib/hatForm.js')
+  assert.equal(isScheduleActiveForMode('Freelance'), true)
+  assert.equal(isScheduleActiveForMode('Part-time'), true)
+  assert.equal(isScheduleActiveForMode('Full-time'), false)
+  assert.equal(isScheduleActiveForMode('Contract'), false)
+  assert.equal(isScheduleActiveForMode('One-Off'), false)
+
+  const base = {
+    ...emptyForm({ role: 'talent', country: 'Nigeria' }),
+    hatName: 'Studio Lead',
+    category: 'Music & Audio',
+    description: 'Full-time studio sound engineer',
+    requirements: 'In-house mixing, recording and production.',
+    amount: '250000',
+    deliveryMode: 'Physical',
+    city: 'Lagos',
+    engagementType: 'Sponsorship',
+    engagementNiche: 'Sound Engineering',
+    engagementFields: {
+      amount_needed: '250000',
+      why_needed: 'Console upgrade',
+      sponsor_gets: 'Studio credits',
+      duration: '1 year',
+    },
+    availableDays: [],
+    flexibleHours: false,
+    availableFrom: '',
+    availableTo: '',
+  }
+
+  // Active mode requires days & times
+  const freelanceErrors = validateForm({ ...base, hatType: 'Freelance' }, { role: 'talent', media: { ready: 0, uploading: 0, failed: 0 } })
+  assert.ok(freelanceErrors.availableDays)
+  assert.ok(freelanceErrors.availableFrom)
+
+  // Inactive modes pass validation and send canonical schedule without custom times
+  for (const mode of ['Full-time', 'Contract', 'One-Off']) {
+    const errors = validateForm({ ...base, hatType: mode }, { role: 'talent', media: { ready: 0, uploading: 0, failed: 0 } })
+    assert.deepEqual(errors, {})
+    const payload = buildPayload({ ...base, hatType: mode }, { mode: 'create', role: 'talent', media: [] })
+    assert.deepEqual(payload.available_days, ALL_WEEKDAYS)
+    assert.equal(payload.available_from, null)
+    assert.equal(payload.available_to, null)
+    const preview = buildPreview({ ...base, hatType: mode }, { role: 'talent' })
+    assert.equal(preview.hours, '')
+  }
+})

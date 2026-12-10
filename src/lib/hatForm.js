@@ -39,6 +39,19 @@ export const COUNTRIES = [
 ]
 
 export const HAT_TYPES = ['Full-time', 'Part-time', 'Freelance', 'Contract', 'One-Off'] // keep in sync
+export const INACTIVE_SCHEDULE_MODES = ['Full-time', 'Contract', 'One-Off']
+
+export function isScheduleActiveForMode(hatType) {
+  return !INACTIVE_SCHEDULE_MODES.includes(hatType)
+}
+
+export function inactiveScheduleNote(hatType) {
+  if (hatType === 'Full-time') return 'Schedule is inactive for Full-time mode — standard full-time commitment applies.'
+  if (hatType === 'Contract') return 'Schedule is inactive for Contract mode — schedule follows contract terms.'
+  if (hatType === 'One-Off') return 'Schedule is inactive for One-Off mode — single engagement with no weekly schedule.'
+  return `Schedule is inactive for ${hatType} mode.`
+}
+
 export const HIRING_DURATIONS = [
   '1 month',
   '3 months',
@@ -516,15 +529,17 @@ export function validateForm(form, ctx) {
     else if (label.length > CUSTOM_UNIT_MAX) errors.rateUnitCustom = `Keep the label to ${CUSTOM_UNIT_MAX} characters or fewer.`
   }
 
-  if (!Array.isArray(form.availableDays) || form.availableDays.length === 0) {
-    errors.availableDays = 'Choose at least one available day.'
-  }
+  if (isScheduleActiveForMode(form.hatType)) {
+    if (!Array.isArray(form.availableDays) || form.availableDays.length === 0) {
+      errors.availableDays = 'Choose at least one available day.'
+    }
 
-  if (!form.flexibleHours) {
-    if (!form.availableFrom) errors.availableFrom = 'Select a start time.'
-    if (!form.availableTo) errors.availableTo = 'Select an end time.'
-    if (form.availableFrom && form.availableTo && form.availableFrom === form.availableTo) {
-      errors.availableTo = "Start and end time can't be the same."
+    if (!form.flexibleHours) {
+      if (!form.availableFrom) errors.availableFrom = 'Select a start time.'
+      if (!form.availableTo) errors.availableTo = 'Select an end time.'
+      if (form.availableFrom && form.availableTo && form.availableFrom === form.availableTo) {
+        errors.availableTo = "Start and end time can't be the same."
+      }
     }
   }
 
@@ -659,10 +674,10 @@ export function buildPayload(form, { mode, role, media = null }) {
     motto: form.description.trim().slice(0, HAT_DESCRIPTION_MAX),
     job_requirements: form.requirements.trim(),
     availability: Boolean(form.available),
-    available_days: normalizeAvailableDays(form.availableDays),
+    available_days: isScheduleActiveForMode(form.hatType) ? normalizeAvailableDays(form.availableDays) : [...ALL_WEEKDAYS],
     // null clears the daily window on edit; the server keeps "absent" as "unchanged".
-    available_from: form.flexibleHours ? null : form.availableFrom || null,
-    available_to: form.flexibleHours ? null : form.availableTo || null,
+    available_from: isScheduleActiveForMode(form.hatType) && !form.flexibleHours ? form.availableFrom || null : null,
+    available_to: isScheduleActiveForMode(form.hatType) && !form.flexibleHours ? form.availableTo || null : null,
     engagement_status: statusForHatRole(role),
     engagement_type: normalizeEngagementType(form.engagementType),
     engagement_niche: (form.engagementNiche || '').trim() || null,
@@ -727,7 +742,7 @@ export function buildPreview(form, { role }) {
     verified: isVerifiedName(form.verifiedName),
     available: Boolean(form.available),
     openLabel: copy.openSwitch,
-    hours: hoursLine(form),
+    hours: isScheduleActiveForMode(form.hatType) ? hoursLine(form) : '',
     location: [form.city.trim(), country.name].filter(Boolean).join(', '),
     delivery: DELIVERY_OPTIONS.find((o) => o.value === form.deliveryMode)?.label || '',
     price: priceLine(form),
