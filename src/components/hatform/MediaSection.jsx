@@ -175,7 +175,7 @@ function MediaViewer({ item, index, onClose, onMakeCover }) {
   )
 }
 
-function MediaSection({ items, error, copy, rejected, announcement, onAddFiles, onRetry, onRemove, onMove, onMakeCover, onDismissRejected }) {
+function MediaSection({ items, error, copy, mediaRequired, rejected, announcement, onAddFiles, onRetry, onRemove, onMove, onMakeCover, onDismissRejected }) {
   const inputRef = useRef(null)
   const [viewKey, setViewKey] = useState(null)
   const [dragging, setDragging] = useState(false)
@@ -196,8 +196,14 @@ function MediaSection({ items, error, copy, rejected, announcement, onAddFiles, 
     onMove(key, delta)
   }
 
+  const required = typeof mediaRequired === 'boolean' ? mediaRequired : Boolean(copy.mediaRequired)
+  const mediaTitle = required ? 'Media · Required' : 'Media · Optional'
+  const mediaDescription = required
+    ? copy.mediaHint
+    : 'Optional for this engagement type. Add media only if helpful.'
+
   return (
-    <Section id="hat-section-media" title={copy.mediaRequired ? "Media * Required" : "Media · Optional"} description={copy.mediaHint}>
+    <Section id="hat-section-media" title={mediaTitle} description={mediaDescription}>
       <div
         onDragOver={(e) => {
           e.preventDefault()

@@ -4,8 +4,6 @@ import { COUNTRIES, DELIVERY_OPTIONS } from '../../lib/hatForm'
 import { Field, RadioCards, SelectBox, Section, inputClass } from './formParts'
 
 function LocationSection({ countryName, city, deliveryMode, errors, onChange }) {
-  const onSite = deliveryMode === 'Physical'
-
   return (
     <Section id="hat-section-location" title="Location & delivery">
       <RadioCards
@@ -36,7 +34,7 @@ function LocationSection({ countryName, city, deliveryMode, errors, onChange }) 
             </SelectBox>
           )}
         </Field>
-        <Field id="hat-city" label="City or area" optional={!onSite} error={errors.city}>
+        <Field id="hat-city" label="City or area" error={errors.city}>
           {(a11y) => (
             <input
               {...a11y}

@@ -17,10 +17,17 @@ function validForm(over = {}) {
   return {
     ...emptyForm(null),
     hatName: 'Weekend edit',
-    title: 'Video editor',
     category: 'Photography & Videography',
+    description: 'Clean weekend event editing',
+    requirements: 'Fast turnaround color-graded video edits for events and weddings.',
     amount: '25000',
     deliveryMode: 'Remote',
+    city: 'Abuja',
+    engagementNiche: 'Video editor',
+    engagementFields: {
+      price_per_project: '25000',
+      price_per_day: '15000',
+    },
     ...over,
   }
 }

@@ -7,6 +7,7 @@ import {
   ENGAGEMENT_TYPES,
   getEngagementSpec,
 } from '../../../shared/engagementTypes.js'
+import { HAT_TYPES, HIRING_DURATIONS } from '../../lib/hatForm'
 import { CharCount, Field, SelectBox, Section, inputClass } from './formParts'
 
 function EngagementTypesSection({
@@ -14,6 +15,8 @@ function EngagementTypesSection({
   engagementType,
   engagementNiche,
   engagementFields,
+  hatType,
+  hiringDuration,
   roleLocked = false,
   editing = false,
   errors = {},
@@ -21,6 +24,7 @@ function EngagementTypesSection({
   onTypeChange,
   onNicheChange,
   onFieldChange,
+  onChange,
 }) {
   const spec = getEngagementSpec(engagementStatus, engagementType)
   const [highlighted, setHighlighted] = useState(false)
@@ -35,7 +39,7 @@ function EngagementTypesSection({
   }
 
   return (
-    <Section id="hat-section-engagement" title="2 Engagement Types">
+    <Section id="hat-section-engagement" title="Engagement">
       <div className="space-y-4">
         <Field
           id="hat-engagement-status"
@@ -64,28 +68,67 @@ function EngagementTypesSection({
           )}
         </Field>
 
-        <Field id="hat-engagement-type" label="Engagement Type">
-          {(a11y) => (
-            <SelectBox
-              {...a11y}
-              value={spec.type}
-              onChange={(e) => {
-                const nextType = e.target.value
-                if (nextType === spec.type) {
-                  triggerHighlight()
-                  return
-                }
-                onTypeChange(nextType)
-              }}
-            >
-              {ENGAGEMENT_TYPES.map((typeName) => (
-                <option key={typeName} value={typeName}>
-                  {typeName}
-                </option>
-              ))}
-            </SelectBox>
-          )}
-        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field id="hat-engagement-type" label="Engagement Type">
+            {(a11y) => (
+              <SelectBox
+                {...a11y}
+                value={spec.type}
+                onChange={(e) => {
+                  const nextType = e.target.value
+                  if (nextType === spec.type) {
+                    triggerHighlight()
+                    return
+                  }
+                  onTypeChange(nextType)
+                }}
+              >
+                {ENGAGEMENT_TYPES.map((typeName) => (
+                  <option key={typeName} value={typeName}>
+                    {typeName}
+                  </option>
+                ))}
+              </SelectBox>
+            )}
+          </Field>
+
+          <Field id="hat-type" label="Mode" error={errors.hatType}>
+            {(a11y) => (
+              <SelectBox
+                {...a11y}
+                error={errors.hatType}
+                value={hatType}
+                onChange={(e) => onChange('hatType', e.target.value)}
+              >
+                {HAT_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </SelectBox>
+            )}
+          </Field>
+        </div>
+
+        {spec.status === 'Client' && hatType !== 'One-Off' && (
+          <Field id="hat-hiring-duration" label="Hiring duration" error={errors.hiringDuration}>
+            {(a11y) => (
+              <SelectBox
+                {...a11y}
+                error={errors.hiringDuration}
+                value={hiringDuration}
+                onChange={(e) => onChange('hiringDuration', e.target.value)}
+              >
+                <option value="">Choose duration…</option>
+                {HIRING_DURATIONS.map((duration) => (
+                  <option key={duration} value={duration}>
+                    {duration}
+                  </option>
+                ))}
+              </SelectBox>
+            )}
+          </Field>
+        )}
 
         <div
           id="hat-engagement-instruction"
@@ -101,8 +144,8 @@ function EngagementTypesSection({
       <div
         id="hat-engagement-fields-panel"
         data-highlighted={highlighted ? 'true' : 'false'}
-        className={`space-y-4 border-t-[1.5px] border-black/15 pt-4 transition-all ${
-          highlighted ? 'rounded-[14px] p-3 ring-2 ring-[#0A13E6] bg-[#0A13E6]/[0.03]' : ''
+        className={`space-y-4 border-t border-black/10 pt-4 transition-all ${
+          highlighted ? 'rounded-[14px] p-3 bg-[#0A13E6]/[0.07]' : ''
         }`}
       >
         <div className="min-w-0">
@@ -166,21 +209,6 @@ function EngagementTypesSection({
               </div>
             )
           })}
-        </div>
-
-        <div
-          id="hat-engagement-chombutar-stage"
-          className="rounded-[14px] border border-black/10 bg-[#F7F3EB]/70 px-3.5 py-3 text-[12px] text-black/75 space-y-1.5"
-        >
-          <p className="font-bold text-black/90">
-            When Chombutar comes in: <span className="font-medium">{spec.chombutarStage.whenComesIn}</span>
-          </p>
-          <ul className="list-disc pl-4 space-y-0.5 text-black/75">
-            {spec.chombutarStage.steps.map((step) => (
-              <li key={step}>{step}</li>
-            ))}
-          </ul>
-          <p className="font-semibold text-[#0A13E6]">{spec.chombutarStage.addedBenefit}</p>
         </div>
       </div>
     </Section>

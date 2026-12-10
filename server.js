@@ -5,16 +5,16 @@ import { extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getPool } from './api/_lib/db.js'
 
-import authHandler from './api/auth/index.js'
-import adminHandler from './api/admin/index.js'
-import escrowsHandler from './api/escrows/index.js'
-import escrowActionHandler from './api/escrows/[id]/[action].js'
-import hatsHandler from './api/hats/index.js'
-import hatByIdHandler from './api/hats/[id].js'
-import liveHandler from './api/live/index.js'
-import showroomHandler from './api/showroom/index.js'
-import userByUsernameHandler from './api/users/[username].js'
-import vibesHandler from './api/vibes/index.js'
+const handlerCache = new Map()
+async function loadHandler(key, loader) {
+  if (!handlerCache.has(key)) {
+    handlerCache.set(
+      key,
+      loader().then((mod) => mod.default),
+    )
+  }
+  return handlerCache.get(key)
+}
 
 if (!process.env.JWT_SECRET) {
   process.env.JWT_SECRET = crypto.randomBytes(32).toString('hex')
@@ -120,29 +120,53 @@ async function routeApi(req, res, pathname, url) {
 
   adaptResponseForIframeCookies(req, res)
 
-  if (pathname === '/api/auth') return authHandler(req, res)
-  if (pathname === '/api/admin') return adminHandler(req, res)
-  if (pathname === '/api/escrows') return escrowsHandler(req, res)
+  if (pathname === '/api/auth') {
+    const authHandler = await loadHandler('auth', () => import('./api/auth/index.js'))
+    return authHandler(req, res)
+  }
+  if (pathname === '/api/admin') {
+    const adminHandler = await loadHandler('admin', () => import('./api/admin/index.js'))
+    return adminHandler(req, res)
+  }
+  if (pathname === '/api/escrows') {
+    const escrowsHandler = await loadHandler('escrows', () => import('./api/escrows/index.js'))
+    return escrowsHandler(req, res)
+  }
   const escrowMatch = pathname.match(/^\/api\/escrows\/([^/]+)\/([^/]+)$/)
   if (escrowMatch) {
     req.query.id = decodeURIComponent(escrowMatch[1])
     req.query.action = decodeURIComponent(escrowMatch[2])
+    const escrowActionHandler = await loadHandler('escrowAction', () => import('./api/escrows/[id]/[action].js'))
     return escrowActionHandler(req, res)
   }
-  if (pathname === '/api/hats') return hatsHandler(req, res)
+  if (pathname === '/api/hats') {
+    const hatsHandler = await loadHandler('hats', () => import('./api/hats/index.js'))
+    return hatsHandler(req, res)
+  }
   const hatMatch = pathname.match(/^\/api\/hats\/([^/]+)$/)
   if (hatMatch) {
     req.query.id = decodeURIComponent(hatMatch[1])
+    const hatByIdHandler = await loadHandler('hatById', () => import('./api/hats/[id].js'))
     return hatByIdHandler(req, res)
   }
-  if (pathname === '/api/live') return liveHandler(req, res)
-  if (pathname === '/api/showroom') return showroomHandler(req, res)
+  if (pathname === '/api/live') {
+    const liveHandler = await loadHandler('live', () => import('./api/live/index.js'))
+    return liveHandler(req, res)
+  }
+  if (pathname === '/api/showroom') {
+    const showroomHandler = await loadHandler('showroom', () => import('./api/showroom/index.js'))
+    return showroomHandler(req, res)
+  }
   const userMatch = pathname.match(/^\/api\/users\/([^/]+)$/)
   if (userMatch) {
     req.query.username = decodeURIComponent(userMatch[1])
+    const userByUsernameHandler = await loadHandler('userByUsername', () => import('./api/users/[username].js'))
     return userByUsernameHandler(req, res)
   }
-  if (pathname === '/api/vibes') return vibesHandler(req, res)
+  if (pathname === '/api/vibes') {
+    const vibesHandler = await loadHandler('vibes', () => import('./api/vibes/index.js'))
+    return vibesHandler(req, res)
+  }
 
   res.statusCode = 404
   res.setHeader('Content-Type', 'application/json; charset=utf-8')
@@ -173,18 +197,18 @@ async function serveDistStatic(req, res, pathname) {
 }
 
 async function start() {
-  getPool().catch((err) => {
-    console.error('Background pool warm-up failed:', err)
-  })
-
   let vite = null
-  if (!isProd) {
-    const { createServer } = await import('vite')
-    vite = await createServer({
-      server: { middlewareMode: true, allowedHosts: true, hmr: false, ws: false },
-      appType: 'spa',
-    })
-  }
+  const vitePromise = !isProd
+    ? import('vite').then(({ createServer }) =>
+        createServer({
+          server: { middlewareMode: true, allowedHosts: true, hmr: false, ws: false },
+          appType: 'spa',
+        }),
+      ).then((instance) => {
+        vite = instance
+        return instance
+      })
+    : Promise.resolve(null)
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -196,8 +220,9 @@ async function start() {
         return
       }
 
-      if (vite) {
-        vite.middlewares(req, res, () => {
+      const activeVite = vite || (await vitePromise)
+      if (activeVite) {
+        activeVite.middlewares(req, res, () => {
           res.statusCode = 404
           res.end('Not found')
         })
@@ -215,8 +240,23 @@ async function start() {
     }
   })
 
+  server.on('error', (err) => {
+    console.error('Failed to bind server:', err)
+    process.exit(1)
+  })
+
   server.listen(port, host, () => {
     console.log(`ChombuTar listening on http://${host}:${port}`)
+    vitePromise
+      .catch(() => null)
+      .finally(() => {
+        const timer = setTimeout(() => {
+          getPool().catch((err) => {
+            console.error('Background pool warm-up failed:', err)
+          })
+        }, 250)
+        timer.unref?.()
+      })
   })
 
   const shutdown = async () => {
@@ -225,7 +265,8 @@ async function start() {
       new Promise((resolveClose) => server.close(resolveClose)),
       new Promise((resolveTimeout) => setTimeout(resolveTimeout, 1500)),
     ])
-    if (vite) await vite.close().catch(() => {})
+    const activeVite = vite || (await vitePromise.catch(() => null))
+    if (activeVite) await activeVite.close().catch(() => {})
     process.exit(0)
   }
   process.once('SIGTERM', shutdown)

@@ -401,10 +401,10 @@ export default function BentoCardDetailModal({ hat, escrow, showMedia = true, on
           </div>
         </div>
 
-        {showMedia && (
+        {showMedia && hasMedia && (
           <div className="modal-media bg-[#F5F3EF] min-h-[240px] border-y-[1.5px] border-black flex flex-col">
             <div className="relative flex-1 min-h-0 flex items-center justify-center">
-              {hasMedia && !activeMediaBroken ? (
+              {!activeMediaBroken ? (
                 activeMedia.type === 'video' ? (
                   <video
                     key={activeMedia.url}

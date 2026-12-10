@@ -54,14 +54,22 @@ export default function HatPreview({ open, onClose, preview, cover, owner }) {
         </p>
 
         <article className="overflow-hidden rounded-[20px] border-[1.5px] border-black bg-white shadow-sm">
-          <div className="relative aspect-[4/3] bg-[#F5F3EF]">
-            <Cover item={cover} />
-            <span className={`absolute top-2.5 left-2.5 ${pillBg} text-white text-[10px] font-bold tracking-widest uppercase px-2.5 py-1 rounded-full border-[1.5px] border-black`}>{preview.hatType}</span>
-            {preview.available && <span className="absolute top-2.5 right-2.5 w-2.5 h-2.5 rounded-full bg-[#16C784] border-[1.5px] border-white" title={preview.openLabel} />}
-            {uploadingCover && <span className="absolute bottom-2 left-2 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-semibold text-white">Still uploading</span>}
-          </div>
+          {cover && (
+            <div className="relative aspect-[4/3] bg-[#F5F3EF]">
+              <Cover item={cover} />
+              <span className={`absolute top-2.5 left-2.5 ${pillBg} text-white text-[10px] font-bold tracking-widest uppercase px-2.5 py-1 rounded-full border-[1.5px] border-black`}>{preview.hatType}</span>
+              {preview.available && <span className="absolute top-2.5 right-2.5 w-2.5 h-2.5 rounded-full bg-[#16C784] border-[1.5px] border-white" title={preview.openLabel} />}
+              {uploadingCover && <span className="absolute bottom-2 left-2 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-semibold text-white">Still uploading</span>}
+            </div>
+          )}
 
           <div className="p-3.5 space-y-2.5">
+            {!cover && (
+              <div className="flex items-center justify-between gap-2">
+                <span className={`${pillBg} text-white text-[10px] font-bold tracking-widest uppercase px-2.5 py-1 rounded-full border-[1.5px] border-black`}>{preview.hatType}</span>
+                {preview.available && <span className="w-2.5 h-2.5 rounded-full bg-[#16C784] border-[1.5px] border-black/15" title={preview.openLabel} />}
+              </div>
+            )}
             <UserIdentity
               user={owner}
               avatarClassName="w-11 h-11"

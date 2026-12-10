@@ -22,6 +22,7 @@ import {
   describeLoadError,
   describeSaveError,
   emptyForm,
+  fieldElementId,
   formSignature,
   hydrateForm,
   mediaSignature,
@@ -43,7 +44,7 @@ import HatPreview from './hatform/HatPreview'
 import { useHatMedia } from './hatform/useHatMedia'
 import useLeaveGuard from './hatform/useLeaveGuard'
 import { getUsernameLabel } from '../lib/profile.js'
-import { emptyEngagementFields, hatRoleForStatus, normalizeCardStatus, normalizeEngagementType, statusForHatRole } from '../../shared/engagementTypes.js'
+import { emptyEngagementFields, hatRoleForStatus, normalizeCardStatus, normalizeEngagementType, requiresMediaForEngagement, statusForHatRole } from '../../shared/engagementTypes.js'
 
 const idToField = Object.fromEntries(Object.entries(FIELD_IDS).map(([field, id]) => [id, field]))
 
@@ -53,7 +54,7 @@ function FormSkeleton() {
       <span className="sr-only">Loading your Hat…</span>
       <div className="h-12 w-2/3 rounded-[14px] bg-black/5 animate-pulse" />
       {[0, 1, 2].map((i) => (
-        <div key={i} className="h-40 rounded-[20px] border-[1.5px] border-black/10 bg-white animate-pulse" />
+        <div key={i} className="h-40 rounded-[20px] bg-white animate-pulse" />
       ))}
     </div>
   )
@@ -61,7 +62,7 @@ function FormSkeleton() {
 
 function LoadProblem({ message, sessionExpired, onRetry }) {
   return (
-    <div className="max-w-[680px] mx-auto rounded-[20px] border-[1.5px] border-black bg-white p-6 text-center space-y-4" role="alert">
+    <div className="max-w-[680px] mx-auto rounded-[20px] bg-white p-6 text-center space-y-4" role="alert">
       <h1 className="text-[18px] font-bold">Can't open this Hat</h1>
       <p className="text-[13px] font-medium text-black/65">{message}</p>
       <div className="flex flex-wrap justify-center gap-2">
@@ -205,18 +206,6 @@ function HatFormScreen({ editId, showcaseId = '' }) {
     setForm((f) => (f[name] === value ? f : { ...f, [name]: value }))
   }, [])
 
-  const handleHatRoleChange = useCallback((nextRole) => {
-    const safeRole = normalizeHatRole(nextRole)
-    const nextStatus = statusForHatRole(safeRole)
-    setChosenRole(safeRole)
-    setForm((f) => ({
-      ...f,
-      engagementStatus: nextStatus,
-      engagementNiche: '',
-      engagementFields: emptyEngagementFields(nextStatus, f.engagementType),
-    }))
-  }, [])
-
   const onEngagementStatusChange = useCallback((nextStatus) => {
     if (!canChooseRole) return
     const safeStatus = normalizeCardStatus(nextStatus)
@@ -270,16 +259,17 @@ function HatFormScreen({ editId, showcaseId = '' }) {
   const basicErrors = useMemo(
     () => ({
       hatName: visible.hatName,
-      title: visible.title,
       category: visible.category,
       categoryCustom: visible.categoryCustom,
-      hiringDuration: visible.hiringDuration,
+      description: visible.description,
       requirements: visible.requirements,
     }),
-    [visible.hatName, visible.title, visible.category, visible.categoryCustom, visible.hiringDuration, visible.requirements],
+    [visible.hatName, visible.category, visible.categoryCustom, visible.description, visible.requirements],
   )
   const engagementErrors = useMemo(() => {
     const out = {}
+    if (visible.hatType) out.hatType = visible.hatType
+    if (visible.hiringDuration) out.hiringDuration = visible.hiringDuration
     if (visible.engagementNiche) out.engagementNiche = visible.engagementNiche
     for (const [k, v] of Object.entries(visible)) {
       if (k.startsWith('engagement_')) out[k] = v
@@ -305,12 +295,18 @@ function HatFormScreen({ editId, showcaseId = '' }) {
 
   function onBlur(e) {
     const id = e.target?.id || ''
-    const field = idToField[id] || (id.startsWith('hat-delivery-') ? 'deliveryMode' : null)
+    const field =
+      idToField[id] ||
+      (id.startsWith('hat-delivery-')
+        ? 'deliveryMode'
+        : id.startsWith('hat-engagement-field-')
+          ? `engagement_${id.slice('hat-engagement-field-'.length)}`
+          : null)
     if (field) setTouched((t) => (t[field] ? t : { ...t, [field]: true }))
   }
 
   function focusField(field) {
-    const el = document.getElementById(FIELD_IDS[field])
+    const el = document.getElementById(fieldElementId(field))
     if (!el) return
     el.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
     el.focus({ preventScroll: true })
@@ -382,9 +378,9 @@ function HatFormScreen({ editId, showcaseId = '' }) {
   }
 
   // ── Render ─────────────────────────────────────────────────────────────
-  if (load.status === 'loading') return <><CompactPageHeader title={editing ? 'Edit Hat' : 'Create Hat'}/><FormSkeleton /></>
-  if (load.status === 'error') return <><CompactPageHeader title={editing ? 'Edit Hat' : 'Create Hat'}/><LoadProblem message={load.message} sessionExpired={load.sessionExpired} onRetry={() => setReloadKey((k) => k + 1)} /></>
-  if (load.status === 'forbidden') return <><CompactPageHeader title="Edit Hat"/><LoadProblem message="You can only edit your own Hats." /></>
+  if (load.status === 'loading') return <><CompactPageHeader title={editing ? 'Edit Hat' : 'Create Hat'} showSearch={false} /><FormSkeleton /></>
+  if (load.status === 'error') return <><CompactPageHeader title={editing ? 'Edit Hat' : 'Create Hat'} showSearch={false} /><LoadProblem message={load.message} sessionExpired={load.sessionExpired} onRetry={() => setReloadKey((k) => k + 1)} /></>
+  if (load.status === 'forbidden') return <><CompactPageHeader title="Edit Hat" showSearch={false} /><LoadProblem message="You can only edit your own Hats." /></>
 
   const uploading = media.stats.uploading > 0
   const submitLabel = submitting ? (editing ? 'Saving…' : 'Publishing…') : uploading ? 'Uploading media…' : editing ? 'Save Changes' : 'Publish Hat'
@@ -392,12 +388,7 @@ function HatFormScreen({ editId, showcaseId = '' }) {
 
   return (
     <div className="max-w-[680px] mx-auto">
-      <CompactPageHeader title={editing ? 'Edit Hat' : 'Create Hat'}/>
-      <div className="mb-4 flex justify-end">
-        <button type="button" onClick={() => setPreviewOpen(true)} aria-haspopup="dialog" className="tw-btn-ghost h-9 px-3.5 text-[12px] inline-flex items-center gap-1.5 shrink-0">
-          <Eye size={14} aria-hidden="true" /> Preview
-        </button>
-      </div>
+      <CompactPageHeader title={editing ? 'Edit Hat' : 'Create Hat'} showSearch={false} />
 
       {showcaseId && importStatus === 'loading' && <p role="status"
         className="mb-3 rounded-xl bg-blue-50 p-3 text-[12px]">
@@ -444,16 +435,11 @@ function HatFormScreen({ editId, showcaseId = '' }) {
           hatRole={hatRole}
           handle={getUsernameLabel(user)}
           roleLocked={editing || !newRole.canChoose}
-          canChooseRole={canChooseRole}
-          onRoleChange={handleHatRoleChange}
           hatName={form.hatName}
-          title={form.title}
           category={form.category}
           customCategory={form.customCategory}
           description={form.description}
           requirements={form.requirements}
-          hatType={form.hatType}
-          hiringDuration={form.hiringDuration}
           categories={categories}
           errors={basicErrors}
           onChange={setField}
@@ -464,6 +450,8 @@ function HatFormScreen({ editId, showcaseId = '' }) {
           engagementType={form.engagementType}
           engagementNiche={form.engagementNiche}
           engagementFields={form.engagementFields}
+          hatType={form.hatType}
+          hiringDuration={form.hiringDuration}
           roleLocked={editing || !newRole.canChoose}
           editing={editing}
           errors={engagementErrors}
@@ -471,20 +459,7 @@ function HatFormScreen({ editId, showcaseId = '' }) {
           onTypeChange={onEngagementTypeChange}
           onNicheChange={onEngagementNicheChange}
           onFieldChange={onEngagementFieldChange}
-        />
-
-        <MediaSection
-          items={media.items}
-          error={showAllErrors ? errors.media : undefined}
-          copy={copy}
-          rejected={media.rejected}
-          announcement={media.announcement}
-          onAddFiles={media.addFiles}
-          onRetry={media.retry}
-          onRemove={media.remove}
-          onMove={media.move}
-          onMakeCover={media.makeCover}
-          onDismissRejected={media.dismissRejected}
+          onChange={setField}
         />
 
         <PricingSection
@@ -515,11 +490,26 @@ function HatFormScreen({ editId, showcaseId = '' }) {
 
         <AvailabilityStatusSection copy={copy} available={form.available} onChange={setField} />
 
+        <MediaSection
+          items={media.items}
+          error={showAllErrors ? errors.media : undefined}
+          copy={copy}
+          mediaRequired={requiresMediaForEngagement(hatRole, form.engagementType)}
+          rejected={media.rejected}
+          announcement={media.announcement}
+          onAddFiles={media.addFiles}
+          onRetry={media.retry}
+          onRemove={media.remove}
+          onMove={media.move}
+          onMakeCover={media.makeCover}
+          onDismissRejected={media.dismissRejected}
+        />
+
         {!editing && (
           <FeedVisibilitySection visible={feedChoice.visible} priceMode={form.priceMode} onChange={setFeedChoice} disabled={submitting} />
         )}
 
-        <div className="sticky bottom-[60px] z-10 -mx-4 px-4 py-3 space-y-2 bg-[#F7F3EB]/95 backdrop-blur border-t-[1.5px] border-black md:static md:mx-0 md:px-0 md:pt-1 md:pb-6 md:bg-transparent md:border-0 md:backdrop-blur-none">
+        <div className="sticky bottom-[60px] z-10 -mx-4 px-4 py-3 space-y-2 bg-[#F7F3EB]/95 backdrop-blur border-t border-black/10 md:static md:mx-0 md:px-0 md:pt-1 md:pb-6 md:bg-transparent md:border-0 md:backdrop-blur-none">
           {submitError && (
             <div role="alert" className="rounded-[14px] border-[1.5px] border-red-300 bg-red-50 px-3.5 py-2.5 text-[13px] font-semibold text-red-700">
               {submitError.message}
@@ -537,8 +527,8 @@ function HatFormScreen({ editId, showcaseId = '' }) {
             <button type="button" onClick={() => requestLeave('/my-hats')} className="tw-btn-ghost hidden md:inline-flex items-center px-6">
               Cancel
             </button>
-            <button type="button" onClick={() => setPreviewOpen(true)} aria-haspopup="dialog" className="tw-btn-ghost md:hidden px-5">
-              Preview
+            <button type="button" onClick={() => setPreviewOpen(true)} aria-haspopup="dialog" className="tw-btn-ghost inline-flex items-center justify-center gap-1.5 px-5">
+              <Eye size={15} aria-hidden="true" /> Preview
             </button>
             <button type="submit" disabled={submitting || uploading} aria-busy={submitting} className="tw-btn-primary flex-1 md:flex-none md:px-10 disabled:opacity-60 disabled:hover:bg-[#0A13E6]">
               {submitLabel}

@@ -443,37 +443,59 @@ export function validateForm(form, ctx) {
   const copy = roleCopy(role)
   const currency = countryByName(form.countryName).currency
   const media = ctx.media || { ready: 0, uploading: 0, failed: 0 }
+  const engagementSpec = getEngagementSpec(statusForHatRole(role), form.engagementType)
+  const mediaRequired = engagementSpec.mediaRequired
 
-  const hatName = form.hatName.trim()
+  const hatName = (form.hatName || '').trim()
   if (!hatName) errors.hatName = 'Give this listing a name.'
   else if (hatName.length > HAT_NAME_MAX) errors.hatName = `Keep the name to ${HAT_NAME_MAX} characters or fewer.`
-
-  if ((form.requirements || '').length > 3000) errors.requirements='Full Hat details must be 3,000 characters or fewer.'
-
-  const title = form.title.trim()
-  if (!title) errors.title = 'Title is required.'
-  else if (title.length > HAT_TITLE_MAX) errors.title = `Keep the title to ${HAT_TITLE_MAX} characters or fewer.`
 
   if (!form.category) {
     errors.category = 'Choose a category.'
   } else if (form.category === OTHER_CATEGORY) {
-    const custom = form.customCategory.trim()
+    const custom = (form.customCategory || '').trim()
     if (custom.length < CUSTOM_CATEGORY_MIN) errors.categoryCustom = `Enter a category name (at least ${CUSTOM_CATEGORY_MIN} characters).`
     else if (custom.length > CUSTOM_CATEGORY_MAX) errors.categoryCustom = `Keep the category to ${CUSTOM_CATEGORY_MAX} characters or fewer.`
+  }
+
+  const description = (form.description || '').trim()
+  if (!description) errors.description = 'Enter a short tagline.'
+  else if (description.length > HAT_DESCRIPTION_MAX) errors.description = `Keep the tagline to ${HAT_DESCRIPTION_MAX} characters or fewer.`
+
+  const requirements = (form.requirements || '').trim()
+  if (!requirements) {
+    errors.requirements = role === 'client' ? 'Describe the job requirements.' : 'Describe what you offer under this service.'
+  } else if (requirements.length > 3000) {
+    errors.requirements = 'Full Hat details must be 3,000 characters or fewer.'
+  }
+
+  if (!HAT_TYPES.includes(form.hatType)) {
+    errors.hatType = 'Choose a mode.'
   }
 
   if (role === 'client' && form.hatType !== 'One-Off' && !HIRING_DURATIONS.includes(form.hiringDuration)) {
     errors.hiringDuration = 'Choose how long this hiring is expected to last.'
   }
 
-  if (role==='client' && form.hiringDuration==='Permanent job'
-    && ['Freelance','Contract'].includes(form.hatType)){
-    errors.hiringDuration='Permanent jobs require Full-time or Part-time. Select a limited term instead.'
+  if (role === 'client' && form.hiringDuration === 'Permanent job' && ['Freelance', 'Contract'].includes(form.hatType)) {
+    errors.hiringDuration = 'Permanent jobs require Full-time or Part-time. Select a limited term instead.'
   }
 
-  if (media.uploading > 0) errors.media = 'Wait for uploads to finish.'
-  else if (media.failed > 0) errors.media = 'Retry or remove the files that failed to upload.'
-  else if (copy.mediaRequired && media.ready === 0) errors.media = 'Add at least one photo, video or audio file. Talent Hats need media.'
+  const engagementNiche = (form.engagementNiche || '').trim()
+  if (!engagementNiche) {
+    errors.engagementNiche = engagementSpec.status === 'Client' ? 'Describe the niche you need.' : 'Describe your niche.'
+  } else if (engagementNiche.length > ENGAGEMENT_NICHE_MAX) {
+    errors.engagementNiche = `Keep your niche to ${ENGAGEMENT_NICHE_MAX} characters or fewer.`
+  }
+
+  for (const item of engagementSpec.fields) {
+    const val = String(form.engagementFields?.[item.key] || '').trim()
+    if (!val) {
+      errors[`engagement_${item.key}`] = `Enter ${item.label.toLowerCase()}.`
+    } else if (val.length > ENGAGEMENT_FIELD_MAX) {
+      errors[`engagement_${item.key}`] = `Keep ${item.label} to ${ENGAGEMENT_FIELD_MAX} characters or fewer.`
+    }
+  }
 
   if (form.priceMode === 'range') {
     const minMsg = amountError(form.priceMin, 'minimum', currency)
@@ -489,7 +511,7 @@ export function validateForm(form, ctx) {
   }
 
   if (form.rateUnit === 'custom') {
-    const label = form.rateUnitCustom.trim()
+    const label = (form.rateUnitCustom || '').trim()
     if (!label) errors.rateUnitCustom = 'Enter a label, like “per event”.'
     else if (label.length > CUSTOM_UNIT_MAX) errors.rateUnitCustom = `Keep the label to ${CUSTOM_UNIT_MAX} characters or fewer.`
   }
@@ -507,17 +529,12 @@ export function validateForm(form, ctx) {
   }
 
   if (!DELIVERY_MODES.includes(form.deliveryMode)) errors.deliveryMode = 'Choose how this will work.'
-  if (form.deliveryMode === 'Physical' && !form.city.trim()) errors.city = 'Location is required for on-site work.'
+  if (!(form.city || '').trim()) errors.city = 'Enter a city or area.'
 
-  if ((form.engagementNiche || '').length > ENGAGEMENT_NICHE_MAX) {
-    errors.engagementNiche = `Keep your niche to ${ENGAGEMENT_NICHE_MAX} characters or fewer.`
-  }
-  const engagementSpec = getEngagementSpec(statusForHatRole(role), form.engagementType)
-  for (const item of engagementSpec.fields) {
-    const val = form.engagementFields?.[item.key] || ''
-    if (val.length > ENGAGEMENT_FIELD_MAX) {
-      errors[`engagement_${item.key}`] = `Keep ${item.label} to ${ENGAGEMENT_FIELD_MAX} characters or fewer.`
-    }
+  if (media.uploading > 0) errors.media = 'Wait for uploads to finish.'
+  else if (media.failed > 0) errors.media = 'Retry or remove the files that failed to upload.'
+  else if (mediaRequired && media.ready === 0) {
+    errors.media = `Add at least one photo, video or audio file for ${engagementSpec.type}.`
   }
 
   return errors
@@ -526,10 +543,13 @@ export function validateForm(form, ctx) {
 // element id to focus for each error key
 export const FIELD_IDS = {
   hatName: 'hat-name',
-  title: 'hat-title',
   category: 'hat-category',
   categoryCustom: 'hat-category',
+  description: 'hat-description',
+  requirements: 'hat-requirements',
+  hatType: 'hat-type',
   hiringDuration: 'hat-hiring-duration',
+  engagementNiche: 'hat-engagement-niche',
   media: 'hat-media-add',
   amount: 'hat-amount',
   priceMin: 'hat-price-min',
@@ -540,15 +560,25 @@ export const FIELD_IDS = {
   availableTo: 'hat-available-to',
   deliveryMode: 'hat-delivery-0',
   city: 'hat-city',
-  engagementNiche: 'hat-engagement-niche',
+}
+
+export function fieldElementId(field) {
+  if (FIELD_IDS[field]) return FIELD_IDS[field]
+  if (String(field || '').startsWith('engagement_')) {
+    return `hat-engagement-field-${field.slice('engagement_'.length)}`
+  }
+  return ''
 }
 
 const SUMMARY_LABELS = {
   hatName: () => 'Name',
-  title: () => 'Title',
   category: () => 'Category',
   categoryCustom: () => 'Category',
+  description: () => 'Tagline',
+  requirements: (copy) => copy.requirementsLabel,
+  hatType: () => 'Mode',
   hiringDuration: () => 'Hiring duration',
+  engagementNiche: () => 'Niche',
   media: () => 'Media',
   amount: (copy) => (copy.priceNoun === 'budget' ? 'Budget' : 'Price'),
   priceMin: (copy) => (copy.priceNoun === 'budget' ? 'Budget' : 'Price'),
@@ -559,7 +589,6 @@ const SUMMARY_LABELS = {
   availableTo: () => 'Availability',
   deliveryMode: () => 'How this will work',
   city: () => 'Location',
-  engagementNiche: () => 'Niche',
 }
 
 /** [{ label, field }] — one row per section, pointing at its first failing field. */
@@ -568,7 +597,9 @@ export function summarizeErrors(errors, role) {
   const seen = new Set()
   const rows = []
   for (const field of Object.keys(errors)) {
-    const label = (SUMMARY_LABELS[field] || (() => field))(copy)
+    const label = field.startsWith('engagement_')
+      ? 'Engagement details'
+      : (SUMMARY_LABELS[field] || (() => field))(copy)
     if (seen.has(label)) continue
     seen.add(label)
     rows.push({ label, field })
@@ -606,11 +637,16 @@ function pricingFields(form) {
  * `role` is only sent on create, and the server treats it as a request to be
  * checked against the account, never as authority.
  */
+function derivedHatTitle(form) {
+  const raw = (form.engagementNiche || '').trim() || (form.title || '').trim() || (form.hatName || '').trim()
+  return raw.slice(0, HAT_TITLE_MAX)
+}
+
 export function buildPayload(form, { mode, role, media = null }) {
   const country = countryByName(form.countryName)
   const body = {
     hat_name: form.hatName.trim(),
-    hat_title: form.title.trim(),
+    hat_title: derivedHatTitle(form),
     category: finalCategory(form),
     skills: parseSkills(form.skills),
     hat_type: form.hatType,
@@ -682,7 +718,7 @@ export function buildPreview(form, { role }) {
     role: copy.role,
     listingLabel: copy.listingLabel,
     priceNoun: copy.priceNoun,
-    title: form.title.trim(),
+    title: derivedHatTitle(form),
     category: finalCategory(form),
     description: form.description.trim(),
     skills: parseSkills(form.skills),

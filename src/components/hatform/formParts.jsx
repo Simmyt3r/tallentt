@@ -10,7 +10,7 @@ export const inputClass = (error) =>
 
 export function Section({ id, title, description, children }) {
   return (
-    <section id={id} aria-labelledby={`${id}-title`} className="rounded-[20px] border-[1.5px] border-black bg-white p-4 md:p-5 space-y-4">
+    <section id={id} aria-labelledby={`${id}-title`} className="rounded-[20px] bg-white p-4 md:p-5 space-y-4">
       <div>
         <h2 id={`${id}-title`} className="text-[16px] font-bold tracking-tight">
           {title}

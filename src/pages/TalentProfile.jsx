@@ -208,9 +208,9 @@ export default function TalentProfile() {
       </button>
 
       <div className="bg-white rounded-[24px] border-[1.5px] border-black overflow-hidden shadow-[0_8px_24px_rgba(0,0,0,0.06)]">
-        <div className="relative aspect-[4/3] sm:aspect-[16/9] bg-[#F5F3EF]">
-          {current?.url ? (
-            current.type === 'video' ? (
+        {current?.url && (
+          <div className="relative aspect-[4/3] sm:aspect-[16/9] bg-[#F5F3EF]">
+            {current.type === 'video' ? (
               <video
                 src={cldVideo(current.url, { w: 1080 })}
                 poster={cldVideoPoster(current.url, { w: 1080, h: 810 })}
@@ -220,21 +220,17 @@ export default function TalentProfile() {
               />
             ) : (
               <img src={cldImage(current.url, { w: 1080, h: 810 })} alt="" className="w-full h-full object-cover" />
-            )
-          ) : (
-            <div className="w-full h-full flex items-center justify-center text-black/30 text-[13px] font-medium">
-              No media
+            )}
+            <div className="absolute top-3 right-3">
+              <AvailabilityBadge available={hat.availability} />
             </div>
-          )}
-          <div className="absolute top-3 right-3">
-            <AvailabilityBadge available={hat.availability} />
+            {current?.caption && (
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-4">
+                <p className="text-white text-[13px] font-medium leading-snug">{current.caption}</p>
+              </div>
+            )}
           </div>
-          {current?.caption && (
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-4">
-              <p className="text-white text-[13px] font-medium leading-snug">{current.caption}</p>
-            </div>
-          )}
-        </div>
+        )}
 
         {media.length > 1 && (
           <div className="flex gap-2 p-3 overflow-x-auto border-b-[1.5px] border-black/5">
@@ -272,6 +268,11 @@ export default function TalentProfile() {
         )}
 
         <div className="p-5 sm:p-6 space-y-4">
+          {!current?.url && (
+            <div className="flex justify-end">
+              <AvailabilityBadge available={hat.availability} />
+            </div>
+          )}
           <div className="flex items-start justify-between gap-3">
             <UserIdentity
               user={identityFromHat(hat)}

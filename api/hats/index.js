@@ -23,7 +23,7 @@ import {
   normalizeHiringDuration,
   resolveHatRole,
 } from '../_lib/hatFields.js'
-import { normalizeEngagementPayload } from '../../shared/engagementTypes.js'
+import { normalizeEngagementPayload, requiresMediaForEngagement } from '../../shared/engagementTypes.js'
 
 async function hasEngagementColumns(db = { query }) {
   try {
@@ -361,7 +361,10 @@ export default async function handler(req, res) {
         available_to,
       } = body
 
-      const title = String(hat_title ?? '').trim()
+      const engagement = normalizeEngagementPayload(body, { role })
+      if (!engagement.ok) return json(res, 400, { error: engagement.error })
+
+      const title = String(hat_title || engagement.value.engagement_niche || '').trim()
       if (!title || !category) {
         return json(res, 400, { error: 'A seeking title and category are required.' })
       }
@@ -387,8 +390,8 @@ export default async function handler(req, res) {
       if (delivery_mode && !DELIVERY_MODES.includes(delivery_mode)) {
         return json(res, 400, { error: 'Invalid delivery mode.' })
       }
-      if (role === 'talent' && (!media || media.length === 0)) {
-        return json(res, 400, { error: 'Portfolio media is required for Talent hats' })
+      if (requiresMediaForEngagement(role, engagement.value.engagement_type) && (!media || media.length === 0)) {
+        return json(res, 400, { error: `Portfolio media is required for ${engagement.value.engagement_type} Talent Hats.` })
       }
       if (role === 'talent') {
         const issue = showroomTextIssue({ title: [title, name].join(' '), motto: [motto,job_requirements].filter(Boolean).join('\n'), media })
@@ -411,8 +414,6 @@ export default async function handler(req, res) {
       if (!duration.ok) return json(res, 400, { error: duration.error })
       const days = normalizeAvailableDays(available_days)
       if (!days.ok) return json(res, 400, { error: days.error })
-      const engagement = normalizeEngagementPayload(body, { role })
-      if (!engagement.ok) return json(res, 400, { error: engagement.error })
 
       const verified = isVerifiedName(verified_name)
       const skillList = Array.isArray(skills) ? skills : []

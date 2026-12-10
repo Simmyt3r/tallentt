@@ -62,13 +62,10 @@ const CATEGORY_SPECS = Object.freeze({
     sides: {
       Talent: {
         instructiveText:
-          'Describe the paid work you offer, your price, and how long delivery takes, for clients to book you, with payment held in Chombutar escrow until delivery.',
+          'Describe the paid work you offer and your price, for clients to book you, with payment held in Chombutar escrow until delivery.',
         fields: [
           field('price_per_project', 'Price per Project', { visibility: 'private' }),
           field('price_per_day', 'Price per Day', { visibility: 'private' }),
-          field('availability', 'Availability'),
-          field('delivery_time', 'Delivery time'),
-          field('whats_included', 'What is included', { multiline: true }),
         ],
       },
       Client: {
@@ -284,12 +281,11 @@ const CATEGORY_SPECS = Object.freeze({
     sides: {
       Talent: {
         instructiveText:
-          'Describe what you teach, your price per session, and when you are available, for clients to book you, with sessions booked + paid through Chombutar.',
+          'Describe what you teach and your price per session, for clients to book you, with sessions booked + paid through Chombutar.',
         fields: [
           field('what_i_teach', 'What I teach', { multiline: true }),
           field('price_per_session', 'Price per session', { visibility: 'private' }),
           field('session_type', 'Session type'),
-          field('availability', 'Availability'),
         ],
       },
       Client: {
@@ -469,6 +465,18 @@ export function normalizeEngagementType(value) {
   return DEFAULT_ENGAGEMENT_TYPE
 }
 
+export const MEDIA_REQUIRED_ENGAGEMENT_TYPES = new Set([
+  'Paid Booking',
+  'Audition / Tryout',
+  'Exhibition / Showcase',
+])
+
+export function requiresMediaForEngagement(statusOrRole, type) {
+  const safeStatus = normalizeCardStatus(statusOrRole)
+  if (safeStatus !== 'Talent') return false
+  return MEDIA_REQUIRED_ENGAGEMENT_TYPES.has(normalizeEngagementType(type))
+}
+
 export function getEngagementSpec(status, type) {
   const safeStatus = normalizeCardStatus(status)
   const safeType = normalizeEngagementType(type)
@@ -481,6 +489,7 @@ export function getEngagementSpec(status, type) {
     nicheHeading: statusMeta.nicheHeading,
     nichePlaceholder: statusMeta.nichePlaceholder,
     type: safeType,
+    mediaRequired: requiresMediaForEngagement(safeStatus, safeType),
     peerOnly: category.peerOnly,
     peerNote: side.peerNote || '',
     instructiveText: side.instructiveText,

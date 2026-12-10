@@ -204,14 +204,15 @@ export default function MyHats() {
           {filteredHats.map((h) => (
             <li key={h.id} className="hover:bg-[#F5F3EF]/50 transition">
               <div className="flex flex-wrap items-center gap-3 sm:gap-4 p-4">
-                <div className="w-12 h-12 rounded-[12px] bg-[#F5F3EF] overflow-hidden shrink-0 border-[1.5px] border-black/10">
-                  {h.media?.[0]?.url &&
-                    (h.media[0].type === 'video' ? (
+                {h.media?.[0]?.url && (
+                  <div className="w-12 h-12 rounded-[12px] bg-[#F5F3EF] overflow-hidden shrink-0 border-[1.5px] border-black/10">
+                    {h.media[0].type === 'video' ? (
                       <img src={cldVideoPoster(h.media[0].url, { w: 96, h: 96 })} alt="" className="w-full h-full object-cover" />
                     ) : (
                       <img src={cldImage(h.media[0].url, { w: 96, h: 96 })} alt="" className="w-full h-full object-cover" />
-                    ))}
-                </div>
+                    )}
+                  </div>
+                )}
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold text-[14px] truncate">{h.hat_title}</p>
                   <p className="text-[12px] text-black/50">

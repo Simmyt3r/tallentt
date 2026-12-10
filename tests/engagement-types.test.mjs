@@ -113,7 +113,7 @@ test('emptyForm syncs default engagementStatus with account role and keeps input
   assert.equal(talentForm.engagementStatus, 'Talent')
   assert.equal(talentForm.engagementType, 'Paid Booking')
   assert.equal(talentForm.engagementNiche, '')
-  const expectedTalentKeys = ['price_per_project', 'price_per_day', 'availability', 'delivery_time', 'whats_included']
+  const expectedTalentKeys = ['price_per_project', 'price_per_day']
   assert.deepEqual(Object.keys(talentForm.engagementFields), expectedTalentKeys)
   for (const key of expectedTalentKeys) assert.equal(talentForm.engagementFields[key], '')
 
@@ -154,12 +154,12 @@ test('validateForm enforces niche and engagement field max lengths cleanly', () 
       deliveryMode: 'Remote',
       amount: '5000',
       engagementNiche: 'n'.repeat(161),
-      engagementFields: { ...emptyEngagementFields('Talent', 'Paid Booking'), availability: 'a'.repeat(501) },
+      engagementFields: { ...emptyEngagementFields('Talent', 'Paid Booking'), price_per_project: 'a'.repeat(501) },
     },
     { role: 'talent', media: { ready: 1, uploading: 0, failed: 0 } },
   )
   assert.match(errors.engagementNiche, /160/)
-  assert.match(errors.engagement_availability, /500/)
+  assert.match(errors.engagement_price_per_project, /500/)
 })
 
 test('API persists engagement fields, strips stale fields on update, and redacts private fields from non-owners', async () => {
@@ -294,8 +294,10 @@ test('Talent and Client copy, legacy hydration, and preview stay synchronized wi
     {
       ...emptyForm({ role: 'talent', country: 'Nigeria' }),
       hatName: 'Studio Session',
-      title: 'Mixing Engineer',
       category: 'Music & Audio',
+      description: 'Warm analog mix',
+      requirements: 'Full stem mixing and mastering',
+      city: 'Lagos',
       amount: '40000',
       deliveryMode: 'Remote',
       engagementNiche: 'Afrobeats Mixing & Mastering',
@@ -303,6 +305,88 @@ test('Talent and Client copy, legacy hydration, and preview stay synchronized wi
     { role: 'talent' },
   )
   assert.equal(preview.listingLabel, 'Offering')
+  assert.equal(preview.title, 'Afrobeats Mixing & Mastering')
   assert.equal(preview.engagement.status, 'Talent')
   assert.equal(preview.engagement.niche, 'Afrobeats Mixing & Mastering')
+})
+
+test('media requirement and mandatory fields sync with engagement type on frontend and API', async () => {
+  assert.equal(getEngagementSpec('Talent', 'Paid Booking').mediaRequired, true)
+  assert.equal(getEngagementSpec('Talent', 'Audition / Tryout').mediaRequired, true)
+  assert.equal(getEngagementSpec('Talent', 'Exhibition / Showcase').mediaRequired, true)
+  assert.equal(getEngagementSpec('Talent', 'Sponsorship').mediaRequired, false)
+  assert.equal(getEngagementSpec('Talent', 'Collaboration').mediaRequired, false)
+  assert.equal(getEngagementSpec('Talent', 'Hire').mediaRequired, false)
+  assert.equal(getEngagementSpec('Client', 'Paid Booking').mediaRequired, false)
+
+  // Missing mandatory fields are all flagged together
+  const missingErrors = validateForm(emptyForm({ role: 'talent', country: 'Nigeria' }), {
+    role: 'talent',
+    media: { ready: 0, uploading: 0, failed: 0 },
+  })
+  for (const key of [
+    'hatName',
+    'category',
+    'description',
+    'requirements',
+    'engagementNiche',
+    'engagement_price_per_project',
+    'engagement_price_per_day',
+    'media',
+    'amount',
+    'deliveryMode',
+    'city',
+  ]) {
+    assert.ok(missingErrors[key], `Expected mandatory validation error for ${key}`)
+  }
+
+  // Talent Sponsorship needs zero media and passes once fields are filled
+  const talentSponsorship = {
+    ...emptyForm({ role: 'talent', country: 'Nigeria', lga: 'Yaba' }),
+    hatName: 'Campus Tour Sponsor',
+    category: 'Performing Arts & Entertainment',
+    description: 'Live campus performance tour',
+    requirements: 'Looking for headline production sponsorship across three schools.',
+    deliveryMode: 'Physical',
+    amount: '100000',
+    engagementType: 'Sponsorship',
+    engagementNiche: 'Campus Music Tour',
+    engagementFields: {
+      amount_needed: '100000 NGN',
+      why_needed: 'Sound and stage lighting',
+      sponsor_gets: 'Stage branding and mentions',
+      duration: '1 month',
+    },
+  }
+  assert.deepEqual(
+    validateForm(talentSponsorship, { role: 'talent', media: { ready: 0, uploading: 0, failed: 0 } }),
+    {},
+  )
+
+  const talentId = randomUUID()
+  await pool.query(
+    `INSERT INTO users (id, full_name, username, email, password_hash, role)
+     VALUES ($1, 'Tour Talent', 'tourtalent', 'tourtalent@test.local', 'hash', 'talent')`,
+    [talentId],
+  )
+
+  // API allows Talent Sponsorship Hat without media and derives hat_title from engagement_niche
+  const sponsorshipRes = await runHandler(
+    hatsHandler,
+    'POST',
+    '/api/hats',
+    talentId,
+    buildPayload(talentSponsorship, { mode: 'create', role: 'talent', media: [] }),
+  )
+  assert.equal(sponsorshipRes.status, 201, JSON.stringify(sponsorshipRes.body))
+  assert.equal(sponsorshipRes.body.hat.hat_title, 'Campus Music Tour')
+  assert.deepEqual(sponsorshipRes.body.hat.media, [])
+
+  // API still requires media for Talent Paid Booking
+  const paidRes = await runHandler(hatsHandler, 'POST', '/api/hats', talentId, {
+    ...buildPayload(talentSponsorship, { mode: 'create', role: 'talent', media: [] }),
+    engagement_type: 'Paid Booking',
+  })
+  assert.equal(paidRes.status, 400)
+  assert.match(paidRes.body.error, /Portfolio media is required for Paid Booking Talent Hats/)
 })
