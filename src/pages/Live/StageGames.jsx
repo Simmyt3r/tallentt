@@ -1,7 +1,7 @@
 // Path: src/pages/Live/StageGames.jsx
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Crown, Flag, Gamepad2, Handshake, ShieldCheck, Timer } from 'lucide-react'
+import { Crown, Flag, Gamepad2, Handshake, ShieldCheck, Timer, X } from 'lucide-react'
 import CompactPageHeader from '../../components/CompactPageHeader.jsx'
 import { api } from '../../lib/api.js'
 import { useAuth } from '../../context/AuthContext.jsx'
@@ -39,7 +39,11 @@ function statusLabel(status, reason) {
   return `${base} · ${reason.replace(/_/g, ' ')}`
 }
 
-export default function StageGames() {
+export default function StageGames({
+  embedded = false,
+  onBackToChallenges = null,
+  onClosePopup = null,
+}) {
   const { matchId } = useParams()
   const navigate = useNavigate()
   const { user } = useAuth()
@@ -49,7 +53,6 @@ export default function StageGames() {
   const [detail, setDetail] = useState(null)
   const [selectedSquare, setSelectedSquare] = useState(null)
   const [promotion, setPromotion] = useState('q')
-  const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -191,15 +194,14 @@ export default function StageGames() {
     return map
   }, [selectedSquare, detail?.legal_moves])
 
-  const filteredMatches = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    if (!q) return matches
-    return matches.filter((m) =>
-      [m.game_name, m.white_username, m.black_username, m.status].some((v) =>
-        String(v || '').toLowerCase().includes(q),
-      ),
-    )
-  }, [matches, search])
+  function handleClosePage() {
+    if (onClosePopup) {
+      onClosePopup()
+      return
+    }
+    if (window.history.length > 1) navigate(-1)
+    else navigate('/live/competitions')
+  }
 
   if (matchId) {
     const match = detail?.match
@@ -216,11 +218,22 @@ export default function StageGames() {
       <main className="mx-auto max-w-[980px] space-y-5 pb-10">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link to="/stage/games" className="text-[12px] font-semibold text-[#0A13E6]">
-            ← Stage Game Challenges
+            ← Game Challenge
           </Link>
-          <span className="text-[12px] font-bold text-[#111837]">
-            {match ? `${match.game_name} · ${statusLabel(match.status, match.result_reason)}` : 'Match'}
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="text-[12px] font-bold text-[#111837]">
+              {match ? `${match.game_name} · ${statusLabel(match.status, match.result_reason)}` : 'Match'}
+            </span>
+            <button
+              type="button"
+              onClick={handleClosePage}
+              aria-label="Close match"
+              title="Close"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-black/15 bg-white text-black hover:border-black hover:bg-black hover:text-white transition-colors"
+            >
+              <X size={16} />
+            </button>
+          </div>
         </div>
 
         {error && <p role="alert" className="rounded-xl bg-red-50 p-3.5 text-[12px] text-red-700">{error}</p>}
@@ -502,22 +515,35 @@ export default function StageGames() {
   }
 
   return (
-    <main className="mx-auto max-w-[980px] space-y-5 pb-10">
-      <CompactPageHeader
-        title="Stage Game Challenges"
-        icon={Gamepad2}
-        searchValue={search}
-        onSearchChange={setSearch}
-        searchPlaceholder="Search Chess or Draughts matches…"
-        searchLabel="Search Stage game matches"
-      />
+    <main className={embedded ? 'space-y-5' : 'mx-auto max-w-[980px] space-y-5 pb-10'}>
+      {!embedded && (
+        <CompactPageHeader
+          title="Game Challenge"
+          icon={Gamepad2}
+          showSearch={false}
+          rightSlot={
+            <button
+              type="button"
+              onClick={handleClosePage}
+              aria-label="Close Game Challenge"
+              title="Close"
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-black/15 bg-white text-black hover:border-black hover:bg-black hover:text-white transition-colors"
+            >
+              <X size={17} />
+            </button>
+          }
+        />
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3 text-[12px] font-semibold">
-        <Link to="/live/competitions" className="text-[#0A13E6] hover:underline">
-          ← Stage Competitions
-        </Link>
-        <Link to="/vault" className="text-[#0A13E6] hover:underline">
-          My Vault &amp; Hall of Fame →
-        </Link>
+        {onBackToChallenges ? (
+          <button type="button" onClick={onBackToChallenges} className="text-[#0A13E6] hover:underline">
+            ← Stage Challenge
+          </button>
+        ) : (
+          <Link to="/live/competitions" className="text-[#0A13E6] hover:underline">
+            ← Stage Challenge
+          </Link>
+        )}
       </div>
 
       {error && <p role="alert" className="rounded-xl bg-red-50 p-3.5 text-[12px] text-red-700">{error}</p>}
@@ -669,13 +695,13 @@ export default function StageGames() {
       <section className="space-y-3">
         <h2 className="text-[15px] font-black text-[#111837]">Matches</h2>
         {loading && <p className="text-[12px] text-black/50">Loading matches…</p>}
-        {!loading && filteredMatches.length === 0 && (
+        {!loading && matches.length === 0 && (
           <p className="rounded-xl border border-black/10 bg-white p-5 text-[12px] text-black/50">
             No Stage game matches yet.
           </p>
         )}
         <div className="grid gap-3 sm:grid-cols-2">
-          {filteredMatches.map((m) => (
+          {matches.map((m) => (
             <Link
               key={m.id}
               to={`/stage/games/${m.id}`}

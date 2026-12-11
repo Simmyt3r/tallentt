@@ -1,11 +1,11 @@
 // Path: src/components/hatform/LocationSection.jsx
 import { memo } from 'react'
-import { COUNTRIES, DELIVERY_OPTIONS } from '../../lib/hatForm'
-import { Field, RadioCards, SelectBox, Section, inputClass } from './formParts'
+import { DELIVERY_OPTIONS } from '../../lib/hatForm'
+import { RadioCards, Section } from './formParts'
 
-function LocationSection({ countryName, city, deliveryMode, errors, onChange }) {
+function LocationSection({ deliveryMode, errors, onChange }) {
   return (
-    <Section id="hat-section-location" title="Location & delivery">
+    <Section id="hat-section-location" title="Delivery mode">
       <RadioCards
         name="hat-delivery"
         idPrefix="hat-delivery"
@@ -21,33 +21,6 @@ function LocationSection({ countryName, city, deliveryMode, errors, onChange }) 
           {errors.deliveryMode}
         </p>
       )}
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field id="hat-country" label="Country">
-          {(a11y) => (
-            <SelectBox {...a11y} value={countryName} onChange={(e) => onChange('countryName', e.target.value)}>
-              {COUNTRIES.map((c) => (
-                <option key={c.name} value={c.name}>
-                  {c.flag} {c.name}
-                </option>
-              ))}
-            </SelectBox>
-          )}
-        </Field>
-        <Field id="hat-city" label="City or area" error={errors.city}>
-          {(a11y) => (
-            <input
-              {...a11y}
-              type="text"
-              className={inputClass(errors.city)}
-              value={city}
-              placeholder="e.g. Wuse 2, Abuja"
-              autoComplete="address-level2"
-              onChange={(e) => onChange('city', e.target.value)}
-            />
-          )}
-        </Field>
-      </div>
     </Section>
   )
 }

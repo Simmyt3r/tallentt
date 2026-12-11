@@ -14,7 +14,18 @@ import {
   normalizeEngagementPayload,
   publicEngagementSummary,
 } from '../shared/engagementTypes.js'
-import { buildPayload, buildPreview, emptyForm, hydrateForm, roleCopy, validateForm } from '../src/lib/hatForm.js'
+import {
+  allowedRateUnitsForMode,
+  buildPayload,
+  buildPreview,
+  emptyForm,
+  hydrateForm,
+  inactiveScheduleNote,
+  pricingSyncForNiche,
+  roleCopy,
+  syncRateUnitForMode,
+  validateForm,
+} from '../src/lib/hatForm.js'
 
 let database, pool, signSession, hatsHandler, hatHandler
 
@@ -92,7 +103,11 @@ test('spec defines all 11 categories x 2 statuses with compliant copy and zero f
         assert.ok(!forbiddenCopy.test(step), `${status}/${type} step contains forbidden terms: ${step}`)
         assert.ok(!digits.test(step), `${status}/${type} step contains digits: ${step}`)
       }
-      assert.ok(spec.fields.length >= 2, `${status}/${type} missing fields`)
+      if (status === 'Talent' && type === 'Paid Booking') {
+        assert.equal(spec.fields.length, 0, 'Paid Booking Talent removes duplicate Price per Project / Price per Day fields')
+      } else {
+        assert.ok(spec.fields.length >= 2, `${status}/${type} missing fields`)
+      }
       for (const f of spec.fields) {
         assert.ok(!forbiddenCopy.test(f.label), `${status}/${type} field label forbidden: ${f.label}`)
         assert.ok(!forbiddenCopy.test(f.placeholder), `${status}/${type} placeholder forbidden: ${f.placeholder}`)
@@ -113,9 +128,8 @@ test('emptyForm syncs default engagementStatus with account role and keeps input
   assert.equal(talentForm.engagementStatus, 'Talent')
   assert.equal(talentForm.engagementType, 'Paid Booking')
   assert.equal(talentForm.engagementNiche, '')
-  const expectedTalentKeys = ['price_per_project', 'price_per_day']
+  const expectedTalentKeys = []
   assert.deepEqual(Object.keys(talentForm.engagementFields), expectedTalentKeys)
-  for (const key of expectedTalentKeys) assert.equal(talentForm.engagementFields[key], '')
 
   const clientForm = emptyForm({ role: 'client', country: 'Nigeria', lga: 'Lagos' })
   assert.equal(clientForm.engagementStatus, 'Client')
@@ -153,13 +167,14 @@ test('validateForm enforces niche and engagement field max lengths cleanly', () 
       category: 'Film',
       deliveryMode: 'Remote',
       amount: '5000',
+      engagementType: 'Sponsorship',
       engagementNiche: 'n'.repeat(161),
-      engagementFields: { ...emptyEngagementFields('Talent', 'Paid Booking'), price_per_project: 'a'.repeat(501) },
+      engagementFields: { ...emptyEngagementFields('Talent', 'Sponsorship'), amount_needed: 'a'.repeat(501) },
     },
     { role: 'talent', media: { ready: 1, uploading: 0, failed: 0 } },
   )
   assert.match(errors.engagementNiche, /160/)
-  assert.match(errors.engagement_price_per_project, /500/)
+  assert.match(errors.engagement_amount_needed, /500/)
 })
 
 test('API persists engagement fields, strips stale fields on update, and redacts private fields from non-owners', async () => {
@@ -306,6 +321,7 @@ test('Talent and Client copy, legacy hydration, and preview stay synchronized wi
   )
   assert.equal(preview.listingLabel, 'Offering')
   assert.equal(preview.title, 'Afrobeats Mixing & Mastering')
+  assert.equal(preview.location, 'Lagos')
   assert.equal(preview.engagement.status, 'Talent')
   assert.equal(preview.engagement.niche, 'Afrobeats Mixing & Mastering')
 })
@@ -328,10 +344,7 @@ test('media requirement and mandatory fields sync with engagement type on fronte
     'hatName',
     'category',
     'description',
-    'requirements',
     'engagementNiche',
-    'engagement_price_per_project',
-    'engagement_price_per_day',
     'media',
     'amount',
     'deliveryMode',
@@ -339,6 +352,7 @@ test('media requirement and mandatory fields sync with engagement type on fronte
   ]) {
     assert.ok(missingErrors[key], `Expected mandatory validation error for ${key}`)
   }
+  assert.equal(missingErrors.requirements, undefined)
 
   // Talent Sponsorship needs zero media and passes once fields are filled
   const talentSponsorship = {
@@ -431,6 +445,7 @@ test('Schedule skips validation and clears custom schedule when Mode is Full-tim
   for (const mode of ['Full-time', 'Contract', 'One-Off']) {
     const errors = validateForm({ ...base, hatType: mode }, { role: 'talent', media: { ready: 0, uploading: 0, failed: 0 } })
     assert.deepEqual(errors, {})
+    assert.match(inactiveScheduleNote(mode), new RegExp(`Schedule is inactive for ${mode} engagement type`))
     const payload = buildPayload({ ...base, hatType: mode }, { mode: 'create', role: 'talent', media: [] })
     assert.deepEqual(payload.available_days, ALL_WEEKDAYS)
     assert.equal(payload.available_from, null)
@@ -438,4 +453,47 @@ test('Schedule skips validation and clears custom schedule when Mode is Full-tim
     const preview = buildPreview({ ...base, hatType: mode }, { role: 'talent' })
     assert.equal(preview.hours, '')
   }
+})
+
+test('Pricing and Rate unit synchronize cleanly with Niche and Engagement type', async () => {
+  assert.deepEqual(pricingSyncForNiche('Paid Booking'), { type: 'Paid Booking', priceActive: true, priceTypeActive: true })
+  assert.deepEqual(pricingSyncForNiche('Post a Challenge'), { type: 'Post a Challenge', priceActive: true, priceTypeActive: false })
+  assert.deepEqual(pricingSyncForNiche('Volunteer / Exposure'), { type: 'Volunteer / Exposure', priceActive: false, priceTypeActive: false })
+  assert.deepEqual(pricingSyncForNiche('Collaboration'), { type: 'Collaboration', priceActive: false, priceTypeActive: false })
+  assert.deepEqual(pricingSyncForNiche('Audition / Tryout'), { type: 'Audition / Tryout', priceActive: false, priceTypeActive: false })
+
+  assert.deepEqual(allowedRateUnitsForMode('Full-time').map((u) => u.value), ['month', 'year'])
+  assert.equal(syncRateUnitForMode('Full-time', 'hr'), 'month')
+  assert.equal(syncRateUnitForMode('One-Off', 'year'), 'hr')
+
+  const volunteer = {
+    ...emptyForm({ role: 'talent', country: 'Nigeria', lga: 'Abuja' }),
+    hatName: 'Community Mentor',
+    category: 'Education & Training',
+    description: 'Free weekend tutoring',
+    deliveryMode: 'Remote',
+    engagementType: 'Volunteer / Exposure',
+    engagementNiche: 'Math tutoring',
+    engagementFields: {
+      what_i_offer: 'Algebra coaching',
+      what_i_want_to_gain: 'Verified teaching proof',
+      hours_available: '4 hours per week',
+    },
+  }
+  assert.deepEqual(validateForm(volunteer, { role: 'talent', media: { ready: 0, uploading: 0, failed: 0 } }), {})
+  const payload = buildPayload(volunteer, { mode: 'create', role: 'talent', media: [] })
+  assert.equal(payload.rate, null)
+  assert.equal(payload.price_min, null)
+  assert.equal(payload.price_max, null)
+  assert.equal(payload.rate_unit, null)
+
+  const talentId = randomUUID()
+  await pool.query(
+    `INSERT INTO users (id, full_name, username, email, password_hash, role)
+     VALUES ($1, 'Vol Talent', 'voltalent', 'voltalent@test.local', 'hash', 'talent')`,
+    [talentId],
+  )
+  const createRes = await runHandler(hatsHandler, 'POST', '/api/hats', talentId, payload)
+  assert.equal(createRes.status, 201, JSON.stringify(createRes.body))
+  assert.equal(createRes.body.hat.rate, null)
 })

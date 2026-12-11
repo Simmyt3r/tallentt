@@ -398,7 +398,7 @@ export default async function handler(req, res) {
         if (issue) return json(res, 422, { error: issue, code: 'SHOWROOM_TEXT_REJECTED' })
       }
 
-      const pricing = normalizePricing(body)
+      const pricing = normalizePricing(body, { engagementType: engagement.value.engagement_type })
       if (!pricing.ok) return json(res, 400, { error: pricing.error })
       if (body.feed_visible !== undefined && typeof body.feed_visible !== 'boolean') {
         return json(res, 400, { error: 'feed_visible must be true or false.' })

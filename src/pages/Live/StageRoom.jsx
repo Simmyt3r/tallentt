@@ -30,6 +30,7 @@ import {
   Volume2,
   VolumeX,
   Wifi,
+  X,
 } from 'lucide-react'
 import { api } from '../../lib/api'
 import { useAuth } from '../../context/AuthContext'
@@ -1047,9 +1048,28 @@ export default function StageRoom() {
       ? ({loading:'Loading Live video…',reconnecting:'Waiting for the broadcaster’s connection…',error:'Video playback failed. Try rejoining Live.',ended:'Live has ended.'}[playbackState]||'')
       : playbackMessage(playbackState)
 
+  const closeLiveRoom = () => {
+    if (window.history.length > 1) navigate(-1)
+    else navigate('/live')
+  }
+
   return (
     <div className="max-w-[780px] mx-auto space-y-4 pb-10 min-w-0" ref={shellRef}>
-      <CompactPageHeader title={room.title || 'Live Room'}/>
+      <CompactPageHeader
+        title={room.title || 'Live Room'}
+        showSearch={false}
+        rightSlot={
+          <button
+            type="button"
+            onClick={closeLiveRoom}
+            aria-label="Close Live room"
+            title="Close"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-black/15 bg-white text-black hover:border-black hover:bg-black hover:text-white transition-colors"
+          >
+            <X size={17} />
+          </button>
+        }
+      />
       <div className="flex items-center gap-3 min-w-0">
         <Link to="/live" aria-label="Back to Live" className="w-9 h-9 shrink-0 rounded-full border-[1.5px] border-black grid place-items-center"><ArrowLeft size={15} /></Link>
         <div className="min-w-0 flex-1 text-[11px] font-semibold text-black/45 truncate">{room.category}</div>

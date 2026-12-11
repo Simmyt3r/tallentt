@@ -219,9 +219,11 @@ export default function MyHats() {
                     <UserIdentity user={identityFromHat(h)} layout="inline" showAvatar={false} nameClassName="font-semibold text-black/70" usernameClassName="font-semibold text-black/50" /> · {h.category} · {h.role}
                   </p>
                 </div>
-                <span className="text-[13px] font-bold">
-                  ₦{(h.price_type === 'range' ? h.price_min : h.rate || 0).toLocaleString()}
-                </span>
+                {(h.rate != null || h.price_min != null) && (
+                  <span className="text-[13px] font-bold">
+                    ₦{(h.price_type === 'range' ? h.price_min : h.rate || 0).toLocaleString()}
+                  </span>
+                )}
                 <button type="button" onClick={() => setStylingHat(h)} aria-label="Customize Hat appearance"
                   className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-black/15 text-black/60 hover:border-black hover:text-black">
                   <Paintbrush size={14}/>

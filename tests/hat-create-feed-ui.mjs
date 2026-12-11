@@ -40,7 +40,6 @@ try {
       await page.locator('#hat-name').fill('Event photos')
       await page.locator('#hat-category').fill('Film')
       await page.locator('#hat-description').fill('Full-day event photographer')
-      await page.locator('#hat-requirements').fill('On-site event photography and edited deliverables within 48 hours.')
       await page.locator('#hat-hiring-duration').selectOption('6 months')
       await page.locator('#hat-engagement-niche').fill('Event Photographer')
       await page.locator('#hat-engagement-field-budget').fill('10000')

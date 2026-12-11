@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import Hls from 'hls.js'
-import { Camera, Focus, Gavel, Radio, ShieldCheck, Trophy, UserPlus, Users, Wifi } from 'lucide-react'
+import { Camera, Focus, Gavel, Radio, ShieldCheck, Trophy, UserPlus, Users, Wifi, X } from 'lucide-react'
 import { api } from '../../lib/api.js'
 import { useAuth } from '../../context/AuthContext.jsx'
 import UserIdentity from '../../components/UserIdentity.jsx'
@@ -57,6 +57,7 @@ function LiveVideo({ src, quality }) {
 
 export default function StageCompetitionRoom() {
   const { id } = useParams()
+  const navigate = useNavigate()
   const { user } = useAuth()
   const [data, setData] = useState(null)
   const [streams, setStreams] = useState([])
@@ -199,9 +200,29 @@ export default function StageCompetitionRoom() {
   const focusedCamera = cameras.find((c) => c.id === contest.focused_camera_id) || null
   const pendingInvitesForMe = my_invitations.filter((inv) => inv.status === 'pending')
 
+  const closeRoom = () => {
+    if (window.history.length > 1) navigate(-1)
+    else navigate('/live/competitions')
+  }
+
   return (
     <main className="mx-auto max-w-[1080px] space-y-5 pb-12">
-      <CompactPageHeader title={contest.title || 'Stage Competition'} icon={Trophy} />
+      <CompactPageHeader
+        title={contest.title || 'Stage Competition'}
+        icon={Trophy}
+        showSearch={false}
+        rightSlot={
+          <button
+            type="button"
+            onClick={closeRoom}
+            aria-label="Close Stage competition"
+            title="Close"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-black/15 bg-white text-black hover:border-black hover:bg-black hover:text-white transition-colors"
+          >
+            <X size={17} />
+          </button>
+        }
+      />
       <Link to="/live/competitions" className="inline-flex min-h-9 items-center text-[11px] font-bold text-[#0A13E6]">
         ← All Stage Competitions
       </Link>

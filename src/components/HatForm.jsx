@@ -29,6 +29,7 @@ import {
   normalizeHatRole,
   roleCopy,
   summarizeErrors,
+  syncRateUnitForMode,
   validateForm,
 } from '../lib/hatForm'
 import Dialog from './hatform/Dialog'
@@ -43,8 +44,7 @@ import FeedVisibilitySection from './hatform/FeedVisibilitySection'
 import HatPreview from './hatform/HatPreview'
 import { useHatMedia } from './hatform/useHatMedia'
 import useLeaveGuard from './hatform/useLeaveGuard'
-import { getUsernameLabel } from '../lib/profile.js'
-import { emptyEngagementFields, hatRoleForStatus, normalizeCardStatus, normalizeEngagementType, requiresMediaForEngagement, statusForHatRole } from '../../shared/engagementTypes.js'
+import { allowsPriceRangeForEngagement, emptyEngagementFields, hatRoleForStatus, normalizeCardStatus, normalizeEngagementType, requiresMediaForEngagement, statusForHatRole } from '../../shared/engagementTypes.js'
 
 const idToField = Object.fromEntries(Object.entries(FIELD_IDS).map(([field, id]) => [id, field]))
 
@@ -203,6 +203,14 @@ function HatFormScreen({ editId, showcaseId = '' }) {
   const setField = useCallback((name, value) => {
     // A new price type needs a fresh publication choice and fee confirmation.
     if (name === 'priceMode') setFeedChoice({ visible: false, confirmed: false })
+    if (name === 'hatType') {
+      setForm((f) => {
+        const nextUnit = syncRateUnitForMode(value, f.rateUnit)
+        if (f.hatType === value && f.rateUnit === nextUnit) return f
+        return { ...f, hatType: value, rateUnit: nextUnit }
+      })
+      return
+    }
     setForm((f) => (f[name] === value ? f : { ...f, [name]: value }))
   }, [])
 
@@ -221,12 +229,15 @@ function HatFormScreen({ editId, showcaseId = '' }) {
   const onEngagementTypeChange = useCallback((nextType) => {
     const safeType = normalizeEngagementType(nextType)
     const syncedStatus = statusForHatRole(hatRole)
+    const allowRange = allowsPriceRangeForEngagement(safeType)
+    if (!allowRange) setFeedChoice({ visible: false, confirmed: false })
     setForm((f) => ({
       ...f,
       engagementStatus: syncedStatus,
       engagementType: safeType,
       engagementNiche: '',
       engagementFields: emptyEngagementFields(syncedStatus, safeType),
+      priceMode: allowRange ? f.priceMode : 'fixed',
     }))
   }, [hatRole])
 
@@ -258,16 +269,16 @@ function HatFormScreen({ editId, showcaseId = '' }) {
 
   const basicErrors = useMemo(
     () => ({
-      hatName: visible.hatName,
-      category: visible.category,
-      categoryCustom: visible.categoryCustom,
       description: visible.description,
-      requirements: visible.requirements,
     }),
-    [visible.hatName, visible.category, visible.categoryCustom, visible.description, visible.requirements],
+    [visible.description],
   )
   const engagementErrors = useMemo(() => {
     const out = {}
+    if (visible.hatName) out.hatName = visible.hatName
+    if (visible.city) out.city = visible.city
+    if (visible.category) out.category = visible.category
+    if (visible.categoryCustom) out.categoryCustom = visible.categoryCustom
     if (visible.hatType) out.hatType = visible.hatType
     if (visible.hiringDuration) out.hiringDuration = visible.hiringDuration
     if (visible.engagementNiche) out.engagementNiche = visible.engagementNiche
@@ -289,7 +300,7 @@ function HatFormScreen({ editId, showcaseId = '' }) {
     () => ({ availableDays: visible.availableDays, availableFrom: visible.availableFrom, availableTo: visible.availableTo }),
     [visible.availableDays, visible.availableFrom, visible.availableTo],
   )
-  const locationErrors = useMemo(() => ({ deliveryMode: visible.deliveryMode, city: visible.city }), [visible.deliveryMode, visible.city])
+  const locationErrors = useMemo(() => ({ deliveryMode: visible.deliveryMode }), [visible.deliveryMode])
 
   const summary = useMemo(() => (showAllErrors ? summarizeErrors(errors, hatRole) : []), [showAllErrors, errors, hatRole])
 
@@ -412,7 +423,7 @@ function HatFormScreen({ editId, showcaseId = '' }) {
           // Enter in a text box shouldn't publish by accident; the Publish button does that.
           if (e.key === 'Enter' && e.target instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit'].includes(e.target.type)) e.preventDefault()
         }}
-        className="space-y-4 pb-28 md:pb-24"
+        className="space-y-4 pb-[64px] md:pb-[52px]"
         aria-label={editing ? 'Edit Hat' : 'Create Hat'}
       >
         {summary.length > 0 && (
@@ -431,21 +442,21 @@ function HatFormScreen({ editId, showcaseId = '' }) {
         )}
 
         <BasicInfoSection
+          user={user}
           copy={copy}
-          hatRole={hatRole}
-          handle={getUsernameLabel(user)}
-          roleLocked={editing || !newRole.canChoose}
-          hatName={form.hatName}
-          category={form.category}
-          customCategory={form.customCategory}
           description={form.description}
-          requirements={form.requirements}
-          categories={categories}
           errors={basicErrors}
           onChange={setField}
         />
 
         <EngagementTypesSection
+          copy={copy}
+          hatName={form.hatName}
+          category={form.category}
+          customCategory={form.customCategory}
+          categories={categories}
+          countryName={form.countryName}
+          city={form.city}
           engagementStatus={statusForHatRole(hatRole)}
           engagementType={form.engagementType}
           engagementNiche={form.engagementNiche}
@@ -465,6 +476,8 @@ function HatFormScreen({ editId, showcaseId = '' }) {
         <PricingSection
           copy={copy}
           symbol={symbol}
+          engagementType={form.engagementType}
+          hatType={form.hatType}
           priceMode={form.priceMode}
           amount={form.amount}
           priceMin={form.priceMin}
@@ -487,7 +500,7 @@ function HatFormScreen({ editId, showcaseId = '' }) {
           onChange={setField}
         />
 
-        <LocationSection countryName={form.countryName} city={form.city} deliveryMode={form.deliveryMode} errors={locationErrors} onChange={setField} />
+        <LocationSection deliveryMode={form.deliveryMode} errors={locationErrors} onChange={setField} />
 
         <AvailabilityStatusSection copy={copy} available={form.available} onChange={setField} />
 

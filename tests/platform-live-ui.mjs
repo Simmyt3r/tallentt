@@ -30,12 +30,12 @@ try{
     await page.goto(`http://127.0.0.1:5179/api/__test/session?role=${role}`)
     assert.equal((await page.request.get('http://127.0.0.1:5179/api/admin')).status(),403)
     await page.goto('http://127.0.0.1:5179/live')
-    await page.getByText(/Viewers receive video and sound with a short delay/).waitFor()
+    await page.getByRole('heading', { name: 'ChombuTar Live' }).waitFor()
     assert.equal(await page.getByRole('link',{name:'Admin',exact:true}).count(),0)
   }
   // Full app, real API, real MediaRecorder/video decoding; no media provider,
   // stubbed player, mocked upload, or admin permission is used in this journey.
-  await host.getByRole('button',{name:'Go Live from camera',exact:true}).click()
+  await host.getByRole('button',{name:/Live broadcast/i}).click()
   await host.getByPlaceholder('Live title',{exact:true}).fill('Camera broadcast test')
   await host.getByRole('button',{name:'Start Live',exact:true}).click()
   await host.waitForURL(/\/live\/stage\//,{timeout:30000})

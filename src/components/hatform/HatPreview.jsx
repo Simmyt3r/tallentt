@@ -109,7 +109,9 @@ export default function HatPreview({ open, onClose, preview, cover, owner }) {
               )}
             </div>
 
-            <p className={`text-[16px] font-bold ${preview.price ? '' : muted}`}>{preview.price || `Add a ${preview.priceNoun}`}</p>
+            {(preview.priceRequired !== false || preview.price) && (
+              <p className={`text-[16px] font-bold ${preview.price ? '' : muted}`}>{preview.price || `Add a ${preview.priceNoun}`}</p>
+            )}
 
             {preview.description && <p className="text-[13px] leading-snug text-black/75 break-words">{preview.description}</p>}
             {preview.engagement && (

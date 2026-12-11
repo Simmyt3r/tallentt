@@ -76,21 +76,28 @@ export function CharCount({ value, max, alwaysShow = false }) {
 // Native radios (so arrow keys, focus and screen readers behave) drawn as
 // cards. The selected card carries a check mark and a heavier outline as well
 // as colour, so state never depends on colour alone.
-export const RadioCards = memo(function RadioCards({ name, idPrefix, legend, value, onChange, options, columns = 3, error, describedBy, hideLegend }) {
+export const RadioCards = memo(function RadioCards({ name, idPrefix, legend, value, onChange, options, columns = 3, error, describedBy, hideLegend, disabled = false }) {
   return (
-    <fieldset aria-describedby={describedBy} aria-invalid={error ? true : undefined} className="min-w-0">
+    <fieldset
+      disabled={disabled}
+      aria-disabled={disabled || undefined}
+      aria-describedby={describedBy}
+      aria-invalid={error ? true : undefined}
+      className={`min-w-0 transition-opacity ${disabled ? 'opacity-55 pointer-events-none select-none' : ''}`}
+    >
       <legend className={hideLegend ? 'sr-only' : 'text-[13px] font-semibold text-black/85 mb-1.5'}>{legend}</legend>
       <div className={`grid gap-2 ${columns === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
         {options.map((o, i) => {
           const selected = value === o.value
           return (
-            <label key={o.value} className="relative block cursor-pointer min-w-0">
+            <label key={o.value} className={`relative block min-w-0 ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
               <input
                 id={`${idPrefix}-${i}`}
                 type="radio"
                 name={name}
                 value={o.value}
                 checked={selected}
+                disabled={disabled}
                 onChange={() => onChange(o.value)}
                 className="peer sr-only"
               />

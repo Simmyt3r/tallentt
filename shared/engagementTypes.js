@@ -62,11 +62,8 @@ const CATEGORY_SPECS = Object.freeze({
     sides: {
       Talent: {
         instructiveText:
-          'Describe the paid work you offer and your price, for clients to book you, with payment held in Chombutar escrow until delivery.',
-        fields: [
-          field('price_per_project', 'Price per Project', { visibility: 'private' }),
-          field('price_per_day', 'Price per Day', { visibility: 'private' }),
-        ],
+          'Describe the paid work you offer for clients to book you, with payment held in Chombutar escrow until delivery.',
+        fields: [],
       },
       Client: {
         instructiveText:
@@ -477,6 +474,27 @@ export function requiresMediaForEngagement(statusOrRole, type) {
   return MEDIA_REQUIRED_ENGAGEMENT_TYPES.has(normalizeEngagementType(type))
 }
 
+export const NO_PRICING_ENGAGEMENT_TYPES = new Set([
+  'Volunteer / Exposure',
+  'Collaboration',
+  'Audition / Tryout',
+])
+
+export const FIXED_ONLY_ENGAGEMENT_TYPES = new Set([
+  'Post a Challenge',
+  'Workshop / Masterclass',
+  'Exhibition / Showcase',
+])
+
+export function requiresPricingForEngagement(type) {
+  return !NO_PRICING_ENGAGEMENT_TYPES.has(normalizeEngagementType(type))
+}
+
+export function allowsPriceRangeForEngagement(type) {
+  const safeType = normalizeEngagementType(type)
+  return requiresPricingForEngagement(safeType) && !FIXED_ONLY_ENGAGEMENT_TYPES.has(safeType)
+}
+
 export function getEngagementSpec(status, type) {
   const safeStatus = normalizeCardStatus(status)
   const safeType = normalizeEngagementType(type)
@@ -490,6 +508,8 @@ export function getEngagementSpec(status, type) {
     nichePlaceholder: statusMeta.nichePlaceholder,
     type: safeType,
     mediaRequired: requiresMediaForEngagement(safeStatus, safeType),
+    priceRequired: requiresPricingForEngagement(safeType),
+    allowPriceRange: allowsPriceRangeForEngagement(safeType),
     peerOnly: category.peerOnly,
     peerNote: side.peerNote || '',
     instructiveText: side.instructiveText,

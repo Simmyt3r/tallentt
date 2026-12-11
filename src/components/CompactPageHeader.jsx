@@ -16,6 +16,7 @@ export default function CompactPageHeader({
   onSearchSubmit,
   icon: Icon,
   status,
+  rightSlot = null,
   showSearch = true,
   inlineSearch = false,
   className = '',
@@ -62,6 +63,7 @@ export default function CompactPageHeader({
             className="w-full"
           />
         </div>}
+        {rightSlot && <div className="ml-auto shrink-0 flex items-center gap-2">{rightSlot}</div>}
       </div>
     </header>
   )

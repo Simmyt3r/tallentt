@@ -1,3 +1,5 @@
+import { allowsPriceRangeForEngagement, requiresPricingForEngagement } from '../../shared/engagementTypes.js'
+
 export const HAT_TYPES = ['Full-time', 'Part-time', 'Freelance', 'Contract', 'One-Off']
 export const HIRING_DURATIONS = ['1 month', '3 months', '6 months', '1 year', '1 year (renewable)', 'Permanent job']
 export const DELIVERY_MODES = ['Physical', 'Remote', 'Hybrid']
@@ -65,11 +67,32 @@ function validateAmount(value, missingMessage) {
  * minimum/maximum pair and automatically enters the existing offer flow.
  * There is no separate Negotiable price mode.
  */
-export function normalizePricing(body) {
-  const price_type = PRICE_TYPES.includes(body.price_type) ? body.price_type : 'fixed'
+export function normalizePricing(body, { engagementType = null } = {}) {
+  const hasEngagement = engagementType != null && engagementType !== ''
+  const priceRequired = !hasEngagement || requiresPricingForEngagement(engagementType)
+  const rangeAllowed = !hasEngagement || allowsPriceRangeForEngagement(engagementType)
+  const hasExplicitAmount = body.rate != null || body.price_min != null || body.price_max != null
+
+  if (!priceRequired && !hasExplicitAmount) {
+    return {
+      ok: true,
+      fields: {
+        price_type: 'fixed',
+        rate: null,
+        rate_unit: null,
+        rate_unit_custom: null,
+        price_min: null,
+        price_max: null,
+        price_negotiable: false,
+      },
+    }
+  }
+
+  const requestedType = PRICE_TYPES.includes(body.price_type) ? body.price_type : 'fixed'
+  const price_type = !rangeAllowed ? 'fixed' : requestedType
 
   if (price_type === 'fixed') {
-    const checked = validateAmount(body.rate, 'Enter a fixed rate greater than 0.')
+    const checked = validateAmount(body.rate ?? body.price_min, 'Enter a fixed rate greater than 0.')
     if (checked.error) return { ok: false, error: checked.error }
     const rate = checked.amount
     const rate_unit = RATE_UNITS.includes(body.rate_unit) ? body.rate_unit : null

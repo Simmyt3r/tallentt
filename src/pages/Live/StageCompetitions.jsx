@@ -1,20 +1,26 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Radio, Trophy, Users } from 'lucide-react'
+import { Gamepad2, Plus, Radio, Trophy, Users, X } from 'lucide-react'
 import CompactPageHeader from '../../components/CompactPageHeader.jsx'
 import { api } from '../../lib/api.js'
 import { useAuth } from '../../context/AuthContext.jsx'
 
 const CATEGORIES = ['Music', 'Dance', 'Comedy', 'Fashion', 'Acting', 'Modeling', 'Art & Design', 'Content Creation', 'Sports', 'Other']
 
-export default function StageCompetitions() {
+export default function StageCompetitions({
+  embedded = false,
+  onOpenGameChallenge = null,
+  onClosePopup = null,
+}) {
   const { user } = useAuth()
   const navigate = useNavigate()
+  const titleInputRef = useRef(null)
+  const formSectionRef = useRef(null)
   const [items, setItems] = useState([])
   const [myInvitations, setMyInvitations] = useState([])
-  const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [busyId, setBusyId] = useState('')
   const [creating, setCreating] = useState(false)
   const [form, setForm] = useState({
@@ -26,12 +32,6 @@ export default function StageCompetitions() {
     invite_only: false,
   })
   const canHost = ['talent', 'dual'].includes(user?.role)
-  const searchTerm = search.trim().toLowerCase()
-  const visibleItems=items.filter((item) =>
-    [item.title, item.description, item.host_username, item.category, item.status, item.stage_type].some((value) =>
-      String(value ?? '').toLowerCase().includes(searchTerm),
-    ),
-  )
 
   async function refresh() {
     try {
@@ -50,6 +50,33 @@ export default function StageCompetitions() {
     refresh()
   }, [])
 
+  function handleClosePage() {
+    if (onClosePopup) {
+      onClosePopup()
+      return
+    }
+    if (window.history.length > 1) navigate(-1)
+    else navigate('/live')
+  }
+
+  function handleOpenGameChallenge() {
+    if (onOpenGameChallenge) {
+      onOpenGameChallenge()
+      return
+    }
+    navigate('/stage/games')
+  }
+
+  function handleCreateChallengeClick() {
+    setNotice('')
+    if (!canHost) {
+      setNotice('Switch to a Talent or Dual account to host a New stage challenge.')
+      return
+    }
+    formSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    setTimeout(() => titleInputRef.current?.focus(), 120)
+  }
+
   async function create(event) {
     event.preventDefault()
     if (creating) return
@@ -59,7 +86,7 @@ export default function StageCompetitions() {
       const result = await api.stageAction({ action: 'stage_create', ...form })
       navigate('/live/competitions/' + result.id)
     } catch (err) {
-      setError(err.message || 'Could not create competition.')
+      setError(err.message || 'Could not create challenge.')
     } finally {
       setCreating(false)
     }
@@ -88,29 +115,65 @@ export default function StageCompetitions() {
   }
 
   return (
-    <main className="mx-auto max-w-[960px] space-y-5 pb-10">
-      <CompactPageHeader
-        title="Stage Competitions"
-        icon={Trophy}
-        searchValue={search}
-        onSearchChange={setSearch}
-        searchPlaceholder="Search competitions…"
-        searchLabel="Search Stage competitions by title, host or category"
-      />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link to="/live" className="inline-flex text-[12px] font-semibold text-[#0A13E6]">
-          ← Live broadcasts
-        </Link>
-        <div className="flex flex-wrap items-center gap-4 text-[12px] font-semibold">
-          <Link to="/stage/games" className="text-[#0A13E6] hover:underline">
-            Game Challenges
-          </Link>
-          <span aria-hidden="true" className="text-black/30">·</span>
-          <Link to="/vault" className="text-[#0A13E6] hover:underline">
-            My Vault &amp; Hall of Fame
-          </Link>
-        </div>
+    <main className={embedded ? 'space-y-5' : 'mx-auto max-w-[960px] space-y-5 pb-10'}>
+      {!embedded && (
+        <CompactPageHeader
+          title="Stage Challenge"
+          icon={Trophy}
+          showSearch={false}
+          rightSlot={
+            <button
+              type="button"
+              onClick={handleClosePage}
+              aria-label="Close Stage Challenge"
+              title="Close"
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-black/15 bg-white text-black hover:border-black hover:bg-black hover:text-white transition-colors"
+            >
+              <X size={17} />
+            </button>
+          }
+        />
+      )}
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <button
+          type="button"
+          onClick={handleOpenGameChallenge}
+          className="flex items-center justify-between gap-3 rounded-2xl border-[1.5px] border-black bg-white p-4 text-left hover:border-[#0A13E6] hover:bg-[#EEF1FF]/40 transition-colors"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#EEF1FF] text-[#0A13E6]">
+              <Gamepad2 size={20} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[14px] font-black text-[#111837]">Game challenge</p>
+              <p className="text-[12px] text-black/60 truncate">Chess, Draughts &amp; skill matches</p>
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleCreateChallengeClick}
+          className="flex items-center justify-between gap-3 rounded-2xl border-[1.5px] border-black bg-[#0A13E6] p-4 text-left text-white hover:bg-[#0810C7] transition-colors"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white/15 text-white">
+              <Plus size={20} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[14px] font-black">Create challenge</p>
+              <p className="text-[12px] text-white/80 truncate">Start a live or physical Stage challenge</p>
+            </div>
+          </div>
+        </button>
       </div>
+
+      {notice && (
+        <p role="status" className="rounded-xl border border-[#0A13E6]/25 bg-[#EEF1FF] p-3 text-[12px] font-semibold text-[#0A13E6]">
+          {notice}
+        </p>
+      )}
 
       {myInvitations.length > 0 && (
         <section className="space-y-3 rounded-2xl border border-[#0A13E6]/25 bg-white p-5">
@@ -155,11 +218,12 @@ export default function StageCompetitions() {
       )}
 
       {canHost && (
-        <form onSubmit={create} className="space-y-3 rounded-2xl border border-black/10 bg-white p-5">
-          <h2 className="text-[15px] font-black">Host a Stage competition</h2>
+        <form ref={formSectionRef} id="new-stage-challenge-form" onSubmit={create} className="space-y-3 rounded-2xl border border-black/10 bg-white p-5">
+          <h2 className="text-[15px] font-black">New stage challenge</h2>
           <label className="block space-y-1 text-[12px] font-bold">
             Title
             <input
+              ref={titleInputRef}
               required
               minLength={5}
               maxLength={120}
@@ -230,7 +294,7 @@ export default function StageCompetitions() {
             disabled={creating || form.title.trim().length < 5}
             className="min-h-11 rounded-full bg-[#0A13E6] px-5 text-[12px] font-bold text-white disabled:opacity-40"
           >
-            {creating ? 'Creating…' : 'Create Stage competition'}
+            {creating ? 'Creating…' : 'Create Stage challenge'}
           </button>
         </form>
       )}
@@ -259,13 +323,13 @@ export default function StageCompetitions() {
             Loading Stage competitions…
           </p>
         )}
-        {!loading && !error && !visibleItems.length && (
+        {!loading && !error && !items.length && (
           <p className="rounded-xl border border-black/10 bg-white p-6 text-[12px] text-black/50">
-            {searchTerm ? 'No matching Stage competitions.' : 'No Stage competitions yet.'}
+            No Stage competitions yet.
           </p>
         )}
         <div className="grid gap-3 sm:grid-cols-2">
-          {visibleItems.map((item) => (
+          {items.map((item) => (
             <Link
               key={item.id}
               to={'/live/competitions/' + item.id}

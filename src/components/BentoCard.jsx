@@ -150,7 +150,7 @@ export default function BentoCard({ hat, onBook, onApply, escrow, onHatChange, f
             <img src={flyer.url} alt={flyer.caption || `${hat.hat_name || hat.hat_title} flier`}
               loading="lazy" className="w-full h-[228px] object-contain" />
             <figcaption className="px-3 py-2 text-[11px] font-bold text-black/75 line-clamp-2">
-              {hat.hat_name || hat.hat_title} · {formatPrice(hat, currency)}
+              {[hat.hat_name || hat.hat_title, (hat.rate != null || hat.price_min != null) ? formatPrice(hat, currency) : ''].filter(Boolean).join(' · ')}
             </figcaption>
           </figure>
         ) : (
@@ -165,13 +165,15 @@ export default function BentoCard({ hat, onBook, onApply, escrow, onHatChange, f
           </>
         )}
 
-        <div className="mt-1.5 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-[12px] leading-snug">
-          <span className="shrink-0 font-bold text-black/70">{isTalent ? 'Rate:' : 'Budget:'}</span>
-          <span className="min-w-0 break-words font-bold"
-            style={{ color: hat.bento_accent === 'none' || layout === 'dark' ? 'inherit' : getHatAccent(hat.bento_accent) }}>
-            {formatPrice(hat, currency)}
-          </span>
-        </div>
+        {(hat.rate != null || hat.price_min != null) && (
+          <div className="mt-1.5 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-[12px] leading-snug">
+            <span className="shrink-0 font-bold text-black/70">{isTalent ? 'Rate:' : 'Budget:'}</span>
+            <span className="min-w-0 break-words font-bold"
+              style={{ color: hat.bento_accent === 'none' || layout === 'dark' ? 'inherit' : getHatAccent(hat.bento_accent) }}>
+              {formatPrice(hat, currency)}
+            </span>
+          </div>
+        )}
 
         {(hat.hat_type || (hat.hiring_duration && hat.hat_type !== 'One-Off')) && (
           <div className="mt-1.5 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-[12px] leading-snug">

@@ -19,12 +19,14 @@ import {
   DEFAULT_ENGAGEMENT_TYPE,
   ENGAGEMENT_FIELD_MAX,
   ENGAGEMENT_NICHE_MAX,
+  allowsPriceRangeForEngagement,
   emptyEngagementFields,
   getEngagementSpec,
   hydrateEngagementFields,
   normalizeCardStatus,
   normalizeEngagementType,
   publicEngagementSummary,
+  requiresPricingForEngagement,
   sanitizeEngagementFields,
   statusForHatRole,
 } from '../../shared/engagementTypes.js'
@@ -46,10 +48,10 @@ export function isScheduleActiveForMode(hatType) {
 }
 
 export function inactiveScheduleNote(hatType) {
-  if (hatType === 'Full-time') return 'Schedule is inactive for Full-time mode — standard full-time commitment applies.'
-  if (hatType === 'Contract') return 'Schedule is inactive for Contract mode — schedule follows contract terms.'
-  if (hatType === 'One-Off') return 'Schedule is inactive for One-Off mode — single engagement with no weekly schedule.'
-  return `Schedule is inactive for ${hatType} mode.`
+  if (hatType === 'Full-time') return 'Schedule is inactive for Full-time engagement type — standard full-time commitment applies.'
+  if (hatType === 'Contract') return 'Schedule is inactive for Contract engagement type — schedule follows contract terms.'
+  if (hatType === 'One-Off') return 'Schedule is inactive for One-Off engagement type — single engagement with no weekly schedule.'
+  return `Schedule is inactive for ${hatType} engagement type.`
 }
 
 export const HIRING_DURATIONS = [
@@ -77,6 +79,37 @@ export const RATE_UNITS = [
   { value: 'year', label: 'Per year', short: '/year' },
   { value: 'custom', label: 'Custom…', short: '' },
 ]
+
+export const RATE_UNITS_BY_MODE = Object.freeze({
+  'Full-time': ['month', 'year'],
+  'Part-time': ['hr', 'day', 'week', 'month'],
+  Freelance: ['hr', 'day', 'week', 'month', 'custom'],
+  Contract: ['week', 'month', 'year', 'custom'],
+  'One-Off': ['hr', 'day', 'custom'],
+})
+
+export function allowedRateUnitsForMode(hatType) {
+  const allowed = RATE_UNITS_BY_MODE[hatType]
+  if (!allowed) return RATE_UNITS
+  return RATE_UNITS.filter((u) => allowed.includes(u.value))
+}
+
+export function syncRateUnitForMode(hatType, currentUnit) {
+  const allowed = RATE_UNITS_BY_MODE[hatType]
+  if (!allowed || allowed.length === 0) return currentUnit || 'hr'
+  return allowed.includes(currentUnit) ? currentUnit : allowed[0]
+}
+
+export function pricingSyncForNiche(engagementType) {
+  const type = normalizeEngagementType(engagementType)
+  const priceActive = requiresPricingForEngagement(type)
+  const priceTypeActive = allowsPriceRangeForEngagement(type)
+  return {
+    type,
+    priceActive,
+    priceTypeActive,
+  }
+}
 
 export const PRICE_MODES = [
   { value: 'fixed', label: 'Fixed', hint: 'One set price' },
@@ -362,6 +395,8 @@ export function hydrateForm(hat) {
   const syncedStatus = hat.role === 'client' || hat.role === 'talent'
     ? statusForHatRole(hat.role)
     : normalizeCardStatus(hat.engagement_status)
+  const syncedType = HAT_TYPES.includes(hat.hat_type) ? hat.hat_type : 'Freelance'
+  const syncedUnit = RATE_UNITS.some((u) => u.value === hat.rate_unit) ? hat.rate_unit : syncRateUnitForMode(syncedType, 'hr')
   return {
     hatName: hat.hat_name || '',
     title: hat.hat_title || '',
@@ -370,7 +405,7 @@ export function hydrateForm(hat) {
     description: hat.motto || '',
     requirements: hat.job_requirements || '',
     skills: (hat.skills || []).join(', '),
-    hatType: HAT_TYPES.includes(hat.hat_type) ? hat.hat_type : 'Freelance',
+    hatType: syncedType,
     hiringDuration: HIRING_DURATIONS.includes(hat.hiring_duration) ? hat.hiring_duration : '',
     verifiedName: hat.verified_name || '',
 
@@ -382,7 +417,7 @@ export function hydrateForm(hat) {
     priceMax: isLegacyRange
       ? (hat.price_max != null ? String(hat.price_max) : '')
       : (hat.price_negotiable && hat.rate != null ? String(hat.rate) : ''),
-    rateUnit: RATE_UNITS.some((u) => u.value === hat.rate_unit) ? hat.rate_unit : 'hr',
+    rateUnit: syncedUnit,
     rateUnitCustom: hat.rate_unit_custom || '',
 
     available: Boolean(hat.availability),
@@ -458,41 +493,19 @@ export function validateForm(form, ctx) {
   const media = ctx.media || { ready: 0, uploading: 0, failed: 0 }
   const engagementSpec = getEngagementSpec(statusForHatRole(role), form.engagementType)
   const mediaRequired = engagementSpec.mediaRequired
+  const { priceActive, priceTypeActive } = pricingSyncForNiche(form.engagementType)
 
-  const hatName = (form.hatName || '').trim()
-  if (!hatName) errors.hatName = 'Give this listing a name.'
-  else if (hatName.length > HAT_NAME_MAX) errors.hatName = `Keep the name to ${HAT_NAME_MAX} characters or fewer.`
-
-  if (!form.category) {
-    errors.category = 'Choose a category.'
-  } else if (form.category === OTHER_CATEGORY) {
-    const custom = (form.customCategory || '').trim()
-    if (custom.length < CUSTOM_CATEGORY_MIN) errors.categoryCustom = `Enter a category name (at least ${CUSTOM_CATEGORY_MIN} characters).`
-    else if (custom.length > CUSTOM_CATEGORY_MAX) errors.categoryCustom = `Keep the category to ${CUSTOM_CATEGORY_MAX} characters or fewer.`
-  }
-
+  // 1. Basic information
   const description = (form.description || '').trim()
   if (!description) errors.description = 'Enter a short tagline.'
   else if (description.length > HAT_DESCRIPTION_MAX) errors.description = `Keep the tagline to ${HAT_DESCRIPTION_MAX} characters or fewer.`
 
-  const requirements = (form.requirements || '').trim()
-  if (!requirements) {
-    errors.requirements = role === 'client' ? 'Describe the job requirements.' : 'Describe what you offer under this service.'
-  } else if (requirements.length > 3000) {
-    errors.requirements = 'Full Hat details must be 3,000 characters or fewer.'
-  }
+  // 2. Engagement (Name of hat, Hat type, Location, Niche, Niche description, Category, Engagement type)
+  const hatName = (form.hatName || '').trim()
+  if (!hatName) errors.hatName = 'Give this listing a name.'
+  else if (hatName.length > HAT_NAME_MAX) errors.hatName = `Keep the name to ${HAT_NAME_MAX} characters or fewer.`
 
-  if (!HAT_TYPES.includes(form.hatType)) {
-    errors.hatType = 'Choose a mode.'
-  }
-
-  if (role === 'client' && form.hatType !== 'One-Off' && !HIRING_DURATIONS.includes(form.hiringDuration)) {
-    errors.hiringDuration = 'Choose how long this hiring is expected to last.'
-  }
-
-  if (role === 'client' && form.hiringDuration === 'Permanent job' && ['Freelance', 'Contract'].includes(form.hatType)) {
-    errors.hiringDuration = 'Permanent jobs require Full-time or Part-time. Select a limited term instead.'
-  }
+  if (!(form.city || '').trim()) errors.city = 'Enter a city or area.'
 
   const engagementNiche = (form.engagementNiche || '').trim()
   if (!engagementNiche) {
@@ -510,25 +523,51 @@ export function validateForm(form, ctx) {
     }
   }
 
-  if (form.priceMode === 'range') {
-    const minMsg = amountError(form.priceMin, 'minimum', currency)
-    if (minMsg) errors.priceMin = minMsg
-    const maxMsg = amountError(form.priceMax, 'maximum', currency)
-    if (maxMsg) errors.priceMax = maxMsg
-    else if (!minMsg && Number(form.priceMax) < Number(form.priceMin)) {
-      errors.priceMax = 'Maximum must be at least the minimum.'
+  if (!form.category) {
+    errors.category = 'Choose a category.'
+  } else if (form.category === OTHER_CATEGORY) {
+    const custom = (form.customCategory || '').trim()
+    if (custom.length < CUSTOM_CATEGORY_MIN) errors.categoryCustom = `Enter a category name (at least ${CUSTOM_CATEGORY_MIN} characters).`
+    else if (custom.length > CUSTOM_CATEGORY_MAX) errors.categoryCustom = `Keep the category to ${CUSTOM_CATEGORY_MAX} characters or fewer.`
+  }
+
+  if (!HAT_TYPES.includes(form.hatType)) {
+    errors.hatType = 'Choose an engagement type.'
+  }
+
+  if (role === 'client' && form.hatType !== 'One-Off' && !HIRING_DURATIONS.includes(form.hiringDuration)) {
+    errors.hiringDuration = 'Choose how long this hiring is expected to last.'
+  }
+
+  if (role === 'client' && form.hiringDuration === 'Permanent job' && ['Freelance', 'Contract'].includes(form.hatType)) {
+    errors.hiringDuration = 'Permanent jobs require Full-time or Part-time. Select a limited term instead.'
+  }
+
+  // 3. Pricing (synced with Niche & Engagement type)
+  if (priceActive) {
+    const effectivePriceMode = priceTypeActive && form.priceMode === 'range' ? 'range' : 'fixed'
+    if (effectivePriceMode === 'range') {
+      const minMsg = amountError(form.priceMin, 'minimum', currency)
+      if (minMsg) errors.priceMin = minMsg
+      const maxMsg = amountError(form.priceMax, 'maximum', currency)
+      if (maxMsg) errors.priceMax = maxMsg
+      else if (!minMsg && Number(form.priceMax) < Number(form.priceMin)) {
+        errors.priceMax = 'Maximum must be at least the minimum.'
+      }
+    } else {
+      const msg = amountError(form.amount, copy.priceNoun, currency)
+      if (msg) errors.amount = msg
     }
-  } else {
-    const msg = amountError(form.amount, copy.priceNoun, currency)
-    if (msg) errors.amount = msg
+
+    const activeUnit = syncRateUnitForMode(form.hatType, form.rateUnit)
+    if (activeUnit === 'custom') {
+      const label = (form.rateUnitCustom || '').trim()
+      if (!label) errors.rateUnitCustom = 'Enter a label, like “per event”.'
+      else if (label.length > CUSTOM_UNIT_MAX) errors.rateUnitCustom = `Keep the label to ${CUSTOM_UNIT_MAX} characters or fewer.`
+    }
   }
 
-  if (form.rateUnit === 'custom') {
-    const label = (form.rateUnitCustom || '').trim()
-    if (!label) errors.rateUnitCustom = 'Enter a label, like “per event”.'
-    else if (label.length > CUSTOM_UNIT_MAX) errors.rateUnitCustom = `Keep the label to ${CUSTOM_UNIT_MAX} characters or fewer.`
-  }
-
+  // 4. Schedule
   if (isScheduleActiveForMode(form.hatType)) {
     if (!Array.isArray(form.availableDays) || form.availableDays.length === 0) {
       errors.availableDays = 'Choose at least one available day.'
@@ -543,9 +582,10 @@ export function validateForm(form, ctx) {
     }
   }
 
+  // 5. Delivery mode
   if (!DELIVERY_MODES.includes(form.deliveryMode)) errors.deliveryMode = 'Choose how this will work.'
-  if (!(form.city || '').trim()) errors.city = 'Enter a city or area.'
 
+  // 7. Media
   if (media.uploading > 0) errors.media = 'Wait for uploads to finish.'
   else if (media.failed > 0) errors.media = 'Retry or remove the files that failed to upload.'
   else if (mediaRequired && media.ready === 0) {
@@ -561,7 +601,6 @@ export const FIELD_IDS = {
   category: 'hat-category',
   categoryCustom: 'hat-category',
   description: 'hat-description',
-  requirements: 'hat-requirements',
   hatType: 'hat-type',
   hiringDuration: 'hat-hiring-duration',
   engagementNiche: 'hat-engagement-niche',
@@ -590,19 +629,18 @@ const SUMMARY_LABELS = {
   category: () => 'Category',
   categoryCustom: () => 'Category',
   description: () => 'Tagline',
-  requirements: (copy) => copy.requirementsLabel,
-  hatType: () => 'Mode',
+  hatType: () => 'Engagement type',
   hiringDuration: () => 'Hiring duration',
-  engagementNiche: () => 'Niche',
+  engagementNiche: () => 'Niche description',
   media: () => 'Media',
   amount: (copy) => (copy.priceNoun === 'budget' ? 'Budget' : 'Price'),
   priceMin: (copy) => (copy.priceNoun === 'budget' ? 'Budget' : 'Price'),
   priceMax: (copy) => (copy.priceNoun === 'budget' ? 'Budget' : 'Price'),
   rateUnitCustom: (copy) => (copy.priceNoun === 'budget' ? 'Budget' : 'Price'),
-  availableDays: () => 'Availability',
-  availableFrom: () => 'Availability',
-  availableTo: () => 'Availability',
-  deliveryMode: () => 'How this will work',
+  availableDays: () => 'Schedule',
+  availableFrom: () => 'Schedule',
+  availableTo: () => 'Schedule',
+  deliveryMode: () => 'Delivery mode',
   city: () => 'Location',
 }
 
@@ -625,21 +663,35 @@ export function summarizeErrors(errors, role) {
 /* ── Payload (form -> existing Hat API) ──────────────────────────────── */
 
 function pricingFields(form) {
-  if (form.priceMode === 'range') {
+  const { priceActive, priceTypeActive } = pricingSyncForNiche(form.engagementType)
+  if (!priceActive) {
+    return {
+      price_type: 'fixed',
+      rate: null,
+      price_min: null,
+      price_max: null,
+      rate_unit: null,
+      rate_unit_custom: null,
+      price_negotiable: false,
+    }
+  }
+  const activeUnit = syncRateUnitForMode(form.hatType, form.rateUnit)
+  const effectivePriceMode = priceTypeActive && form.priceMode === 'range' ? 'range' : 'fixed'
+  if (effectivePriceMode === 'range') {
     return {
       price_type: 'range',
       price_min: Number(form.priceMin),
       price_max: Number(form.priceMax),
-      rate_unit: form.rateUnit,
-      rate_unit_custom: form.rateUnit === 'custom' ? form.rateUnitCustom.trim() : undefined,
+      rate_unit: activeUnit,
+      rate_unit_custom: activeUnit === 'custom' ? form.rateUnitCustom.trim() : undefined,
       price_negotiable: true,
     }
   }
   return {
     price_type: 'fixed',
     rate: Number(form.amount),
-    rate_unit: form.rateUnit,
-    rate_unit_custom: form.rateUnit === 'custom' ? form.rateUnitCustom.trim() : undefined,
+    rate_unit: activeUnit,
+    rate_unit_custom: activeUnit === 'custom' ? form.rateUnitCustom.trim() : undefined,
     price_negotiable: false,
   }
 }
@@ -672,7 +724,7 @@ export function buildPayload(form, { mode, role, media = null }) {
     currency: country.currency,
     lga: form.city.trim(),
     motto: form.description.trim().slice(0, HAT_DESCRIPTION_MAX),
-    job_requirements: form.requirements.trim(),
+    job_requirements: (form.requirements || '').trim(),
     availability: Boolean(form.available),
     available_days: isScheduleActiveForMode(form.hatType) ? normalizeAvailableDays(form.availableDays) : [...ALL_WEEKDAYS],
     // null clears the daily window on edit; the server keeps "absent" as "unchanged".
@@ -695,20 +747,23 @@ export function buildPayload(form, { mode, role, media = null }) {
 /* ── Preview ─────────────────────────────────────────────────────────── */
 
 export function priceLine(form) {
+  const { priceActive, priceTypeActive } = pricingSyncForNiche(form.engagementType)
+  if (!priceActive) return ''
   const currency = countryByName(form.countryName).currency
-  if (form.priceMode === 'range') {
+  const activeUnit = syncRateUnitForMode(form.hatType, form.rateUnit)
+  const unit = activeUnit === 'custom'
+    ? form.rateUnitCustom.trim()
+    : RATE_UNITS.find((u) => u.value === activeUnit)?.short || ''
+  const effectivePriceMode = priceTypeActive && form.priceMode === 'range' ? 'range' : 'fixed'
+  if (effectivePriceMode === 'range') {
     const min = formatMoney(form.priceMin, currency)
     const max = formatMoney(form.priceMax, currency)
     if (!min) return ''
     const base = max && form.priceMax !== form.priceMin ? `${min} – ${max}` : min
-    const unit = form.rateUnit === 'custom'
-      ? form.rateUnitCustom.trim()
-      : RATE_UNITS.find((u) => u.value === form.rateUnit)?.short || ''
     return unit ? `${base} ${unit}` : base
   }
   const amount = formatMoney(form.amount, currency)
   if (!amount) return ''
-  const unit = form.rateUnit === 'custom' ? form.rateUnitCustom.trim() : RATE_UNITS.find((u) => u.value === form.rateUnit)?.short || ''
   return unit ? `${amount} ${unit}` : amount
 }
 
@@ -727,12 +782,13 @@ export function hoursLine(form) {
 
 export function buildPreview(form, { role }) {
   const copy = roleCopy(role)
-  const country = countryByName(form.countryName)
   const syncedStatus = statusForHatRole(role)
+  const { priceActive } = pricingSyncForNiche(form.engagementType)
   return {
     role: copy.role,
     listingLabel: copy.listingLabel,
     priceNoun: copy.priceNoun,
+    priceRequired: priceActive,
     title: derivedHatTitle(form),
     category: finalCategory(form),
     description: form.description.trim(),
@@ -743,7 +799,7 @@ export function buildPreview(form, { role }) {
     available: Boolean(form.available),
     openLabel: copy.openSwitch,
     hours: isScheduleActiveForMode(form.hatType) ? hoursLine(form) : '',
-    location: [form.city.trim(), country.name].filter(Boolean).join(', '),
+    location: form.city.trim(),
     delivery: DELIVERY_OPTIONS.find((o) => o.value === form.deliveryMode)?.label || '',
     price: priceLine(form),
     engagement: publicEngagementSummary({

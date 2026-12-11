@@ -1,6 +1,7 @@
 // Path: src/components/Sidebar.jsx
-import { NavLink } from 'react-router-dom'
-import { ShieldCheck, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { ChevronDown, Crown, ShieldCheck, X } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import WorkPassNavIcon from './WorkPassNavIcon.jsx'
 import { NAV_PRIMARY, NAV_SECONDARY } from '../lib/nav'
@@ -39,6 +40,14 @@ function SidebarLink({ to, icon: Icon, label, end, collapsed, onNavigate }) {
  */
 function SidebarContent({ collapsed, onNavigate }) {
   const { user } = useAuth()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const isVaultRoute = location.pathname.startsWith('/vault')
+  const [vaultMenuOpen, setVaultMenuOpen] = useState(isVaultRoute)
+
+  useEffect(() => {
+    if (isVaultRoute) setVaultMenuOpen(true)
+  }, [isVaultRoute])
 
   return (
     <>
@@ -55,6 +64,59 @@ function SidebarContent({ collapsed, onNavigate }) {
           {NAV_SECONDARY.map((item) => (
             <SidebarLink key={item.to} {...item} collapsed={collapsed} onNavigate={onNavigate} />
           ))}
+
+          <div className="space-y-1">
+            <button
+              type="button"
+              aria-expanded={!collapsed ? vaultMenuOpen : undefined}
+              aria-controls={!collapsed ? 'main-menu-vault-dropdown' : undefined}
+              title={collapsed ? 'My Vault & Hall of Fame' : undefined}
+              onClick={() => {
+                if (collapsed) {
+                  navigate('/vault')
+                  onNavigate?.()
+                } else {
+                  setVaultMenuOpen((open) => !open)
+                }
+              }}
+              className={`group relative flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-[13.5px] font-semibold transition-colors ${
+                collapsed ? 'justify-center' : 'justify-between'
+              } ${
+                isVaultRoute
+                  ? 'bg-[#0A13E6]/10 text-[#0A13E6]'
+                  : 'text-black/65 hover:bg-black/[0.05] hover:text-black'
+              }`}
+            >
+              <span className="flex min-w-0 items-center gap-3">
+                <Crown size={18} className="shrink-0" />
+                {!collapsed && <span className="truncate">Vault &amp; Rankings</span>}
+              </span>
+              {!collapsed && (
+                <ChevronDown
+                  size={15}
+                  className={`shrink-0 transition-transform duration-150 ${vaultMenuOpen ? 'rotate-180' : ''}`}
+                />
+              )}
+              {collapsed && (
+                <span className="pointer-events-none absolute left-full ml-2 whitespace-nowrap rounded-md bg-black px-2 py-1 text-[11px] font-semibold text-white opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 z-50">
+                  My Vault &amp; Hall of Fame
+                </span>
+              )}
+            </button>
+
+            {!collapsed && vaultMenuOpen && (
+              <div id="main-menu-vault-dropdown" className="pl-4 space-y-1">
+                <SidebarLink
+                  to="/vault"
+                  icon={Crown}
+                  label="My Vault & Hall of Fame"
+                  collapsed={false}
+                  onNavigate={onNavigate}
+                />
+              </div>
+            )}
+          </div>
+
           {user?.isAdmin && (
             <NavLink
               to="/admin"

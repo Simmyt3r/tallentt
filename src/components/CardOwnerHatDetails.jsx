@@ -94,7 +94,9 @@ export default function CardOwnerHatDetails({detail,hat,entertainment=false}){
         <Item label="Job type">{type}</Item>
         {duration && <Item label="Hiring period">{duration}</Item>}
         <Item label="Hat Location">{jobLocation}</Item>
-        <Item label="Price / budget">{price}</Item>
+        {(detail?.budget?.amount != null || detail?.budget?.min != null || hat?.rate != null || hat?.price_min != null) && (
+          <Item label="Price / budget">{price}</Item>
+        )}
         <Item label="Available">{hat?.available_days ? formatAvailabilityWindow(hat) : null}</Item>
         {(hat?.role==='talent'||profile.role==='talent') ? <>
           <Item label="Bookings for this Hat">{job.bookings ?? 'Not available'}</Item>
@@ -104,14 +106,16 @@ export default function CardOwnerHatDetails({detail,hat,entertainment=false}){
           <Item label="Pending / accepted applications">{job.active_applicants ?? 'Not available'}</Item>
         </>}
       </dl>
-      <div>
-        <h4 className="text-[11px] font-bold uppercase tracking-wide text-black/45">
-          {hat?.role==='client'||profile.role==='client'?'Job requirements':'About this service'}
-        </h4>
-        <p className="mt-1 whitespace-pre-line break-words text-[13px] leading-relaxed text-black/80">
-          {requirements || 'The owner has not provided detailed requirements for this Hat yet.'}
-        </p>
-      </div>
+      {requirements && (
+        <div>
+          <h4 className="text-[11px] font-bold uppercase tracking-wide text-black/45">
+            {hat?.role==='client'||profile.role==='client'?'Job requirements':'About this service'}
+          </h4>
+          <p className="mt-1 whitespace-pre-line break-words text-[13px] leading-relaxed text-black/80">
+            {requirements}
+          </p>
+        </div>
+      )}
       {(detail?.tagline||hat?.motto)&&<p className="text-[11px] italic text-black/45">
         Tagline: {detail?.tagline||hat?.motto}
       </p>}

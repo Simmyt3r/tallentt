@@ -137,14 +137,16 @@ try {
     assert.equal(await page.getByText('Older notice').count(), 0,
       'a new search must not retain unrelated pages from the old filter')
 
-    // A failed Live API call must show a retryable error, not "Nobody is live".
+    // A failed Live API call must show a retryable error, not an empty strip.
     await page.goto('http://127.0.0.1:5186/live')
     await page.getByRole('button', { name: 'Retry loading Live' }).waitFor()
-    assert.equal(await page.getByText('No Talent is broadcasting LIVE NOW.').count(), 0,
+    assert.equal(await page.getByText('No Talent is broadcasting LIVE NOW.').count(), 0)
+    assert.equal(await page.getByText('No subscribers live right now.').count(), 0,
       'failed Live API calls must not look like an empty platform')
     liveAvailable = true
     await page.getByRole('button', { name: 'Retry loading Live' }).click()
-    await page.getByText('No Talent is broadcasting LIVE NOW.').waitFor()
+    await page.getByText('No subscribers live right now.').waitFor()
+    assert.equal(await page.getByText('No Talent is broadcasting LIVE NOW.').count(), 0)
     assert.equal(liveAttempts >= 2, true)
     assert.deepEqual(errors, [])
     await context.close()

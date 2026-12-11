@@ -385,7 +385,9 @@ export default async function handler(req, res) {
         if (body.price_negotiable === undefined && body.price_type && body.price_type !== existing.price_type) {
           merged.price_negotiable = false
         }
-        const pricing = normalizePricing(merged)
+        const pricing = normalizePricing(merged, {
+          engagementType: body.engagement_type ?? existing.engagement_type,
+        })
         if (!pricing.ok) return json(res, 400, { error: pricing.error })
         pricingFields = pricing.fields
       }
