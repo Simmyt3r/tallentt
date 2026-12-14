@@ -96,7 +96,29 @@ export async function employmentGet(userId,params){
     LEFT JOIN employment_messages r ON r.id=m.reply_to_id AND r.agreement_id=m.agreement_id
     WHERE m.agreement_id=$1 ORDER BY m.created_at DESC,m.id DESC LIMIT 100`,[agreementId])
   const {rows:events}=await query('SELECT id,actor_id,action,metadata,created_at FROM employment_events WHERE agreement_id=$1 ORDER BY id DESC LIMIT 100',[agreementId])
-  return {agreement:rows[0],periods,messages:messages.reverse(),events,today:employmentToday(),trackingPrices}
+  const agreement=rows[0]
+  const peerId=agreement.employer_id===userId?agreement.talent_id:agreement.employer_id
+  let isBlocked=false
+  let blockedByMe=false
+  const {rows:relMeta}=await query(`SELECT to_regclass('associate_links') AS assoc_rel,
+    to_regclass('community_threads') AS chat_rel,
+    EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='associate_links' AND column_name='blocked_by') AS has_blocked_by`)
+  if(relMeta[0]?.assoc_rel && peerId){
+    const hasBlockedBy=Boolean(relMeta[0]?.has_blocked_by)
+    const {rows:linkRows}=await query(`SELECT status,requester_id${hasBlockedBy?',blocked_by':''}
+      FROM associate_links WHERE member_low=LEAST($1::uuid,$2::uuid) AND member_high=GREATEST($1::uuid,$2::uuid) LIMIT 1`,
+      [userId,peerId])
+    if(linkRows[0]?.status==='blocked'){
+      isBlocked=true
+      const blocker=hasBlockedBy?(linkRows[0].blocked_by||linkRows[0].requester_id):linkRows[0].requester_id
+      blockedByMe=blocker===userId
+    }
+  }
+  if(!isBlocked && relMeta[0]?.chat_rel && peerId){
+    const {rows:chatBlocked}=await query(`SELECT 1 FROM community_threads WHERE status='blocked' AND ((initiator_id=$1 AND recipient_id=$2) OR (initiator_id=$2 AND recipient_id=$1)) LIMIT 1`,[userId,peerId])
+    if(chatBlocked.length)isBlocked=true
+  }
+  return {agreement:{...agreement,peer_id:peerId,is_blocked:isBlocked,blocked_by_me:blockedByMe},periods,messages:messages.reverse(),events,today:employmentToday(),trackingPrices}
 }
 
 async function assertNotBlocked(client,a){

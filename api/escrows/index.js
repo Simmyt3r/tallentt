@@ -17,6 +17,7 @@ import {reviewAction,reviewJobs} from '../_lib/reputation.js'
 // Path: api/escrows/index.js
 import { query, getClient } from '../_lib/db.js'
 import { getDealCall, dealCallAction } from '../_lib/dealCalls.js'
+import { getChatCall, chatCallAction } from '../_lib/chatCalls.js'
 import {communityChatsGet,communityChatsAction} from '../_lib/communityChats.js'
 import {associatesGet,associatesAction} from '../_lib/associates.js'
 import {getContentPrivacy,updateContentPrivacy,assertShowroomInquiryAllowed} from '../_lib/contentPrivacy.js'
@@ -88,6 +89,8 @@ export default async function handler(req, res) {
       }
       if (url.searchParams.get('deal_call') === '1')
         return json(res,200,await getDealCall(session.sub,url.searchParams.get('escrow_id'),url.searchParams.get('after')))
+      if (url.searchParams.get('chat_call') === '1')
+        return json(res,200,await getChatCall(session.sub,url.searchParams.get('kind'),url.searchParams.get('thread_id'),url.searchParams.get('after')))
       if (url.searchParams.get('session_attendance') === '1') {
         return json(res, 200, await getSessionAttendance(session.sub, {
           sessionId: url.searchParams.get('session_id') || null,
@@ -236,6 +239,8 @@ export default async function handler(req, res) {
       return json(res,200,await communityChatsAction(session.sub,body))
     if (['start_call','accept_call','decline_call','end_call','call_signal'].includes(body.action))
       return json(res,200,await dealCallAction(session.sub,body))
+    if (['start_chat_call','accept_chat_call','decline_chat_call','end_chat_call','chat_call_signal'].includes(body.action))
+      return json(res,200,await chatCallAction(session.sub,body))
     if (['send_message', 'make_offer', 'respond_offer', 'read_messages', 'read_offers'].includes(body.action)) {
       return json(res, 200, await threadAction(session.sub, body))
     }

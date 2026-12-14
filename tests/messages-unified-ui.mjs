@@ -34,11 +34,18 @@ try{
     page.setDefaultTimeout(15000)
     const normal={peer_id:peer,peer_username:'alex',peer_name:'Alex User',peer_avatar:null,
       last_message:'Message with Alex',unread_count:1,last_at:moment}
+    const extraMessages=Array.from({length:24},(_,i)=>({
+      id:`99999999-9999-4999-8999-${String(i).padStart(12,'0')}`,
+      sender_id:i%2?mine:peer,
+      body:`Scroll check message #${i+1} for locking outer viewport while scrolling history.`,
+      created_at:moment,read_at:moment,
+    }))
     let messages=[
       {id:'66666666-6666-4666-8666-666666666666',sender_id:peer,body:'Can you review my design?',
         created_at:moment,read_at:null},
       {id:'77777777-7777-4777-8777-777777777777',sender_id:mine,body:'Sure, send it.',
         created_at:moment,read_at:moment},
+      ...extraMessages,
     ]
     await page.route('**/api/**',route=>{
       const url=new URL(route.request().url())
@@ -57,22 +64,28 @@ try{
         }
         if(url.searchParams.has('community_thread'))
           return respond({thread:{id:associate,status:'accepted',initiator_id:mine,recipient_id:peer,
-            peer_name:'Alex User',peer_username:'alex'},messages})
+            peer_id:peer,peer_name:'Alex User',peer_username:'alex'},messages})
         if(url.searchParams.has('community'))return respond({threads:[{
           ...normal,id:associate,status:'accepted',initiator_id:mine,recipient_id:peer,
           last_at:'2026-10-30T12:00:10Z',
         }]})
         if(url.searchParams.has('employment_id'))return respond({
-          agreement:{id:employment,employer_id:mine,talent_id:peer,status:'active',version:1,
+          agreement:{id:employment,employer_id:mine,talent_id:peer,peer_id:peer,status:'active',version:1,
             employer_name:'Studio User',talent_name:'Alex User',terms:{role:'Designer',salary:70000,start_on:'2026-01-01',due_day:28}},
           messages:[],periods:[],events:[],today:'2026-10-31',trackingPrices:null,
         })
         if(url.searchParams.has('employment'))return respond({available:true,threads:[{
-          ...normal,id:employment,hat_title:'Designer',last_message:'Salary confirmed',
+          ...normal,id:employment,hat_title:'Designer',last_message:'Salary confirmed',last_at:'2026-10-30T11:59:00Z',
         }]})
+        if(url.searchParams.has('messages'))return respond({
+          thread:{id:deal,hat_id:'hat-1',hat_title:'Logo design',peer:{id:peer,full_name:'Alex User',username:'alex'},
+            status:'not_funded',work_status:'not_started',contacts_unlocked:false,amount:1000,currency:'NGN'},
+          messages:[{id:'m1',kind:'message',sender_id:peer,body:'When can you start?',created_at:moment}],
+          nextCursor:null,
+        })
         if(url.searchParams.has('conversations'))return respond({conversations:[{
           ...normal,id:deal,hat_title:'Logo design',peer_full_name:'Alex User',
-          last_message:'When can you start?',created_at:moment,
+          last_message:'When can you start?',created_at:moment,last_at:'2026-10-30T11:58:00Z',
         }],nextCursor:null})
         return respond({})
       }
@@ -89,6 +102,17 @@ try{
       'Chats title and search must stay vertically aligned at '+width+'px')
     assert.ok(searchBounds.x>=headingBounds.x+headingBounds.width,
       'Search must sit beside Chats, never below it, at '+width+'px')
+
+    // Outer viewport must stay locked on Inbox list view
+    const listViewportLock=await page.evaluate(()=>({
+      docScroll:document.documentElement.scrollHeight,
+      winHeight:window.innerHeight,
+      overflowX:document.documentElement.scrollWidth>window.innerWidth,
+    }))
+    assert.ok(listViewportLock.docScroll<=listViewportLock.winHeight,
+      `Outer page must not scroll on Inbox list at ${width}px: ${JSON.stringify(listViewportLock)}`)
+    assert.equal(listViewportLock.overflowX,false,'No horizontal overflow on Inbox list at '+width+'px')
+
     await aside.getByRole('button',{name:/Alex User/}).waitFor()
     await searchInput.fill('No matching person')
     await aside.getByText('No matching conversations.').waitFor()
@@ -97,43 +121,47 @@ try{
     assert.equal(await aside.getByRole('button',{name:/Alex User/}).count(),1,
       'Alex should appear once even with three chat types')
     await aside.getByText('3 chats').waitFor()
+
+    // Check every filter tab loads a chat that hides all filters, has NO attached chat-title filter strip,
+    // and exposes Audio call, Video call, and Block unconditionally.
+    for(const filterName of ['All','Unread','Bento','Associates','Employment']){
+      await aside.getByRole('button',{name:filterName,exact:true}).click()
+      await aside.getByRole('button',{name:/Alex User/}).click()
+      assert.match(new URL(page.url()).search,/(employment|thread|escrow)=/)
+      assert.equal(await aside.isVisible(),false,
+        `Opening chat under "${filterName}" filter must hide conversation list & all filters at ${width}px`)
+      assert.equal(await page.getByRole('navigation',{name:'Chats with this subscriber'}).count(),0,
+        'Do not attach chat title filter tabs when chat is opened')
+      await page.getByRole('button',{name:'Audio call',exact:true}).waitFor()
+      await page.getByRole('button',{name:'Video call',exact:true}).waitFor()
+      await page.getByRole('button',{name:'Block',exact:true}).waitFor()
+
+      const chatViewportLock=await page.evaluate(()=>({
+        docScroll:document.documentElement.scrollHeight,
+        winHeight:window.innerHeight,
+        overflowX:document.documentElement.scrollWidth>window.innerWidth,
+      }))
+      assert.ok(chatViewportLock.docScroll<=chatViewportLock.winHeight,
+        `Outer page must stay locked on open "${filterName}" chat at ${width}px: ${JSON.stringify(chatViewportLock)}`)
+      assert.equal(chatViewportLock.overflowX,false)
+
+      await page.getByRole('button',{name:'Back to conversations',exact:true}).click()
+      await aside.waitFor({state:'visible'})
+    }
+
+    // Open Associate chat (via Associates filter) and verify internal message scrolling + actions
+    await aside.getByRole('button',{name:'Associates',exact:true}).click()
     await aside.getByRole('button',{name:/Alex User/}).click()
-    // One tap opens the latest real chat directly. No intermediate
-    // "choose a conversation" page; separate chat histories stay switchable.
-    assert.match(new URL(page.url()).search,/(employment|thread|escrow)=/)
-    const channels=page.getByRole('navigation',{name:'Chats with this subscriber'})
-    try{await channels.getByRole('button',{name:/Associate chat/}).waitFor()}
-    catch(e){console.error('Inbox direct-open diagnostic',JSON.stringify({
-      url:page.url(),body:(await page.locator('body').innerText()).slice(0,2500),
-      buttons:await page.getByRole('button').allTextContents(),browserErrors
-    }));throw e}
-    await channels.getByRole('button',{name:/^Bento ·/}).waitFor()
-    await channels.getByRole('button',{name:/Employment/}).waitFor()
-    const styles=await channels.evaluate(nav=>{
-      const buttons=[...nav.querySelectorAll('button')]
-      return {
-        containerBottom:getComputedStyle(nav).borderBottomWidth,
-        buttons:buttons.map(button=>({
-          top:getComputedStyle(button).borderTopWidth,
-          left:getComputedStyle(button).borderLeftWidth,
-          right:getComputedStyle(button).borderRightWidth,
-          radius:getComputedStyle(button).borderRadius,
-          active:button.getAttribute('aria-current')==='page',
-        })),
-      }
-    })
-    assert.equal(styles.containerBottom,'0px','Channel tabs must not have a divider border')
-    assert.ok(styles.buttons.length>1 && styles.buttons.some(tab=>tab.active),'Active channel must stay identifiable')
-    assert.ok(styles.buttons.every(tab=>tab.top==='0px'&&tab.left==='0px'&&tab.right==='0px'&&tab.radius==='0px'),
-      'Channel tabs must be flat without pill borders at '+width+'px: '+JSON.stringify(styles))
-    await page.screenshot({path:'test-results/messages-consolidated-'+width+'.png',animations:'disabled'})
-    await channels.getByRole('button',{name:/Associate chat/}).click()
+    await page.screenshot({path:'test-results/messages-isolated-'+width+'.png',animations:'disabled'})
     const history=page.getByRole('region',{name:'Message history'})
+    await history.evaluate(el=>{el.scrollTop=0})
     await history.getByText('Can you review my design?').waitFor()
+    const historyScrollable=await history.evaluate(el=>el.scrollHeight>el.clientHeight)
+    assert.equal(historyScrollable,true,'Message history must scroll internally while outer page stays locked')
+
     const inbound=history.getByRole('article').first()
     assert.equal(await inbound.getByRole('button',{name:'Copy message'}).count(),0,
       'ordinary messages should not show action buttons until a gesture')
-    // Long-press the message bubble, then choose Copy.
     const bubble=inbound.locator('[tabindex="0"]')
     const rect=await bubble.boundingBox()
     await page.mouse.move(rect.x+Math.min(rect.width/2,80),rect.y+Math.min(rect.height/2,15))
@@ -153,8 +181,6 @@ try{
     assert.equal(translationUrl.hostname,'translate.google.com')
     assert.equal(translationUrl.searchParams.get('text'),'Can you review my design?')
     assert.equal(translationUrl.searchParams.get('tl'),'ha')
-    // Do not transmit fixture messages to an external provider. Dismissing
-    // explicit consent keeps the ChombuTar message private.
     let promptSeen=false
     page.once('dialog',async dialog=>{
       assert.match(dialog.message(),/outside ChombuTar/)
@@ -181,7 +207,7 @@ try{
     assert.deepEqual(browserErrors,[])
     await context.close()
   }
-  console.log('Inbox grouping, read receipts, copy, forward, reply and opt-in translation passed.')
+  console.log('Inbox viewport lock, isolated chat view, universal audio/video/block controls, actions and translation passed.')
 }finally{
   await browser?.close()
   if(server)await new Promise(resolve=>server.httpServer.close(resolve))

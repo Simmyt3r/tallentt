@@ -32,6 +32,22 @@ export async function communityChatsGet(userId,params){
       WHERE t.id=$1 AND (t.initiator_id=$2 OR t.recipient_id=$2)`,[threadId,userId])
     const thread=threads[0]
     if(!thread)throw fail(404,'Conversation not found.')
+    let isBlocked = thread.status === 'blocked'
+    let blockedByMe = false
+    if(associationEnabled && thread.peer_id){
+      const {rows:colMeta}=await query(`SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='associate_links' AND column_name='blocked_by') AS has_blocked_by`)
+      const hasBlockedBy=Boolean(colMeta[0]?.has_blocked_by)
+      const {rows:linkRows}=await query(`SELECT status,requester_id${hasBlockedBy?',blocked_by':''}
+        FROM associate_links WHERE member_low=LEAST($1::uuid,$2::uuid) AND member_high=GREATEST($1::uuid,$2::uuid) LIMIT 1`,
+        [userId,thread.peer_id])
+      if(linkRows[0]?.status==='blocked'){
+        isBlocked=true
+        const blocker=hasBlockedBy?(linkRows[0].blocked_by||linkRows[0].requester_id):linkRows[0].requester_id
+        blockedByMe=blocker===userId
+      }
+    }
+    thread.is_blocked=isBlocked
+    thread.blocked_by_me=blockedByMe
     const {rows:messages}=await query(`SELECT m.id,m.sender_id,m.body,m.created_at,m.read_at,m.reply_to_id,
       reply.body AS reply_body,reply.sender_id AS reply_sender_id
       FROM community_messages m LEFT JOIN community_messages reply

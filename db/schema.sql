@@ -1238,3 +1238,33 @@ CREATE TABLE IF NOT EXISTS deal_read_states (
 CREATE INDEX IF NOT EXISTS idx_deal_read_states_user ON deal_read_states (user_id, last_read_at DESC);
 COMMIT;
 
+BEGIN;
+CREATE TABLE IF NOT EXISTS chat_calls (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  thread_kind TEXT NOT NULL CHECK (thread_kind IN ('bento','associates','employment')),
+  thread_id UUID NOT NULL,
+  caller_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  callee_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  mode TEXT NOT NULL CHECK (mode IN ('audio','video')),
+  status TEXT NOT NULL DEFAULT 'ringing'
+    CHECK (status IN ('ringing','accepted','declined','ended','expired')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  accepted_at TIMESTAMPTZ,
+  ended_at TIMESTAMPTZ,
+  expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '60 seconds'),
+  CHECK (caller_id <> callee_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_calls_active
+  ON chat_calls(thread_kind, thread_id) WHERE status IN ('ringing','accepted');
+CREATE INDEX IF NOT EXISTS idx_chat_calls_cleanup
+  ON chat_calls(expires_at, status);
+CREATE TABLE IF NOT EXISTS chat_call_signals (
+  id BIGSERIAL PRIMARY KEY,
+  call_id UUID NOT NULL REFERENCES chat_calls(id) ON DELETE CASCADE,
+  sender_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('offer','answer','ice')),
+  payload JSONB NOT NULL CHECK (jsonb_typeof(payload)='object' AND octet_length(payload::text) <= 20000),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_chat_call_signals ON chat_call_signals(call_id, id);
+COMMIT;

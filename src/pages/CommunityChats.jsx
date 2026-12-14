@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Send, Search } from 'lucide-react'
 import { api } from '../lib/api.js'
 import MessageActions from '../components/MessageActions.jsx'
+import DealCallControls from '../components/DealCallControls.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 
 export function AssociateThread({ id, onBack, onChange = () => {} }) {
@@ -90,15 +91,15 @@ export function AssociateThread({ id, onBack, onChange = () => {} }) {
     accepted = thread?.status === 'accepted'
   return (
     <section
-      className="flex h-full min-h-0 min-w-0 flex-col bg-white"
+      className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-white"
       aria-label="Associate conversation"
     >
-      <header className="flex items-center gap-3 border-b border-black/10 p-4">
+      <header className="shrink-0 flex items-center gap-3 border-b border-black/10 p-3 sm:p-4">
         <button
           type="button"
           onClick={onBack}
           aria-label="Back to conversations"
-          className="md:hidden"
+          className="min-h-10 min-w-10 shrink-0 grid place-items-center -ml-1 rounded-full hover:bg-black/5"
         >
           <ArrowLeft size={20} />
         </button>
@@ -115,24 +116,25 @@ export function AssociateThread({ id, onBack, onChange = () => {} }) {
               : thread?.status || 'Private conversation'}
           </p>
         </div>
-        {accepted && (
-          <button
-            type="button"
-            disabled={busy}
-            className="rounded-full border px-3 py-2 text-xs text-red-600"
-            onClick={() => {
-              if (window.confirm('Block this associate and stop messaging?'))
-                act({ action: 'community_respond', decision: 'blocked' })
-            }}
-          >
-            Block
-          </button>
-        )}
       </header>
+      <DealCallControls
+        threadKind="associates"
+        threadId={id}
+        useDealCalls={false}
+        enabled={true}
+        peerId={thread?.peer_id || null}
+        peerName={thread?.peer_name || thread?.peer_username || ''}
+        isBlocked={Boolean(thread?.is_blocked || thread?.status === 'blocked')}
+        blockedByMe={Boolean(thread?.blocked_by_me)}
+        onBlockChange={async () => {
+          await load()
+          onChange()
+        }}
+      />
       {error && (
         <div
           role="alert"
-          className="m-3 rounded-xl bg-red-50 p-3 text-xs text-red-700"
+          className="m-3 shrink-0 rounded-xl bg-red-50 p-3 text-xs text-red-700"
         >
           {error}{' '}
           <button
@@ -150,7 +152,7 @@ export function AssociateThread({ id, onBack, onChange = () => {} }) {
       )}
       <div
         ref={scroll}
-        className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-[#FAFAF8] p-4"
+        className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-[#FAFAF8] p-4"
         role="region"
         aria-label="Message history"
       >
@@ -193,7 +195,7 @@ export function AssociateThread({ id, onBack, onChange = () => {} }) {
         })}
       </div>
       {thread?.status === 'pending' && thread.recipient_id === user?.id && (
-        <div className="flex gap-2 border-t p-3">
+        <div className="shrink-0 flex gap-2 border-t p-3">
           {['accepted', 'declined', 'blocked'].map((decision, i) => (
             <button
               key={decision}
@@ -218,7 +220,7 @@ export function AssociateThread({ id, onBack, onChange = () => {} }) {
                 reply_to_id: reply?.id || null,
               })
           }}
-          className="border-t border-black/10 p-3"
+          className="shrink-0 border-t border-black/10 p-3"
         >
           {reply && (
             <div className="mb-2 flex items-center gap-2 rounded-xl bg-blue-50 p-3 text-xs">
@@ -271,7 +273,7 @@ export function AssociateThread({ id, onBack, onChange = () => {} }) {
         </form>
       ) : (
         thread && (
-          <p className="border-t p-4 text-center text-xs text-black/50">
+          <p className="shrink-0 border-t p-4 text-center text-xs text-black/50">
             {thread.status === 'pending'
               ? 'Chat request awaiting acceptance.'
               : 'This conversation is closed or blocked.'}
@@ -337,7 +339,7 @@ export function NewAssociateChat({ onOpen, onBack }) {
     }
   }
   return (
-    <section className="h-full overflow-y-auto bg-white p-5">
+    <section className="h-full min-h-0 overflow-y-auto overscroll-contain bg-white p-5">
       <header className="mb-4 flex flex-wrap items-center gap-3">
         <button
           type="button"

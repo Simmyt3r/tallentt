@@ -75,9 +75,11 @@ export default function Layout({ children }) {
   }, [drawerOpen])
 
 
+  const isInbox = location.pathname.startsWith('/inbox')
+
   return (
     <div
-      className="min-h-screen bg-[#F7F3EB] text-black antialiased"
+      className={`${isInbox ? 'h-[100dvh] overflow-hidden flex flex-col' : 'min-h-screen'} bg-[#F7F3EB] text-black antialiased`}
       style={{ '--ct-sidebar-width': collapsed ? '72px' : '236px' }}
     >
       <DesktopSidebar collapsed={collapsed} onOpenWorkPass={openWorkPass} />
@@ -90,7 +92,7 @@ export default function Layout({ children }) {
                   The discovery feed shows both Talent and Client Hats.
           Mobile it is sticky and in flow (h-14 + 1.5px border); on desktop it
           is fixed, full width (h-16) and the sidebar sits underneath it. */}
-      <header className="sticky top-0 z-20 border-b-[1.5px] border-black bg-[#F7F3EB]/95 backdrop-blur-xl md:fixed md:inset-x-0 md:h-16">
+      <header className="sticky top-0 z-20 shrink-0 border-b-[1.5px] border-black bg-[#F7F3EB]/95 backdrop-blur-xl md:fixed md:inset-x-0 md:h-16">
         <div className="flex h-14 items-center justify-between gap-2 px-3 md:h-full md:px-4">
           <div className="flex min-w-0 items-center gap-1.5 md:gap-3">
             <button
@@ -157,9 +159,15 @@ export default function Layout({ children }) {
       <PageTour />
 
       <main
-        className={`w-full min-w-0 transition-[padding] duration-200 ease-out ${collapsed ? 'md:pl-[72px]' : 'md:pl-[236px]'}`}
+        className={`w-full min-w-0 ${isInbox ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : ''} transition-[padding] duration-200 ease-out ${collapsed ? 'md:pl-[72px]' : 'md:pl-[236px]'}`}
       >
-        <div className="w-full min-w-0 max-w-[1600px] mx-auto px-4 md:px-6 lg:px-8 pt-5 pb-[76px] md:pb-7 md:pt-[calc(64px+1.75rem)]">
+        <div
+          className={
+            isInbox
+              ? 'w-full min-w-0 flex-1 min-h-0 flex flex-col overflow-hidden max-w-[1600px] mx-auto px-0 md:px-6 lg:px-8 pt-0 pb-[60px] md:pb-3 md:pt-16'
+              : 'w-full min-w-0 max-w-[1600px] mx-auto px-4 md:px-6 lg:px-8 pt-5 pb-[76px] md:pb-7 md:pt-[calc(64px+1.75rem)]'
+          }
+        >
           {children}
         </div>
       </main>

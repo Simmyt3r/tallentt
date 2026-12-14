@@ -6,7 +6,7 @@ import { BookingThread } from './Messages.jsx'
 import { AssociateThread, NewAssociateChat } from './CommunityChats.jsx'
 import { EmploymentThread, NewEmployment } from './Employment.jsx'
 import InboxConversationRow from '../components/InboxConversationRow.jsx'
-import {consolidateInbox,chatLabel} from '../lib/inboxConsolidation.js'
+import {consolidateInbox} from '../lib/inboxConsolidation.js'
 
 export default function Inbox() {
   const [employment,setEmployment]=useState([])
@@ -131,31 +131,28 @@ export default function Inbox() {
   ]
   // Single account identity in the list, regardless of how many independent
   // work, employment and Associate threads exist with this person.
-  const everyone=consolidateInbox(allThreads)
   const items=consolidateInbox(allThreads.filter(x=>
     (filter==='all'||(filter==='unread'&&Number(x.unread_count)>0)||filter===x.kind)
     &&[x.name,x.peer_username,x.hat_title,x.last_message].some(value=>
       String(value||'').toLowerCase().includes(search.trim().toLowerCase()))
   ))
-  const activePerson=everyone.find(person=>person.threads.some(t=>
-    t.kind==='bento'?t.id===escrow:t.kind==='employment'?t.id===employmentId:t.id===thread))
   // Old ?person links stay valid; the user does not see a second chooser.
   useEffect(()=>{
     if(!personId||loading)return
-    const person=everyone.find(item=>item.id===personId)
+    const person=consolidateInbox(allThreads).find(item=>item.id===personId)
     const latest=person?.threads?.[0]
     if(latest)open(latest.kind,latest.id)
     else setParams({})
   },[personId,loading,employment.length,deals.length,associates.length])
   const returnToList=()=>{setParams({});refresh()}
   return (
-    <main className="-mx-4 max-w-6xl md:mx-auto md:py-3">
-      <div className="grid h-[calc(100dvh-136px)] min-h-[420px] overflow-hidden bg-white md:grid-cols-[340px_minmax(0,1fr)] md:h-[calc(100dvh-130px)]">
+    <div className="h-full min-h-0 w-full max-w-6xl mx-auto flex flex-col overflow-hidden md:py-2">
+      <div className={`grid flex-1 min-h-0 overflow-hidden bg-white ${active ? 'grid-cols-1' : 'md:grid-cols-[340px_minmax(0,1fr)]'} md:rounded-[20px] md:border md:border-black/15`}>
         <aside
           aria-label="Conversations"
-          className={`${active ? 'hidden md:flex' : 'flex'} min-h-0 flex-col md:border-r md:border-black/10`}
+          className={`${active ? 'hidden' : 'flex'} min-h-0 flex-1 flex-col overflow-hidden md:border-r md:border-black/10`}
         >
-          <header className="px-3 pt-4 pb-1 sm:px-4" aria-label="Chats header">
+          <header className="shrink-0 px-3 pt-4 pb-1 sm:px-4" aria-label="Chats header">
             <div className="flex min-w-0 flex-nowrap items-center gap-2">
               <h1 className="shrink-0 whitespace-nowrap text-[18px] font-black tracking-tight">Chats</h1>
               <label className="flex h-9 min-w-0 flex-1 items-center gap-1.5 rounded-full border border-black/15 bg-[#F4F5F7] px-2.5">
@@ -173,7 +170,7 @@ export default function Inbox() {
             <p className="mt-1 text-[10px] text-black/45">Your people. Your work. One inbox.</p>
           </header>
           <div
-            className="ct-filter-tabs mx-4 flex-nowrap gap-3 border-b-0 py-2"
+            className="ct-filter-tabs mx-4 shrink-0 flex-nowrap gap-3 border-b-0 py-2"
             aria-label="Filter conversations"
           >
             {[
@@ -194,11 +191,11 @@ export default function Inbox() {
               </button>
             ))}
           </div>
-          <p className="px-4 pb-2 text-[10px] text-black/35">Press and hold or swipe a chat to manage it.</p>
+          <p className="shrink-0 px-4 pb-2 text-[10px] text-black/35">Press and hold or swipe a chat to manage it.</p>
           {error && (
             <div
               role="alert"
-              className="mx-3 rounded-xl bg-red-50 p-3 text-xs text-red-700"
+              className="mx-3 shrink-0 rounded-xl bg-red-50 p-3 text-xs text-red-700"
             >
               {error}{' '}
               <button type="button" onClick={refresh} className="underline">
@@ -206,7 +203,7 @@ export default function Inbox() {
               </button>
             </div>
           )}
-          <ul className="min-h-0 flex-1 overflow-y-auto pb-3">
+          <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-3">
             {loading && (
               <li className="p-5 text-sm text-black/50">
                 Loading conversations…
@@ -229,24 +226,15 @@ export default function Inbox() {
               type="button"
               disabled={paging}
               onClick={more}
-              className="border-t p-3 text-xs font-semibold"
+              className="shrink-0 border-t p-3 text-xs font-semibold"
             >
               {paging ? 'Loading…' : 'Load more conversations'}
             </button>
           )}
         </aside>
         <div
-          className={`${active ? 'flex' : 'hidden md:flex'} min-h-0 min-w-0 flex-col [&>section]:flex-1`}
+          className={`${active ? 'flex' : 'hidden md:flex'} min-h-0 min-w-0 flex-1 flex-col overflow-hidden [&>section]:flex-1 [&>section]:min-h-0 [&>section]:h-full`}
         >
-          {activePerson?.threads.length>1&&<nav aria-label="Chats with this subscriber"
-            className="ct-filter-tabs shrink-0 gap-3 border-b-0 bg-[#FAFAF8] px-3 py-1.5 sm:gap-4">
-            {activePerson.threads.map(entry=><button type="button" key={entry.kind+':'+entry.id}
-              onClick={()=>open(entry.kind,entry.id)}
-              aria-current={(entry.kind==='bento'&&entry.id===escrow)||(entry.kind==='employment'&&entry.id===employmentId)||(entry.kind==='associates'&&entry.id===thread)?'page':undefined}
-              className="ct-filter-tab min-h-10 px-2 text-[11px]">
-              {chatLabel(entry)}
-            </button>)}
-          </nav>}
           {hiring ? <NewEmployment key={params.get('hire')||'new-hire'} username={params.get('hire')||''} onBack={()=>setParams({})} onOpen={id=>{setParams({employment:id});refresh()}}/> : employmentId ? <EmploymentThread key={employmentId} id={employmentId} onBack={returnToList} onChange={refresh} initialTab={params.get("view")==="chat"?"chat":"agreement"}/> : compose ? (
             <NewAssociateChat
               onBack={() => setParams({})}
@@ -289,6 +277,6 @@ export default function Inbox() {
           )}
         </div>
       </div>
-    </main>
+    </div>
   )
 }

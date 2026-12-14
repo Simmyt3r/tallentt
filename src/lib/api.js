@@ -336,6 +336,12 @@ export const api = {
   dealCallAction: (body) => request('/api/escrows',{
     method:'POST',body:JSON.stringify(body),
   }),
+  getChatCall: (kind, thread_id, after = 0) => request(`/api/escrows?${new URLSearchParams({
+    chat_call: '1', kind, thread_id, after: String(after),
+  })}`),
+  chatCallAction: (body) => request('/api/escrows', {
+    method: 'POST', body: JSON.stringify(body),
+  }),
   getAssociates: (username) => request('/api/escrows?associates='+encodeURIComponent(username),{cache:'no-store'}),
   getAssociatePrivacy: () => request('/api/escrows?associate_privacy=1',{cache:'no-store'}),
   getContentPrivacy:()=>request('/api/escrows?content_privacy=1',{cache:'no-store'}),

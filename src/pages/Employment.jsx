@@ -4,6 +4,7 @@ import {Link} from 'react-router-dom'
 import {ArrowLeft,Send} from 'lucide-react'
 import {api} from '../lib/api.js'
 import MessageActions from '../components/MessageActions.jsx'
+import DealCallControls from '../components/DealCallControls.jsx'
 import {useAuth} from '../context/AuthContext.jsx'
 
 const button='rounded-xl bg-[#0A13E6] px-4 py-2 text-xs font-bold text-white disabled:opacity-50'
@@ -11,7 +12,7 @@ const secondary='rounded-xl border border-black/15 px-3 py-2 text-xs font-semibo
 const money=n=>'NGN '+Number(n).toLocaleString()+'/month'
 const defaultTerms={role:'',talent:'',start_on:'',salary:'',due_day:28,notice_days:14,work_mode:'On-site',location:'',description:''}
 function Field({label,children}){return <label className="block space-y-1 text-xs font-semibold"><span>{label}</span>{children}</label>}
-function Back({onBack,title}){return <header className="flex items-center gap-3 border-b border-black/10 p-4"><button type="button" onClick={onBack} aria-label="Back to conversations" className="rounded-full p-2 hover:bg-black/5"><ArrowLeft size={19}/></button><h2 className="min-w-0 truncate text-base font-bold">{title}</h2></header>}
+function Back({onBack,title}){return <header className="shrink-0 flex items-center gap-3 border-b border-black/10 p-3 sm:p-4"><button type="button" onClick={onBack} aria-label="Back to conversations" className="min-h-10 min-w-10 grid place-items-center shrink-0 rounded-full hover:bg-black/5"><ArrowLeft size={19}/></button><h2 className="min-w-0 truncate text-base font-bold">{title}</h2></header>}
 
 function TermsFields({value,onChange,talents}){
   const change=(key,v)=>onChange({...value,[key]:v})
@@ -65,7 +66,7 @@ export function NewEmployment({username='',onBack,onOpen}){
     e.preventDefault();setBusy(true);setError('')
     try{const result=await command({action:'employment_create',talent_id:target.user.id,terms});onOpen(result.agreement_id)}catch(e){setError(e.message)}finally{setBusy(false)}
   }
-  return <section className="flex min-h-0 flex-col"><Back onBack={onBack} title="Hire full-time"/><div className="min-h-0 space-y-4 overflow-y-auto p-4">
+  return <section className="flex h-full min-h-0 flex-col overflow-hidden bg-white"><Back onBack={onBack} title="Hire full-time"/><div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4">
     {!['client','dual'].includes(user?.role)?<p className="text-sm">A Client Card account is required to create employment agreements.</p>:<>
       <p className="text-sm text-black/60">Agree privately, then track monthly salary with Notify + Confirm. No upfront salary deposit is required.</p>
       <form onSubmit={e=>{e.preventDefault();lookup(name)}} className="flex items-end gap-2"><div className="min-w-0 flex-1"><Field label="Talent username"><input className="tw-input" value={name} required onChange={e=>{generation.current++;setName(e.target.value);setTarget(null);setBusy(false)}}/></Field></div><button className={secondary} disabled={busy}>Find talent</button></form>
@@ -199,15 +200,29 @@ export function EmploymentThread({id,onBack,onChange,initialTab='agreement'}){
     try{await command({action:name,agreement_id:id,...extra});if(alive.current){await load();onChange?.();window.dispatchEvent(new Event('inbox:read'))}return true}
     catch(e){if(alive.current)setError(e.message);return false}finally{if(alive.current)setBusy(false)}
   }
-  if(!data)return <section className="flex min-h-0 flex-col"><Back onBack={onBack} title="Employment"/><p role={error?'alert':undefined} className="p-5 text-sm">{error||'Loading agreement…'}</p>{error&&<button className={secondary} onClick={load}>Retry</button>}</section>
+  if(!data)return <section className="flex h-full min-h-0 flex-col overflow-hidden bg-white"><Back onBack={onBack} title="Employment"/><p role={error?'alert':undefined} className="p-5 text-sm">{error||'Loading agreement…'}</p>{error&&<button className={secondary} onClick={load}>Retry</button>}</section>
   const a=data.agreement,employer=a.employer_id===user.id,peer=employer?a.talent_name:a.employer_name,version={expected_version:a.version}
   const status={draft:'Private draft',pending:'Awaiting talent acceptance',active:a.terms.start_on>data.today?'Accepted · starts '+a.terms.start_on:'Active employment',declined:'Declined',withdrawn:'Withdrawn',ended:'Ended'}[a.status]
   async function send(e){e.preventDefault();if(await action('employment_message',{text:message,reply_to_id:reply?.id})){setMessage('');setReply(null);bottom.current=true;scroll.current?.scrollTo({top:scroll.current.scrollHeight})}}
-  return <section className="flex min-h-0 flex-col"><Back onBack={onBack} title={peer||'Employment'}/>
-    <div className="border-b border-black/10 px-4 py-3"><p className="text-sm font-bold">{a.terms.role}</p><p className="mt-1 text-xs text-blue-700">{status}</p></div>
-    <div className="flex gap-2 px-4 py-2" role="group" aria-label="Employment sections">{[['agreement','Agreement'],['salary','Salary'],['chat','Chat']].map(([key,label])=><button key={key} className={tab===key?button:secondary} onClick={()=>{setTab(key);bottom.current=true}} aria-pressed={tab===key}>{label}</button>)}</div>
-    {error&&<p role="alert" className="mx-4 rounded-xl bg-red-50 p-3 text-xs text-red-700">{error}</p>}
-    {tab==='agreement'&&<div className="min-h-0 space-y-4 overflow-y-auto p-4">
+  return <section className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-white"><Back onBack={onBack} title={peer||'Employment'}/>
+    <div className="shrink-0 border-b border-black/10 px-4 py-3"><p className="text-sm font-bold">{a.terms.role}</p><p className="mt-1 text-xs text-blue-700">{status}</p></div>
+    <DealCallControls
+      threadKind="employment"
+      threadId={id}
+      useDealCalls={false}
+      enabled={true}
+      peerId={a.peer_id || (employer ? a.talent_id : a.employer_id) || null}
+      peerName={peer || ''}
+      isBlocked={Boolean(a.is_blocked)}
+      blockedByMe={Boolean(a.blocked_by_me)}
+      onBlockChange={async () => {
+        await load()
+        onChange?.()
+      }}
+    />
+    <div className="shrink-0 flex gap-2 px-4 py-2" role="group" aria-label="Employment sections">{[['agreement','Agreement'],['salary','Salary'],['chat','Chat']].map(([key,label])=><button key={key} className={tab===key?button:secondary} onClick={()=>{setTab(key);bottom.current=true}} aria-pressed={tab===key}>{label}</button>)}</div>
+    {error&&<p role="alert" className="mx-4 shrink-0 rounded-xl bg-red-50 p-3 text-xs text-red-700">{error}</p>}
+    {tab==='agreement'&&<div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4">
       <p className="text-xs text-black/55">Private between you and the other party. Review their <Link className="underline text-blue-700" to={'/profile/'+(employer?a.talent_username:a.employer_username)}>profile</Link> before accepting.</p>
       {editing?<form onSubmit={async e=>{e.preventDefault();if(await action('employment_revise',{...version,terms}))setEditing(false)}}><fieldset className="space-y-3" disabled={busy}><TermsFields value={terms} onChange={setTerms} talents={[a.terms.talent]}/><button className={button}>Save revised draft</button><button type="button" className={secondary} onClick={()=>setEditing(false)}>Cancel</button></fieldset></form>:<>
         <dl className="grid grid-cols-2 gap-3 rounded-2xl bg-[#F7F5EF] p-4 text-xs">{[['Talent',a.terms.talent],['Salary (private)',money(a.terms.salary)],['Start date',a.terms.start_on],['Due day',a.terms.due_day+' each month'],['Notice period',a.terms.notice_days+' days'],['Work mode',a.terms.work_mode],['Location',a.terms.location||'Not specified'],['Terms version',a.version]].map(([label,value])=><div key={label}><dt className="text-black/50">{label}</dt><dd className="mt-1 break-words font-semibold">{value}</dd></div>)}</dl>
@@ -225,12 +240,12 @@ export function EmploymentThread({id,onBack,onChange,initialTab='agreement'}){
       </>}
       <details className="text-xs"><summary className="cursor-pointer font-semibold">Agreement & payment history</summary><ol className="mt-3 space-y-3">{data.events.map(event=><li key={event.id} className="rounded-lg border p-3"><p className="font-semibold">{event.action.replace('employment_','').replaceAll('_',' ')} · {new Date(event.created_at).toLocaleString()}</p>{event.metadata?.terms&&<p className="mt-1">Version {event.metadata.version} · {event.metadata.terms.role} · {money(event.metadata.terms.salary)} · Starts {event.metadata.terms.start_on}</p>}{event.metadata?.note&&<p className="mt-1 whitespace-pre-wrap break-words">{event.metadata.note}</p>}</li>)}</ol></details>
     </div>}
-    {tab==='salary'&&<div className="min-h-0 space-y-4 overflow-y-auto p-4"><p className="text-xs text-black/55">A payment report is not proof of receipt. Only the named talent can confirm full payment. No salary amount appears on public cards.</p>
+    {tab==='salary'&&<div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4"><p className="text-xs text-black/55">A payment report is not proof of receipt. Only the named talent can confirm full payment. No salary amount appears on public cards.</p>
       {employer&&['active','ended'].includes(a.status)&&<SalaryReport agreement={a} today={data.today} onAction={action} busy={busy} trackingPrices={data.trackingPrices}/>}
       {!data.periods.length&&<p className="text-sm text-black/50">No salary reports yet.{!['active','ended'].includes(a.status)?' Both parties must accept the agreement first.':''}</p>}
       {data.periods.map(period=><SalaryPeriod key={period.id+':'+period.revision} period={period} employer={employer} agreement={a} today={data.today} onAction={action} busy={busy} trackingPrices={data.trackingPrices}/>)}</div>}
-    {tab==='chat'&&<div className="flex min-h-0 flex-1 flex-col">
-      <div ref={scroll} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4" onScroll={e=>{bottom.current=e.currentTarget.scrollHeight-e.currentTarget.scrollTop-e.currentTarget.clientHeight<60;if(bottom.current)read()}}>
+    {tab==='chat'&&<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div ref={scroll} role="region" aria-label="Message history" className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4" onScroll={e=>{bottom.current=e.currentTarget.scrollHeight-e.currentTarget.scrollTop-e.currentTarget.clientHeight<60;if(bottom.current)read()}}>
         {data.messages.map(m=>m.kind==='event'?<p key={m.id} className="rounded-xl bg-black/5 p-3 text-center text-xs text-black/60">{m.body}</p>:<div key={m.id} className={'flex '+(m.sender_id===user.id?'justify-end':'justify-start')}><div className={'max-w-[85%] rounded-2xl p-3 text-sm '+(m.sender_id===user.id?'bg-[#0A13E6] text-white':'bg-[#F4F5F7]')}>
           <MessageActions message={m} own={m.sender_id===user.id} canReply={['pending','active','ended'].includes(a.status)}
             onReply={setReply}>
@@ -241,7 +256,7 @@ export function EmploymentThread({id,onBack,onChange,initialTab='agreement'}){
         </div></div>)}
         {!data.messages.length&&<p className="text-sm text-black/40">Send the invitation to start a private conversation.</p>}
       </div>
-      {['pending','active','ended'].includes(a.status)&&<form onSubmit={send} className="space-y-2 border-t p-3">{reply&&<div className="flex gap-2 rounded-lg bg-blue-50 p-2 text-xs"><span className="min-w-0 flex-1 truncate">{reply.body}</span><button type="button" onClick={()=>setReply(null)}>Cancel reply</button></div>}<div className="flex gap-2"><textarea aria-label="Employment message" className="tw-input min-h-12 flex-1 resize-none" maxLength={2000} value={message} onChange={e=>setMessage(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();if(message.trim()&&!busy)send(e)}}}/><button className={button} disabled={busy||!message.trim()} aria-label="Send employment message"><Send size={18}/></button></div></form>}
+      {['pending','active','ended'].includes(a.status)&&<form onSubmit={send} className="shrink-0 space-y-2 border-t p-3">{reply&&<div className="flex gap-2 rounded-lg bg-blue-50 p-2 text-xs"><span className="min-w-0 flex-1 truncate">{reply.body}</span><button type="button" onClick={()=>setReply(null)}>Cancel reply</button></div>}<div className="flex gap-2"><textarea aria-label="Employment message" className="tw-input min-h-12 flex-1 resize-none" maxLength={2000} value={message} onChange={e=>setMessage(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();if(message.trim()&&!busy)send(e)}}}/><button className={button} disabled={busy||!message.trim()} aria-label="Send employment message"><Send size={18}/></button></div></form>}
     </div>}
   </section>
 }

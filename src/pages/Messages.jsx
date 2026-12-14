@@ -370,7 +370,7 @@ export function BookingThread({ id, onBack }) {
 
   if (!data) {
     return (
-      <section className="p-5 min-h-[420px] space-y-4">
+      <section className="p-5 h-full min-h-0 flex-1 space-y-4 overflow-y-auto">
         <button type="button" className={button} onClick={onBack}>
           Back to conversations
         </button>
@@ -407,7 +407,7 @@ export function BookingThread({ id, onBack }) {
             onClick={onBack}
             title="Back to conversations"
             aria-label="Back to conversations"
-            className="md:hidden p-1 -ml-1"
+            className="min-h-10 min-w-10 shrink-0 grid place-items-center -ml-1 rounded-full hover:bg-black/5"
           >
             <ArrowLeft size={20} />
           </button>
@@ -438,9 +438,22 @@ export function BookingThread({ id, onBack }) {
         </div>
       </header>
 
-      <DealCallControls escrowId={id} enabled={thread.status === 'secured'
-        && thread.contacts_unlocked === true
-        && !['disputed','completed'].includes(thread.work_status)} />
+      <DealCallControls
+        escrowId={id}
+        threadKind="bento"
+        threadId={id}
+        useDealCalls={
+          thread.status === 'secured'
+          && thread.contacts_unlocked === true
+          && !['disputed', 'completed'].includes(thread.work_status)
+        }
+        enabled={true}
+        peerId={thread.peer?.id || null}
+        peerName={getPrimaryIdentity(thread.peer)}
+        isBlocked={Boolean(thread.is_blocked)}
+        blockedByMe={Boolean(thread.blocked_by_me)}
+        onBlockChange={() => load().catch(() => {})}
+      />
 
       <div
         ref={scrollRef}

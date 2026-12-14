@@ -152,13 +152,35 @@ export async function getThread(userId, escrowId, before, eventsBefore, { markRe
        FROM booking_messages WHERE escrow_id = $1 AND kind = 'offer'
        ORDER BY id ASC LIMIT 200`, [escrowId],
     )
+    const peerId = userId === escrow.client_id ? escrow.talent_id : escrow.client_id
     const { rows: peers } = await client.query(
-      `SELECT username, full_name, role, company_suffix, avatar_url,
+      `SELECT id, username, full_name, role, company_suffix, avatar_url,
               CASE WHEN $2 THEN email ELSE NULL END AS email,
               CASE WHEN $2 THEN phone ELSE NULL END AS phone
        FROM users WHERE id = $1`,
-      [userId === escrow.client_id ? escrow.talent_id : escrow.client_id, canShareContacts(escrow)],
+      [peerId, canShareContacts(escrow)],
     )
+    let isBlocked = false
+    let blockedByMe = false
+    const { rows: relMeta } = await client.query(
+      `SELECT to_regclass('associate_links') AS assoc_rel,
+              EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='associate_links' AND column_name='blocked_by') AS has_blocked_by`,
+    )
+    if (relMeta[0]?.assoc_rel && peerId) {
+      const hasBlockedBy = Boolean(relMeta[0]?.has_blocked_by)
+      const { rows: linkRows } = await client.query(
+        `SELECT status, requester_id${hasBlockedBy ? ', blocked_by' : ''}
+         FROM associate_links
+         WHERE member_low = LEAST($1::uuid, $2::uuid) AND member_high = GREATEST($1::uuid, $2::uuid)
+         LIMIT 1`,
+        [userId, peerId],
+      )
+      if (linkRows[0]?.status === 'blocked') {
+        isBlocked = true
+        const blocker = hasBlockedBy ? (linkRows[0].blocked_by || linkRows[0].requester_id) : linkRows[0].requester_id
+        blockedByMe = blocker === userId
+      }
+    }
     // Show an audited cancellation reason to either participant; no other deal can read it.
     const {rows:cancellationSchema}=await client.query("SELECT to_regclass('deal_cancellation_records') AS relation")
     const cancellation=cancellationSchema[0]?.relation
@@ -198,6 +220,7 @@ export async function getThread(userId, escrowId, before, eventsBefore, { markRe
         start_released_amount: escrow.start_released_amount, work_started_at: escrow.work_started_at,
         contacts_unlocked: canShareContacts(escrow), price_negotiable: escrow.price_negotiable,
         checkout_locked_at: escrow.checkout_locked_at, card_checkout_started: Boolean(escrow.checkout_reference),
+        is_blocked: isBlocked, blocked_by_me: blockedByMe,
         peer: peers[0], pending_offer: (dealClosed || dealSealed) ? null : (offers[0] || null) },
       cancellation,
       offers: offerHistory,
