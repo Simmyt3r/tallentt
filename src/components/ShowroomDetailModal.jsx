@@ -13,6 +13,7 @@ import UserIdentity from './UserIdentity'
 import CardOwnerHatDetails from './CardOwnerHatDetails.jsx'
 import { NegotiationProposalModal, formatAvailabilityWindow, formatPrice, relativeTime } from './bentoCardShared'
 import { bookHat } from '../lib/hatActions'
+import { craftHatPurpose } from '../../shared/hatPurpose.js'
 
 const iconBtn =
   'inline-flex items-center justify-center gap-1.5 h-11 min-w-[44px] px-3 rounded-full text-[13px] font-semibold transition hover:bg-black/[0.06] active:scale-95'
@@ -32,7 +33,9 @@ function RelatedItem({ hat, onSelect }) {
       ? cldVideoPoster(media.url, { w: 320, h: 180 })
       : cldImage(media.url, { w: 320, h: 180 })
     : null
-  const title = media?.caption || hat.motto || hat.hat_title || ''
+  const title = hat.is_entertainment
+    ? (media?.caption || 'Showcase post')
+    : (craftHatPurpose(hat) || media?.caption || hat.hat_title || '')
   // The whole row opens the post, but the owner's name and username are links
   // to their profile — a link can't live inside a button, so the button is a
   // transparent layer under the row and only the profile links sit above it.
@@ -135,9 +138,10 @@ export default function ShowroomDetailModal({
 
   const mediaItems=Array.isArray(hat?.media)?hat.media.filter(item=>item?.url):[]
   const media=mediaItems[Math.min(mediaIndex,Math.max(0,mediaItems.length-1))]
-  const caption=media?.caption||hat?.motto||''
+  const caption=media?.caption||''
   const location = hat ? [hat.lga, hat.country].filter(Boolean).join(', ') : ''
   const isEntertainment = Boolean(hat?.is_entertainment)
+  const postTitle = hat && !isEntertainment ? craftHatPurpose(hat) : ''
   const availabilityWindow = hat && !isEntertainment ? formatAvailabilityWindow(hat) : ''
   const isOwn = !!hat && !!user && hat.user_id === user.id
   const owner = identityFromHat(hat)
@@ -374,10 +378,12 @@ export default function ShowroomDetailModal({
                 </div>
 
                 <div className="p-4 md:p-5 space-y-3">
+                  {postTitle && <h3 data-testid="showroom-detail-title" className="text-[18px] font-black leading-snug tracking-tight text-black break-words">{postTitle}</h3>}
                   {caption && <p className="text-[14px] leading-relaxed text-black/85 whitespace-pre-line break-words">{caption}</p>}
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[12px] text-black/60">
                     {isEntertainment && <span className="font-semibold text-black/70">Entertainment showcase · Not a booking or application</span>}
-                    {hat.hat_title && <span className="font-semibold text-black/80">{hat.hat_title}</span>}
+                    {hat.hat_name && hat.hat_name !== postTitle && <span className="font-semibold text-black/80">{hat.hat_name}</span>}
+                    {!hat.hat_name && hat.hat_title && hat.hat_title !== postTitle && <span className="font-semibold text-black/80">{hat.hat_title}</span>}
                     {!isEntertainment && <span className="font-semibold text-black/80">{formatPrice(hat, hat.currency || 'NGN')}</span>}
                     {!isEntertainment && <AvailabilityBadge
                       available={hat.availability}
@@ -395,7 +401,7 @@ export default function ShowroomDetailModal({
                     )}
                   </div>
                   <CardOwnerHatDetails detail={detailData} hat={hat}
-                    entertainment={isEntertainment}/>
+                    entertainment={isEntertainment} showTagline={false}/>
                   {(hat.category || hat.skills?.length > 0) && (
                     <div className="flex flex-wrap gap-1.5">
                       {[hat.category, ...(hat.skills || [])].filter(Boolean).slice(0, 8).map((t) => (

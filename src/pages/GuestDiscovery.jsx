@@ -226,11 +226,11 @@ export function GuestWorkPass(){
     return()=>{disposed=true}
   },[username])
   if(error)return <p role="alert" className="py-10 text-red-700">{error}</p>
-  if(!data)return <p role="status" className="py-10">Loading public Work Pass…</p>
+  if(!data)return <p role="status" className="py-10">Loading public Niche Card…</p>
   return <div className="mx-auto max-w-[560px] space-y-4">
     <Link to={'/profile/'+encodeURIComponent(username)} className="inline-flex items-center gap-2 text-[13px] font-bold"><ArrowLeft size={15}/>Profile</Link>
     <div className="rounded-[28px] border border-[#D4A13F] bg-[#17191F] p-7 text-white shadow-xl">
-      <p className="text-[12px] font-bold uppercase tracking-[.2em] text-[#E8B447]">ChombuTar Work Pass</p>
+      <p className="text-[12px] font-bold uppercase tracking-[.2em] text-[#E8B447]">ChombuTar Niche Card</p>
       <h1 className="mt-3 text-[27px] font-black">{data.user?.name||username}</h1>
       <p className="mt-1 text-[13px] text-white/60">^{data.user?.username} · {data.tier||'Talent'}</p>
       <div className="mt-7 grid grid-cols-2 gap-3">
@@ -241,7 +241,7 @@ export function GuestWorkPass(){
         ].map(([label,value])=><div className="rounded-xl bg-white/10 p-3" key={label}><p className="text-[11px] text-white/60">{label}</p><p className="text-[20px] font-black">{typeof value==='object'&&value!==null?(value.score??'—'):(value??'—')}</p></div>)}
       </div>
     </div>
-    <p className="text-[12px] text-black/55">Public Work Pass preview. Printing and private payment evidence are available only to their authorized account holder.</p>
+    <p className="text-[12px] text-black/55">Public Niche Card preview. Printing and private payment evidence are available only to their authorized account holder.</p>
   </div>
 }
 
@@ -275,7 +275,7 @@ export function GuestProfile(){
       </div>
       <div className="flex flex-col gap-2">
         <button type="button" onClick={()=>setGate({...info,intent:'keepup'})} className="min-h-11 rounded-full bg-[#E8B447] px-5 text-[12px] font-extrabold">+ KeepUp</button>
-        <Link to={'/work-pass/'+encodeURIComponent(person.username)} className="min-h-11 rounded-full border border-black/15 px-5 py-3 text-center text-[12px] font-bold">View Work Pass</Link>
+        <Link to={'/work-pass/'+encodeURIComponent(person.username)} className="min-h-11 rounded-full border border-black/15 px-5 py-3 text-center text-[12px] font-bold">View Niche Card</Link>
       </div>
     </div>
     <div className="flex flex-wrap gap-4 text-[13px] font-semibold text-black/65">

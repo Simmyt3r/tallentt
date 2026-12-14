@@ -84,7 +84,7 @@ export default function VibesMediaGallery({media=[],owner='subscriber',onShareVi
         {current.type==='video'&&<div className="flex shrink-0 flex-wrap items-center justify-center gap-3 text-[12px]">
           {onShareVideo&&<button type="button" disabled={sharing} onClick={()=>onShareVideo(current)}
             className="min-h-10 rounded-full border border-amber-300 px-4 font-bold disabled:opacity-50">
-            {sharing?'Branding video…':'Share video with signed Work Pass QR'}
+            {sharing?'Branding video…':'Share video with signed Niche Card QR'}
           </button>}
           <button type="button" disabled={saving||offlineSaved} onClick={downloadOffline}
             className="min-h-10 rounded-full border border-white/40 px-4 font-bold disabled:opacity-60">

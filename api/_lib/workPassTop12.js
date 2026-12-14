@@ -105,6 +105,7 @@ export async function getGoldTop12(viewerId = null) {
       media:mediaByHat.get(hat.id)||[],associate_vouch_count:vouches[hat.user_id]||0,
       bento_accent:presentation[hat.id]?.accent||'electric',
       showroom_template:presentation[hat.id]?.template||'minimal',
+      card_purpose:presentation[hat.id]?.card_purpose||null,
       liked_by_me:liked.has(hat.id),isHost:false,
     })),galleryPosts:[],nextCursor:null,view:'top12',categories:[]}
 }

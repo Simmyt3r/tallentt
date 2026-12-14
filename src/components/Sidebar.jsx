@@ -168,11 +168,11 @@ export function DesktopSidebar({ collapsed, onOpenWorkPass }) {
     >
       <SidebarContent collapsed={collapsed} />
       <div className="shrink-0 border-t border-black/10 p-2.5">
-        <button type="button" onClick={onOpenWorkPass} title="Open my Work Pass"
-          aria-label="Open my Work Pass"
+        <button type="button" onClick={onOpenWorkPass} title="Open my Niche Card"
+          aria-label="Open my Niche Card"
           className={`flex min-h-11 w-full items-center gap-3 rounded-xl border border-[#D9DFFA] bg-[#E9ECFF] px-3 font-bold text-[#0A13E6] hover:bg-[#DDE3FF] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0A13E6] ${collapsed?'justify-center':''}`}>
           <WorkPassNavIcon size={23} className="shrink-0" />
-          {!collapsed && <span className="text-[12px]">My Work Pass</span>}
+          {!collapsed && <span className="text-[12px]">My Niche Card</span>}
         </button>
       </div>
     </aside>

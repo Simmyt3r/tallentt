@@ -262,17 +262,24 @@ async function publish(userId, body) {
 }
 
 const publicPostSql = async()=>{
-  const {rows:sharesTable}=await query("SELECT to_regclass('vibes_shares') AS relation")
+  const [{rows:sharesTable},{rows:reportsTable}]=await Promise.all([
+    query("SELECT to_regclass('vibes_shares') AS relation"),
+    query("SELECT to_regclass('vibes_reports') AS relation"),
+  ])
   const shareCount=sharesTable[0]?.relation
     ? '(SELECT COUNT(*)::int FROM vibes_shares s WHERE s.post_id=p.id)'
     : '0::int'
+  const reportedByMe=reportsTable[0]?.relation
+    ? 'EXISTS(SELECT 1 FROM vibes_reports r WHERE r.post_id=p.id AND r.reporter_id=$1)'
+    : 'FALSE'
   return `SELECT p.id,p.body,p.media,p.created_at,(to_jsonb(p)->>'edited_at') AS edited_at,p.author_id,
   u.username,u.full_name,u.avatar_url,u.role,
   ${await onlinePresenceExpression('p.author_id')} AS is_online,
   (SELECT COUNT(*)::int FROM vibes_likes l WHERE l.post_id=p.id) AS likes,
   ${shareCount} AS shares,
   (SELECT COUNT(*)::int FROM vibes_comments c WHERE c.post_id=p.id AND c.deleted_at IS NULL) AS replies,
-  EXISTS(SELECT 1 FROM vibes_likes l WHERE l.post_id=p.id AND l.user_id=$1) AS liked_by_me
+  EXISTS(SELECT 1 FROM vibes_likes l WHERE l.post_id=p.id AND l.user_id=$1) AS liked_by_me,
+  ${reportedByMe} AS reported_by_me
   FROM vibes_posts p JOIN users u ON u.id=p.author_id
   WHERE p.deleted_at IS NULL AND p.moderation_status='visible'`
 }
@@ -281,6 +288,7 @@ async function feed(userId,url) {
   const before=url.searchParams.get('before')
   const specific=url.searchParams.get('post')
   const search=String(url.searchParams.get('search')||'').trim().slice(0,100)
+  const usernameSearch=search.replace(/^[@^]+/,'').trim()
   const feedMode=url.searchParams.get('feed')||'for_you'
   if(!['for_you','keeping_up'].includes(feedMode))throw bad(400,'Unknown Vibes feed.')
   if((before && !validId(before))||(specific && !validId(specific)))throw bad(400,'Invalid Vibes cursor.')
@@ -295,10 +303,18 @@ async function feed(userId,url) {
     (await publicPostSql())+` AND ($2::uuid IS NULL OR p.id=$2)
     AND ($3::uuid IS NULL OR (p.created_at,p.id) <
        (SELECT created_at,id FROM vibes_posts WHERE id=$3))
-    AND ($4::text IS NULL OR p.body ILIKE '%'||$4||'%' OR u.username ILIKE '%'||$4||'%' OR u.full_name ILIKE '%'||$4||'%')
+    AND ($4::text IS NULL
+      OR p.body ILIKE '%'||$4||'%'
+      OR u.username ILIKE '%'||$4||'%'
+      OR u.full_name ILIKE '%'||$4||'%'
+      OR ($5::text IS NOT NULL AND (
+        u.username ILIKE '%'||$5||'%'
+        OR REGEXP_REPLACE(u.username, '^[@^]+', '') ILIKE '%'||$5||'%'
+        OR u.full_name ILIKE '%'||$5||'%'
+      )))
     ${onlyFollowing?'AND EXISTS (SELECT 1 FROM subscriber_follows sf WHERE sf.follower_id=$1 AND sf.followed_id=p.author_id)':''}
     ORDER BY p.created_at DESC,p.id DESC LIMIT 21`,
-    [userId,specific||null,before||null,search||null],
+    [userId,specific||null,before||null,search||null,usernameSearch||null],
   )
   return {posts:rows.slice(0,20),nextCursor:rows.length>20?rows[19].id:null,feed:onlyFollowing?'keeping_up':'for_you'}
 }
@@ -550,6 +566,12 @@ async function modify(userId,body) {
        WHERE id=$1 AND deleted_at IS NULL AND moderation_status='visible' AND author_id<>$2
        ON CONFLICT(post_id,reporter_id) DO NOTHING`,[postId,userId,body.reason])
     return {reported:rowCount>0}
+  }
+  if(body.action==='unreport') {
+    const {rowCount}=await query(
+      `DELETE FROM vibes_reports WHERE post_id=$1 AND reporter_id=$2 AND resolution='open'`,
+      [postId,userId])
+    return {reported:false,withdrawn:rowCount>0}
   }
   throw bad(400,'Unknown Vibes action.')
 }

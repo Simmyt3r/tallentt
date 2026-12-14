@@ -105,8 +105,9 @@ export default async function handler(req, res) {
       if(!session?.sub) return json(res,401,{error:'Sign in to view your posts.'})
       return json(res,200,await galleryMine(session.sub))
     }
-    const {rows: hiddenStorage} = await query("SELECT to_regclass('showroom_hidden_hats') AS name")
+    const {rows: hiddenStorage} = await query("SELECT to_regclass('showroom_hidden_hats') AS name, to_regclass('hat_presentation') AS hp_name")
     const hasHiddenStorage = Boolean(hiddenStorage[0]?.name)
+    const hasHatPresentation = Boolean(hiddenStorage[0]?.hp_name)
     if (url.searchParams.get('action') === 'my_hidden') {
       if (!session?.sub) return json(res,401,{error:'Unauthorized'})
       if (!hasHiddenStorage) return json(res,200,{hatIds:[]})
@@ -189,8 +190,12 @@ export default async function handler(req, res) {
            )
            AND ($1::text IS NULL OR h.category = $1)
            AND ($2::text IS NULL OR h.hat_title ILIKE '%' || $2 || '%'
+             OR COALESCE(h.hat_name, '') ILIKE '%' || $2 || '%'
+             OR COALESCE(h.engagement_niche, '') ILIKE '%' || $2 || '%'
              OR h.username ILIKE '%' || $2 || '%'
-             OR h.category ILIKE '%' || $2 || '%')
+             OR COALESCE(u.full_name, '') ILIKE '%' || $2 || '%'
+             OR h.category ILIKE '%' || $2 || '%'
+             ${hasHatPresentation ? "OR EXISTS (SELECT 1 FROM hat_presentation hp WHERE hp.hat_id = h.id AND COALESCE(hp.card_purpose, '') ILIKE '%' || $2 || '%')" : ''})
            AND ($7 <> 'near' OR ($3::text IS NOT NULL AND LOWER(COALESCE(NULLIF(h.lga, ''), u.lga, '')) = LOWER($3)))
        )
        SELECT * FROM eligible
@@ -234,6 +239,7 @@ export default async function handler(req, res) {
         media: mediaByHat[h.id] || [],
         bento_accent: presentations[h.id]?.accent || 'electric',
         showroom_template: presentations[h.id]?.template || 'minimal',
+        card_purpose: presentations[h.id]?.card_purpose || null,
         liked_by_me: liked.has(h.id),
         isHost: !cursor && index === 0 && view === 'for_you',
       })),

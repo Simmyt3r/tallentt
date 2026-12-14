@@ -312,6 +312,7 @@ CREATE TABLE IF NOT EXISTS hat_presentation (
 );
 ALTER TABLE hat_presentation ADD COLUMN IF NOT EXISTS bento_mode TEXT NOT NULL DEFAULT 'standard';
 ALTER TABLE hat_presentation ADD COLUMN IF NOT EXISTS flyer_public_id TEXT;
+ALTER TABLE hat_presentation ADD COLUMN IF NOT EXISTS card_purpose TEXT;
 ALTER TABLE hat_presentation DROP CONSTRAINT IF EXISTS hat_presentation_bento_mode_check;
 ALTER TABLE hat_presentation ADD CONSTRAINT hat_presentation_bento_mode_check CHECK (bento_mode IN ('standard','flyer'));
 
@@ -405,9 +406,11 @@ CREATE INDEX IF NOT EXISTS idx_showroom_appeals_owner ON showroom_appeals (user_
 CREATE TABLE IF NOT EXISTS hat_likes (
   hat_id UUID REFERENCES hats(id) ON DELETE CASCADE,
   user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+  reaction TEXT NOT NULL DEFAULT 'like',
   created_at TIMESTAMPTZ DEFAULT NOW(),
   PRIMARY KEY (hat_id, user_id)
 );
+ALTER TABLE hat_likes ADD COLUMN IF NOT EXISTS reaction TEXT NOT NULL DEFAULT 'like';
 
 CREATE TABLE IF NOT EXISTS applications (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

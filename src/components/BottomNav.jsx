@@ -34,11 +34,11 @@ export default function BottomNav({ onOpenWorkPass, workPassOpen = false }) {
       <BottomNavLink to="/bento" icon={LayoutGrid} label="Bento" />
       <BottomNavLink to="/create" icon={Plus} label="Add Hat" create />
       <BottomNavLink to="/vibes" icon={MessageSquareHeart} label="Vibes" />
-      <button type="button" onClick={onOpenWorkPass} aria-label="Open my Work Pass"
+      <button type="button" onClick={onOpenWorkPass} aria-label="Open my Niche Card"
         aria-pressed={workPassOpen}
         className={`relative flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-[9px] font-bold transition-colors sm:text-[10px] ${workPassOpen?'text-[#0A13E6]':'text-black/45 hover:text-[#0A13E6]'}`}>
         <WorkPassNavIcon size={24} />
-        <span>Work Pass</span>
+        <span>Niche Card</span>
       </button>
     </nav>
   )

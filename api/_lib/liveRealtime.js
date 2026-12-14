@@ -1,6 +1,24 @@
 // Path: api/_lib/liveRealtime.js
-// Server-side adapter: Vercel publishes interaction events to an external relay;
-// the relay fans them out to browser WebSocket clients. Media never passes here.
+// Server-side adapter: fans events out to local in-process WebSocket rooms
+// and (optionally) to an external real-time relay. Media never passes here.
+
+const listeners = new Set()
+
+export function subscribeLiveEvents(listener) {
+  if (typeof listener !== 'function') return () => {}
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+function dispatchLocalEvent(event) {
+  for (const listener of listeners) {
+    try {
+      listener(event)
+    } catch (err) {
+      console.error('live realtime local listener error:', err?.message || err)
+    }
+  }
+}
 
 function realtimeConfig() {
   const publishUrl = String(process.env.LIVE_REALTIME_PUBLISH_URL || '').trim()
@@ -14,15 +32,23 @@ function realtimeConfig() {
 }
 
 export async function publishLiveEvent(streamId, type, payload = {}) {
+  const event = {
+    stream_id: streamId,
+    type,
+    payload,
+    at: new Date().toISOString(),
+  }
+  dispatchLocalEvent(event)
+
   const config = realtimeConfig()
-  if (!config) return false
+  if (!config) return listeners.size > 0
   const response = await fetch(config.publishUrl, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${config.secret}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ stream_id: streamId, type, payload }),
+    body: JSON.stringify(event),
     signal: AbortSignal.timeout(2500),
   })
   if (!response.ok) throw new Error(`Live realtime relay rejected event (${response.status}).`)

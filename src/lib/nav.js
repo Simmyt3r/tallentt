@@ -11,6 +11,7 @@ import {
   Scale,
   Radio,
   Megaphone,
+  CircleHelp,
 } from 'lucide-react'
 
 export const NAV_PRIMARY = [
@@ -28,11 +29,12 @@ export const NAV_SECONDARY = [
   { to: '/negotiations', icon: ArrowLeftRight, label: 'Negotiation Center' },
   { to: '/wallet', icon: WalletIcon, label: 'Wallet' },
   { to: '/disputes', icon: Scale, label: 'Dispute Center' },
+  { to: '/help', icon: CircleHelp, label: 'Help & Guides' },
 ]
 
 const TITLES = [
   { test: (p) => p === '/', title: 'Showroom' },
-  { test: (p) => p === '/bento', title: 'Bento Feed' },
+  { test: (p) => p === '/bento', title: 'Bentofield' },
   { test: (p) => p.startsWith('/vibes'), title: 'Hits & Vibes' },
   { test: (p) => p.startsWith('/inbox'), title: 'Inbox' },
   { test: (p) => p.startsWith('/chats'), title: 'Associates Chat' },
@@ -55,6 +57,7 @@ const TITLES = [
   { test: (p) => p.startsWith('/admin'), title: 'Admin' },
   { test: (p) => p.startsWith('/talent/'), title: 'Talent Profile' },
   { test: (p) => p.startsWith('/profile'), title: 'Profile' },
+  { test: (p) => p.startsWith('/help'), title: 'Help & Guides' },
   { test: (p) => p.startsWith('/auth'), title: 'Sign in' },
 ]
 

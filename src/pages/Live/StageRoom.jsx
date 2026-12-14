@@ -43,10 +43,44 @@ import { bookHat } from '../../lib/hatActions'
 import { PRIVATE_LIVE_EMOJIS, QUICK_TIP_AMOUNTS } from '../../../shared/liveSessionContext.js'
 import { percentageFee } from '../../../shared/monetization.js'
 import PlatformLivePlayer from './PlatformLivePlayer.jsx'
+import LiveChatOverlay from '../../components/LiveChatOverlay.jsx'
 const LiveKitStage = lazy(() => import('./LiveKitStage.jsx'))
 
 function money(n) { return `₦${Number(n || 0).toLocaleString()}` }
 function makeKey() { return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}` }
+
+function mergeChatMessages(current, incoming = []) {
+  const next = Array.isArray(current) ? [...current] : []
+  const byId = new Map()
+  const byClientId = new Map()
+  next.forEach((item, index) => {
+    if (item?.id) byId.set(item.id, index)
+    if (item?.client_id) byClientId.set(item.client_id, index)
+  })
+
+  for (const raw of incoming) {
+    if (!raw) continue
+    const clean = { ...raw, _pending: false }
+    if (clean.id && byId.has(clean.id)) {
+      next[byId.get(clean.id)] = clean
+      continue
+    }
+    if (clean.client_id && byClientId.has(clean.client_id)) {
+      const idx = byClientId.get(clean.client_id)
+      next[idx] = clean
+      if (clean.id) byId.set(clean.id, idx)
+      continue
+    }
+    const idx = next.length
+    next.push(clean)
+    if (clean.id) byId.set(clean.id, idx)
+    if (clean.client_id) byClientId.set(clean.client_id, idx)
+  }
+
+  return next
+    .sort((a, b) => new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime())
+    .slice(-100)
+}
 
 function applyQuality(hls, mode) {
   const levels = hls?.levels || []
@@ -452,9 +486,10 @@ function LiveSessionAdOverlay({ streamId, active }) {
 export default function StageRoom() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { refreshUser } = useAuth()
+  const { user, refreshUser } = useAuth()
   const shellRef = useRef(null)
   const lastPublisherStateRef = useRef('')
+  const realtimeRef = useRef(null)
   const [room, setRoom] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -497,8 +532,17 @@ export default function StageRoom() {
   const [clipForm, setClipForm] = useState({ title: '', start_seconds: '0', duration_seconds: '30', hat_id: '', clip_url: '' })
   const [clipBusy, setClipBusy] = useState(false)
   const [deletingClipId, setDeletingClipId] = useState('')
+  const [chatMessages, setChatMessages] = useState([])
+  const [chatError, setChatError] = useState('')
 
-  const load = useCallback(async () => setRoom(await api.getLiveRoom(id)), [id])
+  const load = useCallback(async () => {
+    const data = await api.getLiveRoom(id)
+    setRoom(data)
+    if (Array.isArray(data?.chat_messages)) {
+      setChatMessages((current) => mergeChatMessages(current, data.chat_messages))
+    }
+    return data
+  }, [id])
   const isHost = Boolean(room?.is_owner)
 
   const showNotice = useCallback((type, text) => {
@@ -604,6 +648,27 @@ export default function StageRoom() {
             status: event.payload?.status || current.status,
             media_status: event.payload?.media_status || current.media_status,
           } : current)
+        } else if (event.type === 'chat:init') {
+          const initial = event.payload?.messages
+          if (Array.isArray(initial)) {
+            setChatMessages((current) => mergeChatMessages(current, initial))
+          }
+        } else if (event.type === 'chat:message') {
+          const message = event.payload?.message
+          if (message) {
+            setChatMessages((current) => mergeChatMessages(current, [message]))
+          }
+        } else if (event.type === 'chat:deleted') {
+          const deletedId = event.payload?.id
+          if (deletedId) {
+            setChatMessages((current) => current.filter((item) => item.id !== deletedId))
+          }
+        } else if (event.type === 'chat:error') {
+          const failedClientId = event.payload?.client_id
+          if (failedClientId) {
+            setChatMessages((current) => current.filter((item) => item.client_id !== failedClientId))
+          }
+          setChatError(event.payload?.message || 'Could not send chat message.')
         } else if (event.type === 'support') {
           const payload = event.payload || {}
           const supporter = payload.supporter || {}
@@ -633,8 +698,32 @@ export default function StageRoom() {
         }
       },
     })
-    return () => connection.close()
+    realtimeRef.current = connection
+    return () => {
+      if (realtimeRef.current === connection) realtimeRef.current = null
+      connection.close()
+    }
   }, [id, load])
+
+  useEffect(() => {
+    if (!room || !['starting', 'live', 'reconnecting'].includes(room.status)) return undefined
+    if (realtimeState === 'connected') return undefined
+    let dead = false
+    const syncChat = () => {
+      api.getLiveChatMessages(id, 50)
+        .then((res) => {
+          if (!dead && Array.isArray(res?.messages)) {
+            setChatMessages((current) => mergeChatMessages(current, res.messages))
+          }
+        })
+        .catch(() => {})
+    }
+    const timer = setInterval(syncChat, 3000)
+    return () => {
+      dead = true
+      clearInterval(timer)
+    }
+  }, [id, room?.status, realtimeState])
 
   useEffect(() => {
     if (!isHost || room?.media_mode==='cloudinary') return
@@ -1005,6 +1094,72 @@ export default function StageRoom() {
     }
   }
 
+  async function handleSendLiveChat(bodyText) {
+    const clean = String(bodyText || '').trim()
+    if (!clean) return
+    setChatError('')
+    const clientId = makeKey()
+    const optimistic = {
+      id: `pending:${clientId}`,
+      client_id: clientId,
+      stream_id: id,
+      sender_id: user?.id || '',
+      sender_username: user?.username || '',
+      sender_full_name: user?.fullName || '',
+      sender_avatar_url: user?.avatarUrl || null,
+      sender_role: user?.role || 'client',
+      sender_company_suffix: user?.companySuffix || null,
+      is_host: Boolean(isHost),
+      body: clean,
+      created_at: new Date().toISOString(),
+      _pending: true,
+    }
+    setChatMessages((current) => mergeChatMessages(current, [optimistic]))
+
+    const sentOverWs = realtimeState === 'connected' && realtimeRef.current?.send({
+      type: 'chat:send',
+      body: clean,
+      client_id: clientId,
+    })
+    if (sentOverWs) return
+
+    try {
+      const result = await api.liveAction({
+        action: 'send_chat',
+        stream_id: id,
+        body: clean,
+        client_id: clientId,
+      })
+      if (result?.message) {
+        setChatMessages((current) => mergeChatMessages(current, [result.message]))
+      }
+    } catch (err) {
+      setChatMessages((current) => current.filter((item) => item.client_id !== clientId))
+      const msg = err?.message || 'Could not send chat message.'
+      setChatError(msg)
+      throw err
+    }
+  }
+
+  async function handleDeleteLiveChat(messageId) {
+    if (!messageId) return
+    setChatError('')
+    const sentOverWs = realtimeState === 'connected' && realtimeRef.current?.send({
+      type: 'chat:delete',
+      message_id: messageId,
+    })
+    if (sentOverWs) {
+      setChatMessages((current) => current.filter((item) => item.id !== messageId))
+      return
+    }
+    try {
+      await api.liveAction({ action: 'delete_chat', stream_id: id, message_id: messageId })
+      setChatMessages((current) => current.filter((item) => item.id !== messageId))
+    } catch (err) {
+      setChatError(err?.message || 'Could not remove chat message.')
+    }
+  }
+
   function toggleTrack(kind) {
     const publisher = getLivePublisher(id)
     const track = publisher?.mediaStream?.getTracks?.().find((item) => item.kind === kind)
@@ -1122,8 +1277,28 @@ export default function StageRoom() {
           </div>
         )}
         {playerMessage && isLive && !isFallback && <div className="absolute left-3 bottom-3 rounded-full bg-black/70 text-white px-3 py-1.5 text-[10px] font-bold">{playerMessage}</div>}
+        {['starting', 'live', 'reconnecting'].includes(room.status) && (
+          <LiveChatOverlay
+            messages={chatMessages}
+            onSendMessage={handleSendLiveChat}
+            onDeleteMessage={handleDeleteLiveChat}
+            currentUserId={user?.id || ''}
+            isHost={isHost}
+            canChat={isHost || canInquire}
+            disabledReason={
+              isInquireRestricted
+                ? 'Live chat is temporarily restricted for 24 hours.'
+                : hostBlocked
+                  ? 'Live chat is blocked with this host.'
+                  : ''
+            }
+            realtimeState={realtimeState}
+            chatError={chatError}
+            onClearError={() => setChatError('')}
+          />
+        )}
         {animation && <div className="pointer-events-none absolute inset-x-0 bottom-6 flex justify-center motion-reduce:hidden"><div className="rounded-full bg-black/75 text-white px-5 py-2.5 text-[13px] font-bold shadow-xl animate-bounce">{animation.icon} {animation.name}</div></div>}
-        <button onClick={() => shellRef.current?.requestFullscreen?.()} aria-label="Fullscreen" className="absolute top-3 right-3 w-9 h-9 rounded-full bg-black/60 text-white grid place-items-center"><Maximize size={15} /></button>
+        <button onClick={() => shellRef.current?.requestFullscreen?.()} aria-label="Fullscreen" className="absolute top-3 right-3 z-30 w-9 h-9 rounded-full bg-black/60 text-white grid place-items-center"><Maximize size={15} /></button>
       </div>
 
       <div className="bg-white rounded-[20px] border-[1.5px] border-black p-4 space-y-3 min-w-0">
@@ -1277,14 +1452,14 @@ export default function StageRoom() {
         ['Private Emojis', room.private_emojis?.total ?? 0],
       ].map(([label,value]) => <div key={label} className="rounded-[18px] border border-black/10 bg-white p-3 min-w-0"><p className="text-[10px] font-bold text-black/45 truncate">{label}</p><p className="text-[16px] font-bold mt-1">{value}</p></div>)}</div>}
 
-      {/* Private Engagement Section — Strictly 1-to-1 Host <-> Viewer, zero public chat */}
+      {/* Private Engagement Section — Strictly 1-to-1 Host <-> Viewer */}
       <section aria-label="Private to host" className="bg-white rounded-[20px] border-[1.5px] border-black p-4 space-y-4 min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <span className="w-7 h-7 rounded-full bg-black text-white grid place-items-center shrink-0"><Lock size={13} /></span>
             <div className="min-w-0">
               <h2 className="text-[13px] font-black">Private to Host</h2>
-              <p className="text-[11px] font-medium text-black/50">No public chat — emojis and inquiries are visible only to the host.</p>
+              <p className="text-[11px] font-medium text-black/50">Direct 1-to-1 reactions and inquiries visible only to the host.</p>
             </div>
           </div>
           {room.session_context?.matching_hat_title && (

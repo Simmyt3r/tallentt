@@ -29,7 +29,7 @@ function textFit(ctx,value,maxWidth,maxSize,minSize=28){
   return font
 }
 export async function renderWorkPassStory({pass,qr,avatarUrl}){
-  if(!pass?.user)throw Error('A Work Pass is required to create a story.')
+  if(!pass?.user)throw Error('A Niche Card is required to create a story.')
   const canvas=document.createElement('canvas')
   canvas.width=1080;canvas.height=1920
   const ctx=canvas.getContext('2d')
@@ -52,7 +52,7 @@ export async function renderWorkPassStory({pass,qr,avatarUrl}){
   round(ctx,106,137,110,110,25,'#fff')
   if(logo)cover(ctx,logo,112,143,98,98)
   ctx.fillStyle='#fff';ctx.font='900 61px system-ui,sans-serif';ctx.fillText('ChombuTar',242,203)
-  ctx.fillStyle='#CBD6FF';ctx.font='700 25px system-ui,sans-serif';ctx.fillText('WORK PASS  ·  REAL WORK',245,240)
+  ctx.fillStyle='#CBD6FF';ctx.font='700 25px system-ui,sans-serif';ctx.fillText('TRUE NICHE  ·  REAL OUTCOME',245,240)
   const accent=workPassAccent(pass.tier)
   // Actual account portrait, never a fabricated image.
   ctx.beginPath();ctx.arc(274,483,146,0,Math.PI*2);ctx.lineWidth=12;ctx.strokeStyle=accent;ctx.stroke()
@@ -63,7 +63,7 @@ export async function renderWorkPassStory({pass,qr,avatarUrl}){
   ctx.restore()
   round(ctx,465,347,470,70,34,accent)
   ctx.fillStyle=INK;ctx.font='900 33px system-ui,sans-serif'
-  ctx.fillText((pass.tier||'Bronze').toUpperCase()+' WORK PASS',495,392)
+  ctx.fillText((pass.tier||'Bronze').toUpperCase()+' NICHE CARD',495,392)
   const name=pass.user.name||pass.user.username||'ChombuTar member'
   textFit(ctx,name,535,66,36);ctx.fillStyle='#fff';ctx.fillText(name.slice(0,38),462,502)
   ctx.font='600 30px system-ui,sans-serif';ctx.fillStyle='#D9E2FF';ctx.fillText('@'+pass.user.username,466,550)
@@ -72,7 +72,7 @@ export async function renderWorkPassStory({pass,qr,avatarUrl}){
   round(ctx,111,770,858,125,27,'rgba(255,255,255,.13)','rgba(255,255,255,.19)')
   ctx.font='700 30px system-ui,sans-serif';ctx.fillStyle='#fff'
   ctx.fillText(pass.token?'●  Digitally signed by ChombuTar':'●  Unsigned profile preview',150,843)
-  ctx.font='700 24px system-ui,sans-serif';ctx.fillStyle='#DCE4FF';ctx.fillText('WORK  ·  TRUST  ·  GROW',140,991)
+  ctx.font='700 24px system-ui,sans-serif';ctx.fillStyle='#DCE4FF';ctx.fillText('ENGAGE  ·  TRUST  ·  GROW',140,991)
   const talentOrbit='TALENT ORBIT '+String(fullOrbitScore(pass.roleOrbit?.talent?.score) ?? '—')
   const clientOrbit='CLIENT ORBIT '+String(fullOrbitScore(pass.roleOrbit?.client?.score) ?? '—')
   textFit(ctx,talentOrbit,390,23,11);ctx.fillText(talentOrbit,140,1048,390)
@@ -88,10 +88,10 @@ export async function renderWorkPassStory({pass,qr,avatarUrl}){
   }
   round(ctx,58,1370,964,274,34,'#EEF1FF','#DDE3FC')
   ctx.fillStyle=INK;ctx.font='900 38px system-ui,sans-serif'
-  ctx.fillText(pass.token?'SIGNED WORK PASS':'WORK PASS PREVIEW',90,1445)
+  ctx.fillText(pass.token?'SIGNED NICHE CARD':'NICHE CARD PREVIEW',90,1445)
   ctx.fillStyle='#5D6480';ctx.font='600 24px system-ui,sans-serif'
   ctx.fillText(pass.token?'Scan to verify the ChombuTar signature':'Signing has not been activated',92,1492)
-  if(qrImg){round(ctx,750,1390,238,238,18,'#fff');ctx.drawImage(qrImg,760,1400,218,218)}
+  if(qrImg){ctx.drawImage(qrImg,750,1390,238,238)}
   else{ctx.strokeStyle='#BAC4ED';ctx.strokeRect(770,1410,200,200)}
   ctx.fillStyle=INK;ctx.font='900 31px system-ui,sans-serif';ctx.fillText('CUSTOMER-APPROVED WORK',65,1708)
   if(evidence.some(Boolean)){
@@ -105,5 +105,5 @@ export async function renderWorkPassStory({pass,qr,avatarUrl}){
   }
   ctx.font='500 21px system-ui,sans-serif';ctx.fillStyle='#677189'
   ctx.fillText('Past work records do not guarantee future performance.',65,1893)
-  return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Could not export Work Pass image.')),'image/png'))
+  return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Could not export Niche Card image.')),'image/png'))
 }

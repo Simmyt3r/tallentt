@@ -42,7 +42,7 @@ export default function Billing(){
     const eligible=audience==='talent'?['talent','dual'].includes(data.accountRole):['client','dual'].includes(data.accountRole)
     return <section aria-label={initials(audience)} className="space-y-3">
       <h2 className="text-[17px] font-black">{initials(audience)}</h2>
-      <p className="text-xs text-black/55">Paid membership is separate from earned Bronze, Silver, Gold and Diamond Work Pass status. No plan promises verified jobs or guaranteed performance.</p>
+      <p className="text-xs text-black/55">Paid membership is separate from earned Bronze, Silver, Gold and Diamond Niche Card status. No plan promises verified jobs or guaranteed performance.</p>
       <div className="grid gap-3 sm:grid-cols-3">{options.map(plan=><article key={plan.id}
         className="flex flex-col rounded-2xl border border-black/15 bg-white p-4 shadow-sm">
         <h3 className="text-[14px] font-black">{plan.name}</h3>

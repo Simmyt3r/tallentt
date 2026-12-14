@@ -24,12 +24,13 @@ test('Vibes comments occupy the viewport without repeating the source post',()=>
   assert.match(comments,/action:'reply',post_id:post\.id/)
 })
 
-test('Vibes engagement counts and like/comment/share controls use compact sizes',()=>{
+test('Vibes action counts appear inline in front of Like, Comment, and Share without a separate summary row',()=>{
   const feed=read('src/pages/Vibes.jsx')
-  assert.match(feed,/aria-label="Vibe engagement counts"[\s\S]{0,200}min-h-8/)
-  assert.match(feed,/grid h-4 w-4 place-items-center rounded-full bg-\[#E12754\]/)
-  assert.match(feed,/aria-label="Vibe actions" className="grid grid-cols-3 gap-0\.5/)
-  assert.match(feed,/min-h-10 items-center justify-center gap-1 rounded-lg text-\[11px\]/)
+  assert.doesNotMatch(feed,/aria-label="Vibe engagement counts"/)
+  assert.match(feed,/aria-label="Vibe actions" className="mt-2\.5 grid grid-cols-3 gap-0\.5/)
+  assert.match(feed,/formatEngagementCount\(post\.likes\)/)
+  assert.match(feed,/formatEngagementCount\(post\.replies\)/)
+  assert.match(feed,/formatEngagementCount\(post\.shares\)/)
   assert.match(feed,/<ThumbsUp size=\{15\}/)
   assert.match(feed,/<MessageCircle size=\{15\}/)
   assert.match(feed,/<Share2 size=\{15\}/)

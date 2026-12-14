@@ -70,15 +70,15 @@ try {
       await page.screenshot({path:'test-results/navigation-work-pass-'+width+'.png',fullPage:true})
       throw err
     }
-    const workPassButton=page.getByRole('button',{name:'Open my Work Pass'})
+    const workPassButton=page.getByRole('button',{name:'Open my Niche Card'})
     await workPassButton.waitFor()
     if(width===390){
       const bottom=page.getByRole('navigation',{name:'Primary'})
-      assert.equal(await bottom.getByRole('button',{name:'Open my Work Pass'}).count(),1)
+      assert.equal(await bottom.getByRole('button',{name:'Open my Niche Card'}).count(),1)
       assert.equal(await bottom.getByRole('link',{name:'Profile'}).count(),0,
-        'Mobile bottom Profile tab should be replaced by Work Pass')
+        'Mobile bottom Profile tab should be replaced by Niche Card')
     }else{
-      assert.equal(await page.locator('#desktop-sidebar').getByRole('button',{name:'Open my Work Pass'}).count(),1)
+      assert.equal(await page.locator('#desktop-sidebar').getByRole('button',{name:'Open my Niche Card'}).count(),1)
       assert.equal(await page.locator('#desktop-sidebar').getByRole('link',{name:'Profile'}).count(),0)
       assert.equal(await page.locator('#desktop-sidebar').getByRole('button',{name:'Log out'}).count(),0)
     }
@@ -91,7 +91,7 @@ try {
     await menu.getByRole('link',{name:'Wallet'}).waitFor()
     await menu.getByRole('link',{name:'Account settings'}).waitFor()
     await menu.getByRole('button',{name:'Sign out'}).waitFor()
-    assert.equal(await menu.getByText('Work Pass').count(),0,'Work Pass should not duplicate the top profile menu')
+    assert.equal(await menu.getByText('Niche Card').count(),0,'Niche Card should not duplicate the top profile menu')
     assert.equal(await trigger.getAttribute('aria-expanded'),'true')
     await page.keyboard.press('Escape')
     await menu.waitFor({state:'detached'})
@@ -109,15 +109,15 @@ try {
     assert.equal(new URL(page.url()).searchParams.has('edit'),false)
 
     await workPassButton.click()
-    const dialog=page.getByRole('dialog',{name:'ChombuTar Work Pass'})
+    const dialog=page.getByRole('dialog',{name:'ChombuTar Niche Card'})
     await dialog.getByRole('heading',{name:'Studio Designer'}).waitFor()
     await dialog.getByText('Talent Orbit',{exact:true}).waitFor()
     await dialog.getByText('Client Orbit',{exact:true}).waitFor()
     assert.equal(await dialog.getByRole('button',{name:'Print card'}).isDisabled(),true)
-    assert.equal(await dialog.locator('.workpass-hero img[alt^="Signed Work Pass QR"]').count(),1)
+    assert.equal(await dialog.locator('.workpass-hero img[alt^="Signed Niche Card QR"]').count(),1)
     assert.equal(await page.getByRole('navigation',{name:'Profile and account'}).count(),0)
     await page.screenshot({path:'test-results/navigation-work-pass-'+width+'.png',animations:'disabled'})
-    await dialog.getByRole('button',{name:'Close Work Pass'}).click()
+    await dialog.getByRole('button',{name:'Close Niche Card'}).click()
     await dialog.waitFor({state:'detached'})
 
     if(width===390){

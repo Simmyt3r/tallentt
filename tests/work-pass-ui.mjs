@@ -96,14 +96,14 @@ try{
     await top.waitFor()
     await top.click()
     await page.getByText('Top 12 is reserved for Gold and Diamond').waitFor()
-    await page.getByText('#1 · Gold Work Pass').waitFor()
+    await page.getByText('#1 · Gold Niche Card').waitFor()
     assert.ok(topRequests>=1,'client must request server-enforced Top 12')
     assert.equal(await page.getByRole('article',{name:/Showroom post by/}).count(),1,
       'Top 12 must show only the eligible server item')
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,
       'Top 12 must not overflow the viewport')
     // The top avatar is now for account/profile actions only; mobile bottom
-    // tab (desktop sidebar footer) owns the Work Pass. Both share one drawer.
+    // tab (desktop sidebar footer) owns the Niche Card. Both share one drawer.
     await page.getByRole('button',{name:'Open profile menu'}).click()
     const accountMenu=page.getByRole('navigation',{name:'Profile and account'})
     await accountMenu.getByRole('link',{name:'My profile'}).waitFor()
@@ -112,28 +112,34 @@ try{
     await accountMenu.getByRole('link',{name:'Wallet'}).waitFor()
     await accountMenu.getByRole('link',{name:'Account settings'}).waitFor()
     await accountMenu.getByRole('button',{name:'Sign out'}).waitFor()
-    assert.equal(await accountMenu.getByText('Work Pass').count(),0,
-      'Work Pass is not duplicated inside account menu')
+    assert.equal(await accountMenu.getByText('Niche Card').count(),0,
+      'Niche Card is not duplicated inside account menu')
     await page.keyboard.press('Escape')
     await accountMenu.waitFor({state:'detached'})
     assert.equal(await page.getByRole('button',{name:'Open profile menu'}).getAttribute('aria-expanded'),'false')
-    const workPassAction=page.getByRole('button',{name:'Open my Work Pass'})
+    const workPassAction=page.getByRole('button',{name:'Open my Niche Card'})
     await workPassAction.waitFor()
     if(width===390){
-      assert.equal(await page.getByRole('navigation',{name:'Primary'}).getByRole('button',{name:'Open my Work Pass'}).count(),1)
+      assert.equal(await page.getByRole('navigation',{name:'Primary'}).getByRole('button',{name:'Open my Niche Card'}).count(),1)
       assert.equal(await page.getByRole('navigation',{name:'Primary'}).getByRole('link',{name:'Profile'}).count(),0)
     }
     await workPassAction.click()
-    const workPass=page.getByRole('dialog',{name:'ChombuTar Work Pass'})
+    const workPass=page.getByRole('dialog',{name:'ChombuTar Niche Card'})
     await workPass.getByRole('heading',{name:'Studio Designer'}).waitFor()
-    assert.equal(await workPass.getByText('Gold Work Pass',{exact:true}).count(),1)
+    assert.equal(await workPass.getByText('Gold Niche Card',{exact:true}).count(),1)
+    assert.equal(await workPass.getByText('TRUE NICHE · REAL OUTCOME',{exact:true}).count(),1)
+    assert.equal(await workPass.getByText('ENGAGE · TRUST · GROW',{exact:true}).count(),1)
+    assert.equal(await workPass.getByText('Your Niche reputation · Separate roles',{exact:true}).count(),1)
+    assert.equal(await workPass.getByText('Recent engagement evidence',{exact:true}).count(),1)
+    assert.equal(await workPass.getByText('Listed niches',{exact:true}).count(),1)
+    assert.equal(await workPass.getByText(/These are evidence contributions under the current Orbit calibration/).count(),0)
     const roles=workPass.getByRole('region',{name:'Separate talent and client Orbit scores'})
     assert.equal(await roles.getByText('76.0',{exact:true}).count(),1)
     assert.equal(await roles.getByText('31.0',{exact:true}).count(),1)
     assert.equal(await workPass.getByText('Orbit Score',{exact:true}).count(),0)
     assert.equal(await workPass.getByRole('button',{name:'Print card'}).isDisabled(),true)
-    assert.equal(await workPass.getByText('Signed Work Pass',{exact:true}).count(),1)
-    assert.equal(await workPass.locator('.workpass-hero img[alt^="Signed Work Pass QR"]').count(),1)
+    assert.equal(await workPass.getByText('Signed Niche Card',{exact:true}).count(),1)
+    assert.equal(await workPass.locator('.workpass-hero img[alt^="Signed Niche Card QR"]').count(),1)
     const logo=workPass.locator('img[src="/logo.png"]')
     assert.equal(await logo.count(),1,'Use actual ChombuTar logo asset')
     await logo.evaluate(img=>img.decode())
@@ -141,7 +147,7 @@ try{
     const portraitImage=workPass.getByRole('img',{name:'Studio Designer profile photograph'})
     await portraitImage.evaluate(img=>img.decode())
     assert.ok(await portraitImage.evaluate(img=>img.naturalWidth>0),'User profile image must render')
-    assert.equal(await workPass.getByRole('img',{name:'Customer-approved work 1'}).count(),1)
+    assert.equal(await workPass.getByRole('img',{name:'Customer-approved engagement 1'}).count(),1)
     const hero=workPass.locator('.workpass-hero')
     assert.match(await hero.evaluate(el=>getComputedStyle(el).backgroundImage),/rgb\(10, 19, 230\)/)
     await page.screenshot({path:'test-results/work-pass-card-'+width+'.png',animations:'disabled'})
@@ -165,15 +171,15 @@ try{
 
     if(width===1280){
       const artDownloadPromise=page.waitForEvent('download',{timeout:30000})
-      await workPass.getByRole('button',{name:'Flex My Work Pass'}).click()
+      await workPass.getByRole('button',{name:'Flex My Niche Card'}).click()
       const artDownload=await artDownloadPromise
-      assert.match(artDownload.suggestedFilename(),/chombutar-work-pass-studio\.png/)
+      assert.match(artDownload.suggestedFilename(),/chombutar-niche-card-studio\.png/)
       const png=await readFile(await artDownload.path())
       assert.equal(png.toString('ascii',1,4),'PNG')
       assert.equal(png.readUInt32BE(16),1080)
       assert.equal(png.readUInt32BE(20),1920)
     }
-    await workPass.getByRole('button',{name:'Close Work Pass'}).click()
+    await workPass.getByRole('button',{name:'Close Niche Card'}).click()
     if(width===1280){
       const downloadPromise=page.waitForEvent('download',{timeout:90000})
       const rendering=page.evaluate(async()=>{
@@ -184,7 +190,7 @@ try{
       })
       const [outcome,download]=await Promise.all([rendering,downloadPromise])
       assert.equal(outcome,'downloaded')
-      assert.match(download.suggestedFilename(),/chombutar-work-pass\.(webm|mp4)/)
+      assert.match(download.suggestedFilename(),/chombutar-niche-card\.(webm|mp4)/)
       const file='test-results/'+download.suggestedFilename()
       await download.saveAs(file)
       const streams=execFileSync('ffprobe',['-v','error','-show_entries',

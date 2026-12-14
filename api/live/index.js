@@ -62,6 +62,11 @@ import {
   skipSessionAd,
   completeSessionAd,
 } from '../_lib/liveRetentionAds.js'
+import {
+  listLiveChatMessages,
+  sendLiveChatMessage,
+  deleteLiveChatMessage,
+} from '../_lib/liveChat.js'
 
 const POST_ACTIONS = {
   create_stream: createStream,
@@ -92,6 +97,8 @@ const POST_ACTIONS = {
   serve_live_ad: serveSessionAd,
   skip_live_ad: skipSessionAd,
   complete_live_ad: completeSessionAd,
+  send_chat: sendLiveChatMessage,
+  delete_chat: deleteLiveChatMessage,
 }
 
 export default async function handler(req, res) {
@@ -163,6 +170,11 @@ export default async function handler(req, res) {
           streamId: url.searchParams.get('stream_id') || null,
         })
         return json(res, 200, { clips })
+      }
+      if (url.searchParams.get('chat_messages') === '1') {
+        const chatStreamId = url.searchParams.get('stream_id') || url.searchParams.get('room_id')
+        const chatLimit = url.searchParams.get('limit')
+        return json(res, 200, await listLiveChatMessages(chatStreamId, session.sub, { limit: chatLimit }))
       }
       const streamId = url.searchParams.get('room_id') || url.searchParams.get('stream_id')
       if (streamId) return json(res, 200, await getStream(streamId, session.sub))

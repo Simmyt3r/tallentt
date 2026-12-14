@@ -1,20 +1,24 @@
 import {useEffect,useState,useCallback} from 'react'
 import {Link,useLocation} from 'react-router-dom'
+import {CircleHelp} from 'lucide-react'
 import {api} from '../lib/api.js'
 import {useAuth} from '../context/AuthContext.jsx'
 import CompactPageHeader from '../components/CompactPageHeader.jsx'
+import {
+  MILESTONE_ENGAGEMENT_OPTIONS,
+  canonicalSealVerb,
+  engagementFromVerbParam,
+  sourceMatchesEngagement,
+} from '../../shared/milestoneEngagements.js'
+import {MILESTONE_EXPLANATORY_TOPICS} from '../data/helpTopics.js'
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-const VERBS=[
-  {value:'Collab',label:'Collab · completed paid job'},
-  {value:'Hire',label:'Hire · accepted employment with confirmed salary'},
-  {value:'Sponsor',label:'Sponsor · settled wallet transfer'},
-]
+
 export default function MilestoneCenter(){
   const {user}=useAuth()
   const location=useLocation()
   const params=new URLSearchParams(location.search)
-  const [verb,setVerb]=useState(VERBS.some(v=>v.value===params.get('verb'))?params.get('verb'):'Collab')
+  const [engagement,setEngagement]=useState(()=>engagementFromVerbParam(params.get('verb')))
   const [source,setSource]=useState(params.get('source')||'')
   const [selectedSource,setSelectedSource]=useState('')
   const [eligibleSources,setEligibleSources]=useState([])
@@ -68,25 +72,25 @@ export default function MilestoneCenter(){
     .filter(([verb])=>verb!=='Showcase')
     .reduce((sum,[,count])=>sum+Number(count||0),0)
   const showcaseMax=1+Math.floor(verifiedUnlocks/10)
-  const visibleSources=eligibleSources.filter(item=>item.verb===verb)
+  const visibleSources=eligibleSources.filter(item=>sourceMatchesEngagement(item,engagement))
+  const selectedItem=visibleSources.find(item=>item.source_id===selectedSource)||null
   const sourceToSubmit=source.trim()||selectedSource
+  const submitVerb=selectedItem?selectedItem.verb:(engagement==='Sponsorship'?'Sponsorship':canonicalSealVerb(engagement))
   const canSign=item=>item.status==='pending' &&
     ((item.client_id===user?.id&&!item.client_signed_at)||
      (item.talent_id===user?.id&&!item.talent_signed_at))
   const canCancel=item=>item.status==='pending'&&item.created_by===user?.id
   return <div className="mx-auto max-w-4xl space-y-6 pb-10">
-    <CompactPageHeader title="Verified Milestones"/>
-    <p className="text-[13px] leading-relaxed text-black/65">
-      Orbit points require recorded evidence. Discovery is based on an intentional Hat open, active time and a recorded action.
-      Collab, Hire and Sponsor need both participants to confirm the same verified source. A Seal here records
-      in-platform consent; it is not a substitute for a legal electronic signature.
-    </p>
+    <CompactPageHeader title="Verified Milestones" showSearch={false}/>
     {loading&&<p className="text-[12px] text-black/50">Loading milestone evidence…</p>}
     {error&&<p className="rounded-xl bg-red-50 p-3 text-[12px] text-red-700" role="alert">{error}</p>}
     {notice&&<p className="rounded-xl bg-blue-50 p-3 text-[12px] text-blue-800" role="status">{notice}</p>}
 
     {allowance&&<section className="space-y-3">
-      <h2 className="text-[16px] font-bold">My Hat allowance</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-[16px] font-bold">My Hat allowance</h2>
+        <Link to="/my-hats" className="text-[12px] font-semibold text-[#0A13E6] hover:underline">Manage my Hats</Link>
+      </div>
       <p className="text-[14px] font-semibold tabular-nums">
         {allowance.used} used / {allowance.total} available · {allowance.remaining} remaining
       </p>
@@ -94,14 +98,15 @@ export default function MilestoneCenter(){
         {Object.entries(allowance.credits||{}).filter(([,value])=>value>0).map(([key,value])=>
           <span className="rounded-full bg-black/5 px-3 py-1.5" key={key}>{key}: +{value} slots</span>)}
       </div>
-      <p className="text-[12px] text-black/55">
-        Your pre-migration Hats are preserved. Each milestone contributes at most ten additional lifetime slots.
-        Revoked or disputed rewards cannot generate new slots. <Link to="/my-hats" className="font-semibold text-[#0A13E6]">Manage my Hats</Link>
-      </p>
     </section>}
 
     {orbit&&<section className="space-y-3" aria-label="Seven Verbs Orbit evidence">
-      <h2 className="text-[16px] font-bold">My verified Orbit milestones</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-[16px] font-bold">My verified Orbit milestones</h2>
+        <span className="text-[12px] font-semibold tabular-nums text-black/60">
+          Showcase: {scored('Showcase').toFixed(1)} / {showcaseMax.toFixed(1)} pts ({showcaseMax===1?'10-Hat cycle':`${showcaseMax} cycles`})
+        </span>
+      </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
           {name:'Book',points:scored('Book'),note:'Completed paid bookings (+5.0 weight, +10 slots)'},
@@ -118,31 +123,25 @@ export default function MilestoneCenter(){
           <p className="mt-1 text-[11px] text-black/45">{item.note}</p>
         </div>)}
       </div>
-      <p className="text-[12px] text-black/60">
-        Showcase: {scored('Showcase').toFixed(1)} of {showcaseMax.toFixed(1)} points across
-        {showcaseMax===1?' your current ten-Hat entitlement cycle':` ${showcaseMax} completed ten-Hat entitlement cycles`}.
-        Explorer earns +1 for a first-time qualified discovery; it is not an eighth commercial verb or a cash payout.
-      </p>
     </section>}
 
     <section className="space-y-3">
       <h2 className="text-[16px] font-bold">Request a verified Seal</h2>
-      <p className="text-[12px] text-black/60">Choose a verified completed job, accepted employment or settled support transfer from your account. Only the actual participants can confirm a Seal; this screen never moves money.</p>
-      <form onSubmit={e=>{e.preventDefault();if(UUID.test(sourceToSubmit))void submit('seal_create',{verb,source_id:sourceToSubmit});else setError('Choose a verified record or enter its source ID.')}}
+      <form onSubmit={e=>{e.preventDefault();if(UUID.test(sourceToSubmit))void submit('seal_create',{verb:submitVerb,source_id:sourceToSubmit});else setError('Choose a verified record or enter its source ID.')}}
         className="grid gap-3 sm:grid-cols-[1fr_1.8fr_auto] sm:items-end">
         <label className="space-y-1 text-[12px] font-semibold">
           <span>Milestone</span>
-          <select value={verb} onChange={e=>{setVerb(e.target.value);setSelectedSource('');setSource('')}} className="h-11 w-full rounded-xl border border-black/15 px-3">
-            {VERBS.map(item=><option key={item.value} value={item.value}>{item.label}</option>)}
+          <select value={engagement} onChange={e=>{setEngagement(e.target.value);setSelectedSource('');setSource('')}} className="h-11 w-full rounded-xl border border-black/15 bg-white px-3">
+            {MILESTONE_ENGAGEMENT_OPTIONS.map(item=><option key={item.value} value={item.value}>{item.label}</option>)}
           </select>
         </label>
         <label className="space-y-1 text-[12px] font-semibold">
           <span>Eligible verified transaction</span>
           <select value={selectedSource} onChange={e=>{setSelectedSource(e.target.value);setSource('')}}
-            aria-label="Eligible verified transaction" className="h-11 w-full rounded-xl border border-black/15 px-3">
+            aria-label="Eligible verified transaction" className="h-11 w-full rounded-xl border border-black/15 bg-white px-3">
             <option value="">{visibleSources.length?'Choose a completed transaction…':'No eligible records yet'}</option>
             {visibleSources.map(item=><option key={item.source_id} value={item.source_id}>
-              {item.title||item.verb} · @{item.counterparty}
+              {item.title||item.engagement_type||item.verb} · @{item.counterparty}
               {item.occurred_at?' · '+new Date(item.occurred_at).toLocaleDateString('en-NG'):''}
             </option>)}
           </select>
@@ -183,7 +182,6 @@ export default function MilestoneCenter(){
 
     <section className="space-y-3">
       <h2 className="text-[16px] font-bold">Discovery review and appeals</h2>
-      <p className="text-[12px] text-black/60">Suspected coordinated or newly created accounts are held rather than credited automatically. Either participant can appeal; Admin must provide a recorded reason.</p>
       {!cases.length?<p className="text-[12px] text-black/50">No held or rejected Discovery cases linked to your account.</p>:
         <div className="divide-y divide-black/10">
           {cases.map(item=><article key={item.id} className="py-3 space-y-2">
@@ -200,6 +198,21 @@ export default function MilestoneCenter(){
               </>}
           </article>)}
         </div>}
+    </section>
+
+    <section aria-label="Milestone help topics and notes" className="border-t border-black/10 pt-6 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-[16px] font-bold">Explanatory notes &amp; milestone rules</h2>
+        <Link to="/help#orbit-evidence" className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#0A13E6] hover:underline">
+          <CircleHelp size={15}/>Open Help &amp; Guides
+        </Link>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {MILESTONE_EXPLANATORY_TOPICS.map(topic=><article key={topic.id} className="rounded-xl border border-black/10 bg-white p-4 space-y-1.5">
+          <h3 className="text-[13px] font-black text-[#111837]">{topic.title}</h3>
+          <p className="text-[12px] leading-relaxed text-black/65">{topic.body}</p>
+        </article>)}
+      </div>
     </section>
   </div>
 }

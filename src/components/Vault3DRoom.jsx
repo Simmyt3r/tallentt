@@ -354,7 +354,7 @@ export default function Vault3DRoom({
         <div className="pointer-events-auto rounded-xl bg-[#0B1021]/80 px-3 py-2 text-white backdrop-blur-md">
           <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#9FACFF]">
             <Award size={13} />
-            <span>{workPassTier} Work Pass Vault · @{ownerUsername}</span>
+            <span>{workPassTier} Niche Card Vault · @{ownerUsername}</span>
           </div>
           <p className="mt-0.5 text-[11px] text-white/75">
             Drag to orbit · Click any pedestal trophy to inspect permanent metadata
@@ -365,7 +365,7 @@ export default function Vault3DRoom({
       <div className="pointer-events-auto absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-xl border border-white/15 bg-[#0B1021]/85 p-1.5 backdrop-blur-md">
         {[
           ['overview', 'Room Overview'],
-          ['crest', 'Work Pass Crest'],
+          ['crest', 'Niche Card Crest'],
           ['focus', 'Focus Trophy'],
         ].map(([key, label]) => (
           <button

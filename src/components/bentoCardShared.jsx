@@ -280,39 +280,91 @@ export function LikeButton({ liked, onToggle, disabled, className = '' }) {
 // BentoCardDetailModal's engagement row — same api.toggleLike call, same
 // rollback-on-failure behavior, same onHatChange patch-up so whichever of
 // the two isn't currently mounted still sees the new count once it is.
-export function useLikeToggle({ id, liked: initialLiked, count: initialCount, onHatChange }) {
+export function useLikeToggle({
+  id,
+  liked: initialLiked,
+  reaction: initialReaction,
+  count: initialCount,
+  reactionCounts: initialReactionCounts,
+  onHatChange,
+}) {
   const [liked, setLiked] = useState(!!initialLiked)
+  const [reaction, setReaction] = useState(initialReaction || (initialLiked ? 'like' : null))
   const [count, setCount] = useState(initialCount || 0)
+  const [reactionCounts, setReactionCounts] = useState(initialReactionCounts || null)
   const [liking, setLiking] = useState(false)
 
   useEffect(() => {
     setLiked(!!initialLiked)
+    setReaction(initialReaction || (initialLiked ? 'like' : null))
     setCount(initialCount || 0)
-  }, [id, initialLiked, initialCount])
+    if (initialReactionCounts !== undefined) setReactionCounts(initialReactionCounts)
+  }, [id, initialLiked, initialReaction, initialCount, initialReactionCounts])
 
-  async function toggle() {
-    if (liking || !id) return
+  async function toggle(requestedReaction = undefined) {
+    if (liking || !id) return null
     setLiking(true)
-    const next = !liked
-    const nextCount = count + (next ? 1 : -1)
-    setLiked(next)
+    const prevLiked = liked
+    const prevReaction = reaction
+    const prevCount = count
+    const prevCounts = reactionCounts
+    const targetReaction = requestedReaction || null
+
+    let nextLiked
+    let nextReaction
+    let nextCount
+    if (!prevLiked) {
+      nextLiked = true
+      nextReaction = targetReaction || 'like'
+      nextCount = prevCount + 1
+    } else if (!targetReaction || prevReaction === targetReaction) {
+      nextLiked = false
+      nextReaction = null
+      nextCount = Math.max(0, prevCount - 1)
+    } else {
+      nextLiked = true
+      nextReaction = targetReaction
+      nextCount = prevCount
+    }
+
+    setLiked(nextLiked)
+    setReaction(nextReaction)
     setCount(nextCount)
     try {
-      await api.toggleLike(id)
-      onHatChange?.({ id, liked_by_me: next, likes: nextCount })
-      return next
+      const response = await api.toggleLike(id, targetReaction || undefined)
+      const serverHat = response?.hat
+      const resolvedLiked = typeof serverHat?.liked_by_me === 'boolean' ? serverHat.liked_by_me : nextLiked
+      const resolvedReaction = serverHat?.my_reaction !== undefined
+        ? serverHat.my_reaction
+        : nextReaction
+      const resolvedCount = typeof serverHat?.likes === 'number' ? serverHat.likes : nextCount
+      const resolvedCounts = serverHat?.reaction_counts || prevCounts
+      setLiked(resolvedLiked)
+      setReaction(resolvedReaction)
+      setCount(resolvedCount)
+      if (resolvedCounts) setReactionCounts(resolvedCounts)
+      onHatChange?.({
+        id,
+        liked_by_me: resolvedLiked,
+        my_reaction: resolvedReaction,
+        likes: resolvedCount,
+        ...(resolvedCounts ? { reaction_counts: resolvedCounts } : {}),
+      })
+      return resolvedLiked
     } catch {
       // Restore the previous state — never leave the UI showing a like the
       // server rejected (e.g. session expired, so the PATCH 401s).
-      setLiked(!next)
-      setCount(count)
+      setLiked(prevLiked)
+      setReaction(prevReaction)
+      setCount(prevCount)
+      setReactionCounts(prevCounts)
       return null
     } finally {
       setLiking(false)
     }
   }
 
-  return { liked, count, liking, toggle }
+  return { liked, reaction, count, reactionCounts, liking, toggle }
 }
 
 // Shared owner header — the owner's identity (a <UserIdentity /> handed in by

@@ -61,10 +61,10 @@ export default function WorkPass({username,onClose,compact=false}) {
       if(!active)return
       setData(pass)
       if(pass.token){
-        const image=await QRCode.toDataURL(pass.token,{width:400,margin:2,errorCorrectionLevel:'M'})
+        const image=await QRCode.toDataURL(pass.token,{width:400,margin:0,errorCorrectionLevel:'M'})
         if(active)setQr(image)
       }
-    }).catch(err=>{if(active)setError(err.message||'Could not load Work Pass.')})
+    }).catch(err=>{if(active)setError(err.message||'Could not load Niche Card.')})
       .finally(()=>{if(active)setBusy(false)})
     return()=>{active=false}
   },[username])
@@ -78,9 +78,9 @@ export default function WorkPass({username,onClose,compact=false}) {
     const url=window.location.origin+'/profile/'+encodeURIComponent(owner?.username||username)
     setNotice('')
     try{
-      if(navigator.share)await navigator.share({title:nameOf(owner)+' · ChombuTar Work Pass',url})
+      if(navigator.share)await navigator.share({title:nameOf(owner)+' · ChombuTar Niche Card',url})
       else{await navigator.clipboard.writeText(url);setNotice('Profile link copied.')}
-    }catch(err){if(err.name!=='AbortError')setError('Could not share this Work Pass.')}
+    }catch(err){if(err.name!=='AbortError')setError('Could not share this Niche Card.')}
   }
   async function flex(){
     if(exporting||!data)return
@@ -89,11 +89,11 @@ export default function WorkPass({username,onClose,compact=false}) {
       const blob=await renderWorkPassStory({pass:data,qr,avatarUrl:avatar})
       const uri=URL.createObjectURL(blob)
       const anchor=document.createElement('a')
-      anchor.href=uri;anchor.download='chombutar-work-pass-'+(owner?.username||'member')+'.png'
+      anchor.href=uri;anchor.download='chombutar-niche-card-'+(owner?.username||'member')+'.png'
       document.body.appendChild(anchor);anchor.click();anchor.remove()
       setTimeout(()=>URL.revokeObjectURL(uri),30000)
-      setNotice('Work Pass graphic created. Share it on WhatsApp or Instagram.')
-    }catch(err){setError(err.message||'Could not create your Work Pass graphic.')}
+      setNotice('Niche Card graphic created. Share it on WhatsApp or Instagram.')
+    }catch(err){setError(err.message||'Could not create your Niche Card graphic.')}
     finally{setExporting(false)}
   }
   async function printCard(){
@@ -112,15 +112,15 @@ export default function WorkPass({username,onClose,compact=false}) {
     }catch(err){setError(err.message||'Could not confirm tracking-fee payments before printing.')}
     finally{setPrinting(false)}
   }
-  return <section className={`w-full max-w-[710px] mx-auto ${canPrint?'workpass-print-eligible':''}`} aria-label="Work Pass">
-    {busy&&<div role="status" className="rounded-[26px] border border-[#DCE1F6] bg-white p-10 text-center text-[13px] font-medium text-[#505879]">Preparing your ChombuTar Work Pass…</div>}
+  return <section className={`w-full max-w-[710px] mx-auto ${canPrint?'workpass-print-eligible':''}`} aria-label="Niche Card">
+    {busy&&<div role="status" className="rounded-[26px] border border-[#DCE1F6] bg-white p-10 text-center text-[13px] font-medium text-[#505879]">Preparing your ChombuTar Niche Card…</div>}
     {error&&<p role="alert" className="mb-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">{error}</p>}
     {data&&<div className="workpass-sheet overflow-hidden rounded-[26px] border-[1.5px] border-black/10 bg-white shadow-[0_20px_60px_-30px_rgba(10,19,230,.45)]">
       <div className="workpass-hero relative isolate overflow-hidden px-4 pb-5 pt-5 text-white sm:px-7 sm:pb-6 sm:pt-6" style={{'--workpass-accent':accent}}>
         <OrbitArtwork/>
         <div className="relative z-10 flex items-center justify-between gap-2">
-          <Brand caption="WORK PASS · REAL WORK"/>
-          {onClose?<button type="button" onClick={onClose} aria-label="Close Work Pass" className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/30 bg-white/10 hover:bg-white/25"><X size={18}/></button>
+          <Brand caption="TRUE NICHE · REAL OUTCOME"/>
+          {onClose?<button type="button" onClick={onClose} aria-label="Close Niche Card" className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/30 bg-white/10 hover:bg-white/25"><X size={18}/></button>
             :<span className="flex shrink-0 items-center gap-1 rounded-full border border-white/25 bg-white/10 px-3 py-2 text-[9px] font-extrabold uppercase tracking-wider"><Fingerprint size={12}/> Digital ID</span>}
         </div>
         <div className="relative z-10 mt-8 flex min-w-0 items-center gap-4 sm:mt-10 sm:gap-6">
@@ -134,27 +134,29 @@ export default function WorkPass({username,onClose,compact=false}) {
             <span className="grid h-full w-full place-items-center rounded-full bg-[#F7F3EB] text-[36px] font-black text-[#0A13E6]">{nameOf(owner).slice(0,1).toUpperCase()}</span>
           </div>}
           <div className="min-w-0">
-            <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-wider text-[#151727]" style={{backgroundColor:accent}}><Crown size={12}/>{data.tier} Work Pass</span>
+            <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-wider text-[#151727]" style={{backgroundColor:accent}}><Crown size={12}/>{data.tier} Niche Card</span>
             <h2 className="mt-3 break-words text-[22px] font-black leading-[1.08] tracking-[-.05em] sm:text-[30px]">{nameOf(owner)}</h2>
             <p className="mt-1 break-all text-xs font-semibold text-[#D8E1FF]">@{owner?.username}</p>
-            <p className="mt-2 flex items-start gap-1.5 text-[11px] font-bold leading-snug text-white sm:text-[12px]"><BriefcaseBusiness size={13} className="mt-[1px] shrink-0"/>{owner?.role==='dual'?'Talent & Client · One Work Pass':roleOf(owner)}</p>
+            <p className="mt-2 flex items-start gap-1.5 text-[11px] font-bold leading-snug text-white sm:text-[12px]"><BriefcaseBusiness size={13} className="mt-[1px] shrink-0"/>{owner?.role==='dual'?'Talent & Client · One Niche Card':roleOf(owner)}</p>
             {!!owner?.headline && !!owner?.skills?.length && <p className="mt-1 line-clamp-2 text-[10px] text-white/80">{owner.skills.slice(0,3).join(' · ')}</p>}
           </div>
         </div>
         <div className="relative z-10 mt-6 flex items-end justify-between gap-4 text-[10px] font-bold sm:mt-8">
           <div className="min-w-0 space-y-3 pb-1">
             <span className="flex items-center gap-2"><span className={'h-2 w-2 shrink-0 rounded-full '+(signed?'bg-emerald-300':'bg-amber-300')}/>{signed?'Digitally signed by ChombuTar':'Unsigned profile preview'}</span>
-            <span className="block tracking-widest text-white/75">WORK · TRUST · GROW</span>
+            <span className="block tracking-widest text-white/75">ENGAGE · TRUST · GROW</span>
           </div>
-          <div className="grid h-[94px] w-[94px] shrink-0 place-items-center rounded-xl border-2 border-white/45 bg-white p-1.5 shadow-lg sm:h-[118px] sm:w-[118px]">
-            {signed?<img src={qr} alt={'Signed Work Pass QR for '+nameOf(owner)} className="h-full w-full object-contain"/>:
+          <div className={signed
+            ? 'h-[94px] w-[94px] shrink-0 overflow-hidden rounded-xl shadow-lg sm:h-[118px] sm:w-[118px]'
+            : 'grid h-[94px] w-[94px] shrink-0 place-items-center rounded-xl bg-white/95 p-1.5 shadow-lg sm:h-[118px] sm:w-[118px]'}>
+            {signed?<img src={qr} alt={'Signed Niche Card QR for '+nameOf(owner)} className="h-full w-full object-cover"/>:
               <span className="flex flex-col items-center gap-1 text-center text-[9px] font-semibold text-[#66708F]"><ScanQrCode size={29}/>QR pending</span>}
           </div>
         </div>
       </div>
       <div className="space-y-5 bg-gradient-to-b from-white to-[#FDFBF8] p-4 sm:p-6">
         <section aria-label="Separate talent and client Orbit scores" className="rounded-2xl border border-[#DCE0FF] bg-[#F1F3FF] p-3 sm:p-4">
-          <h3 className="text-[13px] font-black text-[#111837]">Your work reputation · Separate roles</h3>
+          <h3 className="text-[13px] font-black text-[#111837]">Your Niche reputation · Separate roles</h3>
           <p className="mt-1 text-[10px] text-[#5D647B]">Talent Orbit reflects completed work; Client Orbit reflects successful hiring. Both scores keep growing as recorded activity accumulates, with no upper limit. Salary months count only after both people pay tracking fees.</p>
           <div className="mt-3 grid grid-cols-2 gap-3">
             <div className="rounded-xl border border-[#D6DCFC] bg-white p-3">
@@ -177,34 +179,34 @@ export default function WorkPass({username,onClose,compact=false}) {
               <p className="mt-1">Profile and account history: <strong>{data.roleOrbit?.[role]?.evidence?.profile_history?.points ?? '—'} pts</strong></p>
             </div>)}
           </div>
-          <p className="mt-2 text-[10px] text-[#5D647B]">These are evidence contributions under the current Orbit calibration, not extra points. Verified milestone events are recorded separately; non-qualified views and unfunded deals do not qualify.</p></>}
+          </>}
         </section>
-        <div className="grid grid-cols-2 gap-2.5" aria-label="Verified Work Pass activity">
+        <div className="grid grid-cols-2 gap-2.5" aria-label="Verified Niche Card activity">
           <Stat icon={BriefcaseBusiness} title="Completed jobs" value={Number(data.completedJobs)||0} detail="Released deals"/>
           <Stat icon={Users} title="Successful hires" value={Number(data.successfulHires)||0} detail="Released deals"/>
         </div>
         <div className="flex items-center gap-3 rounded-[18px] border border-[#DDE1FD] bg-[#F1F3FF] p-3 sm:p-4">
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white text-[#0A13E6]">{signed?<BadgeCheck size={20}/>:<CircleHelp size={20}/>}</span>
           <div className="min-w-0">
-            <h3 className="text-[13px] font-black text-[#111837]">{signed?'Signed Work Pass':'Signature not activated'}</h3>
+            <h3 className="text-[13px] font-black text-[#111837]">{signed?'Signed Niche Card':'Signature not activated'}</h3>
             <p className="mt-1 text-[10px] leading-relaxed text-[#565F7D]">{signed?'Scan the QR on the front of this card to verify its signature.':'The Admin team must activate signing before a trusted QR is issued.'}</p>
             {signed&&<Link to="/work-pass/verify" onClick={onClose} className="mt-2 inline-flex items-center gap-1 text-[10px] font-extrabold text-[#0A13E6] hover:underline"><ScanQrCode size={13}/> Verify signature</Link>}
           </div>
         </div>
-        <section aria-label="Completed work evidence">
+        <section aria-label="Completed engagement evidence">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-[14px] font-black tracking-tight text-[#131831]">Recent work evidence</h3>
+            <h3 className="text-[14px] font-black tracking-tight text-[#131831]">Recent engagement evidence</h3>
             <span className="text-[10px] font-extrabold text-[#0A13E6]">{data.evidence?.length||0} customer-approved</span>
           </div>
           {data.evidence?.length?<div className="mt-3 grid grid-cols-3 gap-2.5">{data.evidence.slice(0,6).map((item,i)=>
-            <a key={item.id} href={item.image_url} target="_blank" rel="noopener noreferrer" className="group relative block aspect-[1.08] overflow-hidden rounded-[13px] border border-black/10 bg-[#F7F3EB]" aria-label={'View approved work evidence '+(i+1)}>
-              <img src={cldImage(item.image_url,{w:400,h:380})} loading="lazy" alt={'Customer-approved work '+(i+1)} className="h-full w-full object-cover transition-transform group-hover:scale-105"/>
+            <a key={item.id} href={item.image_url} target="_blank" rel="noopener noreferrer" className="group relative block aspect-[1.08] overflow-hidden rounded-[13px] border border-black/10 bg-[#F7F3EB]" aria-label={'View approved engagement evidence '+(i+1)}>
+              <img src={cldImage(item.image_url,{w:400,h:380})} loading="lazy" alt={'Customer-approved engagement '+(i+1)} className="h-full w-full object-cover transition-transform group-hover:scale-105"/>
               <span className="absolute bottom-2 left-2 grid h-6 w-6 place-items-center rounded-lg bg-[#081139]/80 text-white"><ExternalLink size={13}/></span>
             </a>)}</div>:
-            <p className="mt-3 flex items-center gap-2 rounded-xl border border-dashed border-[#D3D8F0] bg-[#F7F3EB] p-3 text-[11px] text-[#677087]"><ImageIcon size={18} className="shrink-0"/>Customer-approved job photos will appear here after completed work.</p>}
+            <p className="mt-3 flex items-center gap-2 rounded-xl border border-dashed border-[#D3D8F0] bg-[#F7F3EB] p-3 text-[11px] text-[#677087]"><ImageIcon size={18} className="shrink-0"/>Customer-approved job photos will appear here after completed engagements.</p>}
         </section>
-        {!!owner?.skills?.length&&<section aria-label="Skills and capabilities">
-          <h3 className="text-[13px] font-black text-[#171D39]">Skills & capabilities</h3>
+        {!!owner?.skills?.length&&<section aria-label="Listed niches">
+          <h3 className="text-[13px] font-black text-[#171D39]">Listed niches</h3>
           <div className="mt-2 flex flex-wrap gap-2">{owner.skills.slice(0,6).map((skill,i)=><span key={i} className="rounded-full border border-[#DCE0FB] bg-[#EEF0FF] px-3 py-1.5 text-[10px] font-bold text-[#27318F]">{skill}</span>)}</div>
         </section>}
         {!!data.endorsements?.length&&<section><h3 className="text-[13px] font-black text-[#171D39]">Approved endorsements</h3>
@@ -225,17 +227,17 @@ export default function WorkPass({username,onClose,compact=false}) {
       </div>
     </div>}
     {data&&isOwner&&compact&&owner?.role!=='client'&&<WorkPassRobots robots={data.robots||[]} onCreated={robot=>setData(current=>({...current,robots:[robot,...(current.robots||[])]}))}/>}
-    {data&&<div className="workpass-actions mt-3 flex flex-wrap gap-2" aria-label="Work Pass actions">
+    {data&&<div className="workpass-actions mt-3 flex flex-wrap gap-2" aria-label="Niche Card actions">
       {isOwner&&<Link to="/milestones" onClick={onClose} className="inline-flex min-h-10 items-center gap-2 rounded-full border border-black/15 bg-white px-4 text-[11px] font-bold">My milestones &amp; Seals</Link>}
       {isOwner&&<Link to="/vault" onClick={onClose} className="inline-flex min-h-10 items-center gap-2 rounded-full border border-black/15 bg-white px-4 text-[11px] font-bold">My Vault 3D</Link>}
       <button type="button" onClick={share} className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[#0A13E6] px-4 text-[11px] font-black text-white hover:bg-[#080fb8]"><Share2 size={15}/> Share profile</button>
-      <button type="button" onClick={flex} disabled={exporting} className="inline-flex min-h-10 items-center gap-2 rounded-full border border-black/15 bg-white px-4 text-[11px] font-bold text-[#17203C] disabled:opacity-60"><Download size={15}/>{exporting?'Creating story…':'Flex My Work Pass'}</button>
+      <button type="button" onClick={flex} disabled={exporting} className="inline-flex min-h-10 items-center gap-2 rounded-full border border-black/15 bg-white px-4 text-[11px] font-bold text-[#17203C] disabled:opacity-60"><Download size={15}/>{exporting?'Creating story…':'Flex My Niche Card'}</button>
       {!isOwner&&<Link to={'/profile/'+encodeURIComponent(owner?.username||username)} onClick={onClose} className="inline-flex min-h-10 items-center gap-2 rounded-full border border-black/15 bg-white px-4 text-[11px] font-bold"><UserRound size={15}/> View profile</Link>}
       {isOwner && <button type="button" onClick={printCard} disabled={!canPrint||printing}
-        title={canPrint?'Print your verified Work Pass':data.printEligibility?.reason||'Complete full-time salary tracking to unlock printing.'}
+        title={canPrint?'Print your verified Niche Card':data.printEligibility?.reason||'Complete full-time salary tracking to unlock printing.'}
         className="inline-flex min-h-10 items-center gap-2 rounded-full border border-black/15 bg-white px-4 text-[11px] font-bold disabled:cursor-not-allowed disabled:opacity-50"><Printer size={15}/>{printing?'Verifying…':'Print card'}</button>}
     </div>}
-    {data&&isOwner&&!canPrint&&<p role="status" className="mt-2 text-[11px] font-semibold text-[#626B82]">{data.printEligibility?.reason||'Printing requires signed Work Pass verification and all due, confirmed full-time salary months paid by both talent and client.'}</p>}
+    {data&&isOwner&&!canPrint&&<p role="status" className="mt-2 text-[11px] font-semibold text-[#626B82]">{data.printEligibility?.reason||'Printing requires signed Niche Card verification and all due, confirmed full-time salary months paid by both talent and client.'}</p>}
     {notice&&<p role="status" className="mt-2 text-xs font-semibold text-[#0A13E6]">{notice}</p>}
     {photoOpen&&owner?.avatarUrl&&<ProfilePhotoViewer src={owner.avatarUrl} name={nameOf(owner)} onClose={()=>setPhotoOpen(false)}/>}
   </section>

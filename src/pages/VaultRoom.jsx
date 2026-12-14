@@ -79,7 +79,7 @@ export default function VaultRoom() {
           </Link>
           {vault?.owner?.username && (
             <Link to={`/work-pass/${encodeURIComponent(vault.owner.username)}`} className="text-[#0A13E6] hover:underline">
-              Open Work Pass
+              Open Niche Card
             </Link>
           )}
         </div>
@@ -167,7 +167,7 @@ export default function VaultRoom() {
                     <dl className="space-y-1 rounded-xl bg-[#F8F9FC] p-3 text-[11px]">
                       <div className="flex justify-between gap-2">
                         <dt className="text-black/55">Permanent</dt>
-                        <dd className="font-bold text-[#0A13E6]">Lifetime Work Pass record</dd>
+                        <dd className="font-bold text-[#0A13E6]">Lifetime Niche Card record</dd>
                       </div>
                       <div className="flex justify-between gap-2">
                         <dt className="text-black/55">Category</dt>
@@ -196,7 +196,7 @@ export default function VaultRoom() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-[15px] font-black text-[#111837]">
                 <Award size={16} className="text-[#0A13E6]" />
-                Lifetime Work Pass Achievements ({vault.achievements?.length || 0})
+                Lifetime Niche Card Achievements ({vault.achievements?.length || 0})
               </h2>
               <span className="text-[12px] font-bold tabular-nums text-[#0A13E6]">
                 {vault.stats.total_points} lifetime pts
@@ -246,7 +246,7 @@ export default function VaultRoom() {
           </div>
           {hof.my_status && !hof.my_status.in_hall_of_fame && (
             <p className="rounded-xl bg-amber-50 p-3 text-[12px] font-semibold text-amber-900">
-              Your Hall of Fame spot paused after 90 days without Stage activity. All lifetime Work Pass achievements remain permanent in your Vault — play or host on Stage to return to ranking.
+              Your Hall of Fame spot paused after 90 days without Stage activity. All lifetime Niche Card achievements remain permanent in your Vault — play or host on Stage to return to ranking.
             </p>
           )}
           {hof.rankings.length === 0 ? (

@@ -46,7 +46,7 @@ test('bottom nav includes Add Hat plus Work Pass; Inbox remains in header quick 
   const navs=[...nav.matchAll(/<BottomNavLink\s+to="([^"]+)"/g)].map(x=>x[1])
   assert.deepEqual(navs,['/showroom','/bento','/create','/vibes'])
   assert.match(read('src/components/Layout.jsx'),/aria-label="Open Inbox"/)
-  assert.match(nav,/aria-label="Open my Work Pass"/)
+  assert.match(nav,/aria-label="Open my Niche Card"/)
   assert.match(nav,/<BottomNavLink to="\/create" icon=\{Plus\} label="Add Hat" create \/>/)
   assert.match(read('src/App.jsx'),/path="\/create" element=\{<ProtectedRoute><HatForm/)
   assert.doesNotMatch(nav,/to="\/profile"/)

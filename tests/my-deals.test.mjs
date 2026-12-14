@@ -20,7 +20,7 @@ test('mobile nav exposes Add Hat and retains Showroom, Bento, Vibes and Work Pas
   const items = [...source.matchAll(/<BottomNavLink to="([^"]+)"/g)].map(x=>x[1])
   assert.deepEqual(items,['/showroom','/bento','/create','/vibes'])
   assert.match(source, /to="\/create" icon=\{Plus\} label="Add Hat" create/)
-  assert.match(source, /aria-label="Open my Work Pass"/)
+  assert.match(source, /aria-label="Open my Niche Card"/)
   assert.doesNotMatch(source, /<BottomNavLink to="\/profile"/)
   assert.doesNotMatch(source, /<BottomNavLink to="\/inbox"/)
 })

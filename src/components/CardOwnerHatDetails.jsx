@@ -15,7 +15,7 @@ function Stat({label,value}){
     <p className="mt-1 text-[11px] font-semibold text-black/60">{label}</p>
   </div>
 }
-export default function CardOwnerHatDetails({detail,hat,entertainment=false}){
+export default function CardOwnerHatDetails({detail,hat,entertainment=false,showTagline=true}){
   if(!hat&&!detail)return null
   const profile=detail?.owner||{}
   const job=detail?.job||{}
@@ -116,7 +116,7 @@ export default function CardOwnerHatDetails({detail,hat,entertainment=false}){
           </p>
         </div>
       )}
-      {(detail?.tagline||hat?.motto)&&<p className="text-[11px] italic text-black/45">
+      {showTagline&&(detail?.tagline||hat?.motto)&&<p className="text-[11px] italic text-black/45">
         Tagline: {detail?.tagline||hat?.motto}
       </p>}
       {engagement && (engagement.niche || engagement.fields?.length > 0) && (

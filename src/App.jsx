@@ -39,6 +39,7 @@ import StageCompetitions from './pages/Live/StageCompetitions.jsx'
 import StageCompetitionRoom from './pages/Live/StageCompetitionRoom.jsx'
 import StageGames from './pages/Live/StageGames.jsx'
 import VaultRoom from './pages/VaultRoom.jsx'
+import Help from './pages/Help.jsx'
 import { decideLanding } from './lib/landing.js'
 import { safeVibeReturnPath } from './lib/vibeSharing.js'
 import {safeAuthReturnPath} from './lib/guestIntent.js'
@@ -136,6 +137,7 @@ export default function App() {
     <Route path="/advertise" element={<ProtectedRoute><Advertise /></ProtectedRoute>} />
     <Route path="/wallet" element={<ProtectedRoute><Wallet /></ProtectedRoute>} />
     <Route path="/disputes" element={<ProtectedRoute><DisputeCenter /></ProtectedRoute>} />
+    <Route path="/help" element={<ProtectedRoute><Help /></ProtectedRoute>} />
     <Route path="/live" element={<ProtectedRoute><LiveHub /></ProtectedRoute>} />
     <Route path="/live/stage/:id" element={<ProtectedRoute><StageRoom /></ProtectedRoute>} />
     <Route path="/live/competitions" element={<ProtectedRoute><StageCompetitions /></ProtectedRoute>} />

@@ -3,6 +3,7 @@
 // not a substitute for a legally qualified e-signature provider.
 import {getClient,query} from './db.js'
 import {awardVerifiedMilestone,requiredMilestoneSchema} from './verifiedMilestones.js'
+import {canonicalSealVerb,isSupportedMilestoneInput} from '../../shared/milestoneEngagements.js'
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const bad=(status,message)=>Object.assign(new Error(message),{status})
@@ -43,8 +44,13 @@ export async function eligibleSealSources(userId,db={query}){
   await requiredMilestoneSchema(db)
   const {rows:installed}=await db.query(`SELECT
     to_regclass('employment_agreements') AS employment,
-    to_regclass('wallet_transfer_requests') AS transfers`)
-  const collabs=await db.query(`SELECT 'Collab' AS verb,e.id AS source_id,
+    to_regclass('wallet_transfer_requests') AS transfers,
+    EXISTS(SELECT 1 FROM information_schema.columns
+      WHERE table_schema='public' AND table_name='hats' AND column_name='engagement_type') AS has_engagement_type`)
+  const engagementExpr=installed[0]?.has_engagement_type
+    ?"COALESCE(NULLIF(h.engagement_type,''),'Paid Booking')"
+    :"'Paid Booking'"
+  const collabs=await db.query(`SELECT 'Collab' AS verb,${engagementExpr} AS engagement_type,e.id AS source_id,
       h.hat_title AS title,p.username AS counterparty,e.released_at AS occurred_at
     FROM escrows e JOIN hats h ON h.id=e.hat_id
     JOIN users p ON p.id=CASE WHEN e.client_id=$1 THEN e.talent_id ELSE e.client_id END
@@ -57,7 +63,7 @@ export async function eligibleSealSources(userId,db={query}){
     ORDER BY e.released_at DESC,e.id LIMIT 30`,[userId])
   const results=[...collabs.rows]
   if(installed[0]?.employment){
-    const {rows}=await db.query(`SELECT 'Hire' AS verb,a.id AS source_id,
+    const {rows}=await db.query(`SELECT 'Hire' AS verb,'Hire' AS engagement_type,a.id AS source_id,
         'Confirmed employment' AS title,p.username AS counterparty,a.updated_at AS occurred_at
       FROM employment_agreements a
       JOIN users p ON p.id=CASE WHEN a.employer_id=$1 THEN a.talent_id ELSE a.employer_id END
@@ -71,7 +77,7 @@ export async function eligibleSealSources(userId,db={query}){
     results.push(...rows)
   }
   if(installed[0]?.transfers){
-    const {rows}=await db.query(`SELECT 'Sponsor' AS verb,w.id AS source_id,
+    const {rows}=await db.query(`SELECT 'Sponsor' AS verb,'Sponsorship' AS engagement_type,w.id AS source_id,
         'Settled wallet support' AS title,p.username AS counterparty,w.created_at AS occurred_at
       FROM wallet_transfer_requests w
       JOIN users t ON t.id=w.recipient_id AND t.role IN ('talent','dual')
@@ -110,9 +116,14 @@ export async function milestoneSealAction(userId,body){
     await client.query('BEGIN')
     await requiredMilestoneSchema(client)
     if(body.action==='seal_create'){
-      if(!['Collab','Hire','Sponsor'].includes(body.verb)||!valid(body.source_id))
+      if(!isSupportedMilestoneInput(body.verb)||!valid(body.source_id))
         throw bad(400,'Select a supported Seal and verified source.')
-      const source=await sourceEvidence(client,body.verb,body.source_id)
+      let sealVerb=canonicalSealVerb(body.verb)
+      let source=await sourceEvidence(client,sealVerb,body.source_id)
+      if(!source && String(body.verb||'').trim().toLowerCase()==='sponsorship'){
+        const escrowSource=await sourceEvidence(client,'Collab',body.source_id)
+        if(escrowSource){source=escrowSource;sealVerb='Collab'}
+      }
       if(!source)throw bad(409,'This source has not met the verified work or funding requirements.')
       if(![source.client_id,source.talent_id].includes(userId)||source.client_id===source.talent_id)
         throw bad(403,'Only the two source participants can sign.')
@@ -124,7 +135,7 @@ export async function milestoneSealAction(userId,body){
           CASE WHEN $6 THEN NOW() ELSE NULL END,
           CASE WHEN $6 THEN NULL ELSE NOW() END)
         ON CONFLICT (verb,source_id) DO NOTHING RETURNING id`,
-        [body.verb,body.source_id,source.client_id,source.talent_id,userId,clientSigned])
+        [sealVerb,body.source_id,source.client_id,source.talent_id,userId,clientSigned])
       if(!rows[0])throw bad(409,'This source already has a Seal. Open the existing Seal to review.')
       await client.query('COMMIT')
       return {seal_id:rows[0].id,status:'pending'}

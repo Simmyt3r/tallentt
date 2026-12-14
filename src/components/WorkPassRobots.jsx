@@ -18,7 +18,7 @@ export default function WorkPassRobots({robots=[],onCreated}){
     }catch(err){setError(err.message||'Could not register robot.')}
     finally{setBusy(false)}
   }
-  return <section aria-label="Robot Work Passes" className="mt-4 space-y-3 rounded-2xl border border-black/10 bg-white p-4">
+  return <section aria-label="Robot Niche Cards" className="mt-4 space-y-3 rounded-2xl border border-black/10 bg-white p-4">
     <h3 className="text-sm font-black">My robots</h3>
     <p className="text-xs text-black/50">Register equipment under your account. A robot is not verified until the manufacturer has approved it.</p>
     {robots.map(robot=><div key={robot.id} className="rounded-xl bg-[#F7F3EB] p-3 text-xs">

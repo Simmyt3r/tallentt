@@ -15,7 +15,7 @@ export function videoRecordingType(Recorder = globalThis.MediaRecorder) {
 }
 
 export function paintWorkPassSticker(ctx, { width, height, pass, qr }) {
-  if(!pass?.token || !qr) throw new Error('A signed Work Pass QR is required for video branding.')
+  if(!pass?.token || !qr) throw new Error('A signed Niche Card QR is required for video branding.')
   const unit=Math.max(1,Math.min(width,height)/540)
   const pad=Math.round(12*unit),qrSize=Math.round(130*unit)
   const badgeH=Math.round(154*unit),badgeW=Math.min(width-2*pad,Math.round(340*unit))
@@ -27,7 +27,7 @@ export function paintWorkPassSticker(ctx, { width, height, pass, qr }) {
   ctx.fillRect(x,y,Math.round(5*unit),badgeH)
   ctx.fillStyle='#fff'
   ctx.font=`bold ${Math.round(15*unit)}px sans-serif`
-  ctx.fillText('CHOMBUTAR WORK PASS',x+Math.round(12*unit),y+Math.round(27*unit))
+  ctx.fillText('CHOMBUTAR NICHE CARD',x+Math.round(12*unit),y+Math.round(27*unit))
   ctx.font=`bold ${Math.round(16*unit)}px sans-serif`
   ctx.fillText(`${pass.tier} · Signed`,x+Math.round(12*unit),y+Math.round(55*unit))
   ctx.font=`${Math.round(13*unit)}px sans-serif`
@@ -52,8 +52,8 @@ export async function createSignedWorkPassVideo({ url, username, onProgress = ()
     throw new Error('This browser cannot export branded videos. Try the latest Chrome.')
   const pass=await api.getWorkPass(username)
   if(!pass.token || pass.signatureStatus!=='signed')
-    throw new Error('Signed Work Pass QR is not configured. Cannot create a verified video sticker.')
-  const qrUrl=await QRCode.toDataURL(pass.token,{width:500,margin:2,errorCorrectionLevel:'M'})
+    throw new Error('Signed Niche Card QR is not configured. Cannot create a verified video sticker.')
+  const qrUrl=await QRCode.toDataURL(pass.token,{width:500,margin:1,errorCorrectionLevel:'M'})
   const qr=new Image()
   qr.src=qrUrl
   await qr.decode()
@@ -133,7 +133,7 @@ export async function createSignedWorkPassVideo({ url, username, onProgress = ()
     const blob=await recorded
     onProgress(100)
     if(!blob.size)throw new Error('Video export produced an empty file.')
-    return new File([blob],'chombutar-work-pass.'+(mimeType.startsWith('video/mp4')?'mp4':'webm'),{type:blob.type})
+    return new File([blob],'chombutar-niche-card.'+(mimeType.startsWith('video/mp4')?'mp4':'webm'),{type:blob.type})
   }finally{
     cancelAnimationFrame(raf)
     video.pause()
@@ -146,7 +146,7 @@ export async function createSignedWorkPassVideo({ url, username, onProgress = ()
 export async function shareSignedWorkPassVideo({url,username,onProgress}){
   const file=await createSignedWorkPassVideo({url,username,onProgress})
   if(navigator.canShare?.({files:[file]})){
-    try{await navigator.share({files:[file],title:'Chombutar Work Pass video'})
+    try{await navigator.share({files:[file],title:'Chombutar Niche Card video'})
       return 'shared'
     }catch(err){if(err.name==='AbortError')return 'cancelled';throw err}
   }

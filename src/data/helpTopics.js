@@ -1,0 +1,85 @@
+export const HELP_CATEGORIES = Object.freeze([
+  { id: 'all', label: 'All topics' },
+  { id: 'milestones', label: 'Milestones & Orbit' },
+  { id: 'niche-card', label: 'Niche Card' },
+  { id: 'engagements', label: 'Engagements & Deals' },
+])
+
+export const MILESTONE_EXPLANATORY_TOPICS = Object.freeze([
+  {
+    id: 'orbit-evidence',
+    category: 'milestones',
+    title: 'Orbit points & recorded evidence',
+    summary: 'How Orbit points are earned through verified actions rather than passive views.',
+    body: 'Orbit points require recorded evidence. Discovery is based on an intentional Hat open, active time and a recorded action. Non-qualified views and unfunded deals do not qualify. Explorer earns +1 for a first-time qualified discovery; it is not an eighth commercial verb or a cash payout.',
+    actionLabel: 'Open Verified Milestones',
+    actionTo: '/milestones',
+  },
+  {
+    id: 'seals-consent',
+    category: 'milestones',
+    title: 'Two-party Seals & in-platform consent',
+    summary: 'Why both participants must confirm the same verified source before a Seal is completed.',
+    body: 'Collab, Hire and Sponsor need both participants to confirm the same verified source. Choose a verified completed job, accepted employment or settled support transfer from your account. Only the actual participants can confirm a Seal; this screen never moves money. A Seal here records in-platform consent; it is not a substitute for a legal electronic signature.',
+    actionLabel: 'Request or confirm a Seal',
+    actionTo: '/milestones',
+  },
+  {
+    id: 'hat-allowance',
+    category: 'milestones',
+    title: 'Hat allowance & lifetime slot unlocks',
+    summary: 'How baseline Hat capacity grows when verified milestones are completed.',
+    body: 'Your pre-migration Hats are preserved. Each milestone contributes at most ten additional lifetime slots. Revoked or disputed rewards cannot generate new slots.',
+    actionLabel: 'Manage my Hats',
+    actionTo: '/my-hats',
+  },
+  {
+    id: 'discovery-appeals',
+    category: 'milestones',
+    title: 'Discovery reviews & appeals',
+    summary: 'What happens when a qualified Discovery check is held for review.',
+    body: 'Suspected coordinated or newly created accounts are held rather than credited automatically. Either participant can appeal; Admin must provide a recorded reason.',
+    actionLabel: 'View Discovery cases',
+    actionTo: '/milestones',
+  },
+])
+
+export const PLATFORM_HELP_TOPICS = Object.freeze([
+  ...MILESTONE_EXPLANATORY_TOPICS,
+  {
+    id: 'niche-card-overview',
+    category: 'niche-card',
+    title: 'Niche Card · Talent & Client reputation',
+    summary: 'Separate Talent Orbit and Client Orbit records on one verifiable credential.',
+    body: 'Your Niche Card displays your tier (Bronze, Silver, Gold, Diamond), separate Talent Orbit and Client Orbit scores, completed jobs, successful hires, listed niches, and customer-approved engagement evidence. Talent Orbit reflects completed work; Client Orbit reflects successful hiring. Both keep growing with no upper limit.',
+    actionLabel: 'Verify a Niche Card QR',
+    actionTo: '/work-pass/verify',
+  },
+  {
+    id: 'niche-card-printing',
+    category: 'niche-card',
+    title: 'Niche Card QR signing & card printing',
+    summary: 'Requirements for cryptographic QR verification and print eligibility.',
+    body: 'A signed QR lets anyone verify your Niche Card snapshot online or offline using cached ChombuTar public verification keys. Physical card printing unlocks once your Niche Card is digitally signed and all due confirmed full-time salary months have tracking fees paid by both talent and client.',
+    actionLabel: 'Verify a signature',
+    actionTo: '/work-pass/verify',
+  },
+  {
+    id: 'engagement-types',
+    category: 'engagements',
+    title: 'All 11 engagement types on ChombuTar',
+    summary: 'How Paid Booking, Collaboration, Sponsorship, Hire, and specialized Hats work.',
+    body: 'When creating a Hat or requesting a verified Milestone Seal, ChombuTar supports all 11 engagement formats: Paid Booking, Collaboration, Sponsorship, Hire, Volunteer / Exposure, Post a Challenge, Mentorship / Coaching, Audition / Tryout, Workshop / Masterclass, Exhibition / Showcase, and Investment / Partnership.',
+    actionLabel: 'Create a Hat',
+    actionTo: '/create',
+  },
+  {
+    id: 'deals-disputes',
+    category: 'engagements',
+    title: 'Escrow deals, salary tracking & disputes',
+    summary: 'Keeping payments protected and resolving disagreements safely.',
+    body: 'Funded escrow bookings hold client payment until work delivery is confirmed. Full-time hires record monthly salary periods separately in My Deals. If an agreement hits a disagreement, open a case in Dispute Center before funds or tracking fees settle.',
+    actionLabel: 'Open Dispute Center',
+    actionTo: '/disputes',
+  },
+])

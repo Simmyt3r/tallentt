@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Heart, ThumbsUp, ImagePlus, MessageCircle, Send, Trash2, Flag, Share2, X, RefreshCw } from 'lucide-react'
+import { ThumbsUp, ImagePlus, MessageCircle, Send, Flag, Share2, X, RefreshCw } from 'lucide-react'
 import EntryActions from '../components/EntryActions.jsx'
 import VibesMediaGallery from '../components/VibesMediaGallery.jsx'
 import VibesLikersDialog from '../components/VibesLikersDialog.jsx'
 import VibesShareDialog from '../components/VibesShareDialog.jsx'
+import VibesReportDialog from '../components/VibesReportDialog.jsx'
 import CompactPageHeader from '../components/CompactPageHeader.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { api, uploadVibePhoto } from '../lib/api.js'
@@ -71,13 +72,17 @@ export function VibeCard({post,me,onChange,onDeleted,onOpenComments,commentsPage
   }
   const [showLikers,setShowLikers]=useState(false)
   const [showShare,setShowShare]=useState(false)
+  const [showReport,setShowReport]=useState(false)
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
-  const [reported,setReported]=useState(false)
+  const [reported,setReported]=useState(()=>Boolean(post.reported_by_me))
   const [editingPost,setEditingPost]=useState(false)
   const [editBody,setEditBody]=useState(post.body||'')
   const [exporting,setExporting]=useState(false)
   const [exportProgress,setExportProgress]=useState(0)
+  useEffect(()=>{
+    if(typeof post.reported_by_me==='boolean')setReported(post.reported_by_me)
+  },[post.id,post.reported_by_me])
   async function like() {
     if(busy)return
     setBusy(true)
@@ -101,16 +106,22 @@ export function VibeCard({post,me,onChange,onDeleted,onOpenComments,commentsPage
     }catch(err){setError(err.message||'Could not edit post.')}
     finally{setBusy(false)}
   }
-  async function report() {
-    const reason=window.prompt('Report this post as: spam, harassment, unsafe or other')
-    if(reason===null)return
-    if(!['spam','harassment','unsafe','other'].includes(reason.trim().toLowerCase())){
-      setError('Choose spam, harassment, unsafe or other.');return
+  function handleFlagClick() {
+    if(reported){
+      setReported(false)
+      setShowReport(false)
+      onChange(post.id,{reported_by_me:false})
+      api.vibeAction({action:'unreport',post_id:post.id}).catch(()=>{})
+      return
     }
-    try {
-      await api.vibeAction({action:'report',post_id:post.id,reason:reason.trim().toLowerCase()})
-      setReported(true)
-    } catch(err){setError(err.message||'Could not report this post.')}
+    setReported(true)
+    onChange(post.id,{reported_by_me:true})
+    setShowReport(true)
+  }
+  async function submitReport(reason) {
+    await api.vibeAction({action:'report',post_id:post.id,reason})
+    setReported(true)
+    onChange(post.id,{reported_by_me:true})
   }
   async function share(media = null) {
     // Post sharing always opens the share sheet. Video sharing from the
@@ -135,63 +146,64 @@ export function VibeCard({post,me,onChange,onDeleted,onOpenComments,commentsPage
       .then(data=>{if(Number.isSafeInteger(data.shares))onChange(post.id,{shares:data.shares})})
       .catch(()=>{})
   }
-  return <article className="rounded-2xl border border-black/10 bg-white p-4 shadow-sm" aria-label={`Vibe by ${post.full_name||post.username}`}>
+  return <article className={commentsPage
+    ? 'rounded-2xl border border-black/10 bg-white p-4 shadow-sm'
+    : '-mx-4 sm:mx-0 rounded-none sm:rounded-2xl border-y border-x-0 sm:border border-black/10 bg-white px-4 py-3.5 sm:p-4 shadow-none sm:shadow-sm'}
+    aria-label={`Vibe by ${post.full_name||post.username}`}>
     <header className="flex items-center justify-between gap-2">
       <Identity user={post}/>
       <div className="flex items-center gap-1">
         <time className="text-[10px] text-black/40" dateTime={post.created_at}>{dateText(post.created_at)}</time>
         {post.author_id===me.id?<EntryActions label="Vibe" onEdit={()=>{setEditBody(post.body||'');setEditingPost(true)}} onDelete={remove}/>:
-          <button type="button" onClick={report} disabled={reported}
-            title="Report Vibe" aria-label="Report Vibe" className="grid h-9 w-9 place-items-center text-black/40 hover:text-red-600 disabled:opacity-30">
-            <Flag size={17}/></button>}
+          <button type="button" onClick={handleFlagClick} aria-pressed={reported}
+            title={reported?'Unflag Vibe':'Report Vibe'} aria-label={reported?'Unflag Vibe':'Report Vibe'}
+            className={`grid h-9 w-9 place-items-center rounded-full ${reported?'text-red-600 bg-red-50/70 hover:bg-red-100':'text-black/40 hover:bg-black/5'}`}>
+            <Flag size={17} fill={reported?'currentColor':'none'} aria-hidden="true"/></button>}
       </div>
     </header>
     {editingPost?<div className="mt-3 space-y-2"><textarea autoFocus rows={5} value={editBody} onChange={e=>setEditBody(e.target.value)} className="w-full resize-y rounded-xl border border-black/15 p-3 text-[13px]"/><div className="flex gap-2"><button type="button" disabled={busy||(!editBody.trim()&&!post.media?.length)} onClick={savePost} className="rounded-full bg-[#0A13E6] px-4 py-2 text-[12px] text-white">Save changes</button><button type="button" onClick={()=>setEditingPost(false)} className="text-[12px]">Cancel</button></div></div> : post.body&&<p className="mt-3 whitespace-pre-wrap break-words text-[14px] leading-relaxed">{post.body}{post.edited_at&&<span className="ml-1 text-[10px] text-black/40">(edited)</span>}</p>}
     <VibesMediaGallery media={post.media||[]} owner={post.full_name||post.username} onShareVideo={share} sharing={exporting}/>
-    {/* Facebook-style engagement summary: real counts first, controls second.
-        Heart/count is the sole entry to the existing people-who-liked list. */}
-    <div aria-label="Vibe engagement counts"
-      className="mt-2 flex min-h-8 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 border-t border-black/10 py-0.5 text-[10px] text-black/55">
-      <button type="button" onClick={()=>setShowLikers(true)}
-        aria-label={`View people who liked this Vibe (${post.likes||0} likes)`}
-        className="inline-flex min-h-8 items-center gap-1 rounded-full px-1 font-semibold hover:text-[#0A13E6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0A13E6]">
-        <span className="grid h-4 w-4 place-items-center rounded-full bg-[#E12754] text-white">
-          <Heart size={10} fill="currentColor" aria-hidden="true"/>
-        </span>
-        <span>{formatEngagementCount(post.likes)}</span>
-      </button>
-      <div className="ml-auto flex items-center gap-2 text-[10px] sm:gap-3">
-        <button type="button"
-          aria-label={`View comments (${post.replies||0})`}
-          onClick={openComments}
-          className="min-h-8 rounded-lg px-0.5 font-semibold hover:text-[#0A13E6] hover:underline">
-          {formatEngagementCount(post.replies)} comments
+    <div aria-label="Vibe actions" className="mt-2.5 grid grid-cols-3 gap-0.5 border-y border-black/10 py-0.5">
+      <div className="flex min-h-10 items-center justify-center gap-0.5">
+        <button type="button" onClick={()=>setShowLikers(true)}
+          aria-label={`View people who liked this Vibe (${post.likes||0} likes)`}
+          className="inline-flex min-h-9 items-center rounded-md px-1 text-[11px] font-bold tabular-nums text-black/60 hover:text-[#0A13E6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0A13E6]">
+          {formatEngagementCount(post.likes)}
         </button>
-        <span aria-label={`${post.shares||0} shares`} className="whitespace-nowrap font-semibold">
-          {formatEngagementCount(post.shares)} shares
-        </span>
+        <button type="button" onClick={like} disabled={busy} aria-pressed={post.liked_by_me}
+          aria-label={post.liked_by_me?'Unlike Vibe':'Like Vibe'}
+          className={`inline-flex min-h-10 items-center justify-center gap-1 rounded-lg px-1.5 text-[11px] font-semibold hover:bg-[#F7F3EB] ${post.liked_by_me?'text-[#0A13E6]':'text-black/55'}`}>
+          <ThumbsUp size={15} fill={post.liked_by_me?'currentColor':'none'} aria-hidden="true"/> Like
+        </button>
       </div>
-    </div>
-    <div aria-label="Vibe actions" className="grid grid-cols-3 gap-0.5 border-y border-black/10 py-0.5">
-      <button type="button" onClick={like} disabled={busy} aria-pressed={post.liked_by_me}
-        aria-label={post.liked_by_me?'Unlike Vibe':'Like Vibe'}
-        className={`flex min-h-10 items-center justify-center gap-1 rounded-lg text-[11px] font-semibold hover:bg-[#F7F3EB] ${post.liked_by_me?'text-[#0A13E6]':'text-black/55'}`}>
-        <ThumbsUp size={15} fill={post.liked_by_me?'currentColor':'none'} aria-hidden="true"/> Like
-      </button>
-      <button type="button" aria-label="Comment on Vibe"
-        onClick={openComments}
-        className="flex min-h-10 items-center justify-center gap-1 rounded-lg text-[11px] font-semibold text-black/55 hover:bg-[#F7F3EB]">
-        <MessageCircle size={15} aria-hidden="true"/> Comment
-      </button>
-      <button type="button" onClick={()=>share()} disabled={exporting}
-        aria-label="Share Vibe"
-        className="flex min-h-10 items-center justify-center gap-1 rounded-lg text-[11px] font-semibold text-black/55 hover:bg-[#F7F3EB] disabled:opacity-50">
-        <Share2 size={15} aria-hidden="true"/> Share
-      </button>
+      <div className="flex min-h-10 items-center justify-center gap-0.5">
+        <button type="button" onClick={openComments}
+          aria-label={`View comments (${post.replies||0})`}
+          className="inline-flex min-h-9 items-center rounded-md px-1 text-[11px] font-bold tabular-nums text-black/60 hover:text-[#0A13E6]">
+          {formatEngagementCount(post.replies)}
+        </button>
+        <button type="button" aria-label="Comment on Vibe"
+          onClick={openComments}
+          className="inline-flex min-h-10 items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-semibold text-black/55 hover:bg-[#F7F3EB] sm:px-1.5">
+          <MessageCircle size={15} aria-hidden="true"/> Comment
+        </button>
+      </div>
+      <div className="flex min-h-10 items-center justify-center gap-0.5">
+        <span aria-label={`${post.shares||0} shares`}
+          className="inline-flex min-h-9 items-center px-1 text-[11px] font-bold tabular-nums text-black/60">
+          {formatEngagementCount(post.shares)}
+        </span>
+        <button type="button" onClick={()=>share()} disabled={exporting}
+          aria-label="Share Vibe"
+          className="inline-flex min-h-10 items-center justify-center gap-1 rounded-lg px-1.5 text-[11px] font-semibold text-black/55 hover:bg-[#F7F3EB] disabled:opacity-50">
+          <Share2 size={15} aria-hidden="true"/> Share
+        </button>
+      </div>
     </div>
     {error&&<p role="status" className="mt-2 text-[11px] text-black/60">{error}</p>}
     {showLikers&&<VibesLikersDialog post={post} onClose={()=>setShowLikers(false)}/>}
     {showShare&&<VibesShareDialog post={post} onClose={()=>setShowShare(false)} onShared={recordShared}/>}
+    {showReport&&<VibesReportDialog post={post} onClose={()=>setShowReport(false)} onSubmit={submitReport}/>}
 
   </article>
 }
@@ -216,12 +228,15 @@ export default function Vibes() {
   const [pagingMode,setPagingMode]=useState(null)
   const paging=pagingMode===feedMode
   const [error,setError]=useState('')
+  const [pagingError,setPagingError]=useState('')
   const [text,setText]=useState('')
   const [photos,setPhotos]=useState([])
   const [search,setSearch]=useState(()=>returnSnapshot?.search||'')
   const [serverSearch,setServerSearch]=useState(()=>returnSnapshot?.serverSearch||'')
   const photosRef=useRef([])
   const fileRef=useRef(null)
+  const loadMoreRef=useRef(null)
+  const olderRef=useRef(null)
   const [publishing,setPublishing]=useState(false)
   const [postError,setPostError]=useState('')
   const [feedTick,setFeedTick]=useState(0)
@@ -354,6 +369,7 @@ export default function Vibes() {
     if(!cursor||paging||loading)return
     const mode=feedMode,queryText=serverSearch,pageVersion=feedTick
     setPagingMode(mode)
+    setPagingError('')
     try{
       const data=await api.getVibes(cursor,null,queryText,mode)
       setFeedPages(current=>{
@@ -365,9 +381,10 @@ export default function Vibes() {
           cursor:data.nextCursor||null,
         }}
       })
-    }catch(err){if(mode===feedMode)setError(err.message||'Could not load more Vibes.')}
+    }catch(err){if(mode===feedMode)setPagingError(err.message||'Could not load more Vibes.')}
     finally{setPagingMode(current=>current===mode?null:current)}
   }
+  olderRef.current=older
   const updateCachedPosts=transform=>setFeedPages(current=>Object.fromEntries(
     Object.entries(current).map(([key,page])=>[key,{...page,posts:transform(page.posts)}])
   ))
@@ -375,15 +392,44 @@ export default function Vibes() {
   const textLimitExceeded = text.length > MAX_POST_CHARS
   const feedReady=activePage.loaded&&activePage.search===serverSearch&&activePage.version===feedTick
   const visible=feedReady&&!loading&&!error
-  return <main className="mx-auto max-w-[660px] space-y-4 pb-10">
+
+  useEffect(()=>{
+    if(!visible||!cursor||specific||paging)return undefined
+    const node=loadMoreRef.current
+    if(!node)return undefined
+    const checkNearBottom=()=>{
+      const rect=node.getBoundingClientRect()
+      if(rect.top<=window.innerHeight+450)olderRef.current?.()
+    }
+    let observer
+    if(typeof IntersectionObserver==='function'){
+      observer=new IntersectionObserver(entries=>{
+        if(entries.some(entry=>entry.isIntersecting))olderRef.current?.()
+      },{rootMargin:'450px 0px'})
+      observer.observe(node)
+    }
+    window.addEventListener('scroll',checkNearBottom,{passive:true})
+    document.body.addEventListener('scroll',checkNearBottom,{passive:true})
+    const raf=requestAnimationFrame(checkNearBottom)
+    return()=>{
+      cancelAnimationFrame(raf)
+      observer?.disconnect()
+      window.removeEventListener('scroll',checkNearBottom)
+      document.body.removeEventListener('scroll',checkNearBottom)
+    }
+  },[visible,cursor,specific,paging,posts.length,feedMode,serverSearch])
+
+  return <main className="mx-auto -mt-5 md:-mt-7 max-w-[660px] space-y-2 pb-10 sm:space-y-2.5">
     <CompactPageHeader title="Hits & Vibes" searchValue={search} onSearchChange={setSearch}
-      searchPlaceholder="Search Vibes…" searchLabel="Search Vibes posts and people"/>
+      onSearchSubmit={term=>setServerSearch(String(term||'').trim())}
+      searchPlaceholder="Search Vibes…" searchLabel="Search Vibes posts and people"
+      fixed innerClassName="mx-auto max-w-[660px]"/>
     {!specific&&<nav className="ct-filter-tabs gap-5 border-b-0 px-1" aria-label="Vibes feed filters">
       {[['for_you','For You'],['keeping_up','Keeping Up']].map(([mode,label])=>
         <button key={mode} type="button" className="ct-filter-tab min-h-10"
           aria-pressed={feedMode===mode} onClick={()=>chooseFeed(mode)}>{label}</button>)}
     </nav>}
-    <form onSubmit={publish} aria-label="Create a Vibe" className="rounded-2xl border border-black/10 bg-white p-4 shadow-sm">
+    <form onSubmit={publish} aria-label="Create a Vibe" className="-mx-4 sm:mx-0 rounded-none sm:rounded-2xl border-y border-x-0 sm:border border-black/10 bg-white px-4 py-3.5 sm:p-4 shadow-none sm:shadow-sm">
       <div className="flex gap-3">
         <Avatar user={user}/>
         <div className="min-w-0 flex-1">
@@ -441,7 +487,7 @@ export default function Vibes() {
       {error}<button type="button" onClick={()=>setFeedTick(current=>current+1)}
         className="ml-3 inline-flex items-center gap-1 underline"><RefreshCw size={14}/> Retry</button>
     </div>}
-    {visible&&!posts.length&&<div className="bg-white p-10 text-center">
+    {visible&&!posts.length&&<div className="-mx-4 sm:mx-0 bg-white p-10 text-center sm:rounded-2xl sm:border sm:border-black/10">
       <MessageCircle size={26} className="mx-auto text-black/30"/>
       <p className="mt-3 text-[14px] font-black">{feedMode==='keeping_up'?'No updates from people you KeepUp with yet':'Nothing here yet'}</p>
       <p className="mt-1 text-[12px] text-black/50">{feedMode==='keeping_up'
@@ -450,13 +496,16 @@ export default function Vibes() {
       {feedMode==='keeping_up'&&<button type="button" onClick={()=>chooseFeed('for_you')}
         className="mt-3 min-h-11 px-3 text-[12px] font-bold text-[#0A13E6]">Explore For You</button>}
     </div>}
-    {visible&&posts.map(post=><div key={post.id} id={'vibe-feed-'+post.id}>
-      <VibeCard post={post} me={user} onOpenComments={openFeedComments}
-        onChange={change} onDeleted={id=>updateCachedPosts(items=>items.filter(p=>p.id!==id))}/>
-    </div>)}
-    {visible&&cursor&&!specific&&<button type="button" disabled={paging} onClick={older}
-      className="w-full min-h-11 bg-white text-[12px] font-bold disabled:opacity-50">
-      {paging?'Loading…':'Load more Vibes'}
-    </button>}
+    {visible&&posts.length>0&&<div className="space-y-1.5 sm:space-y-2.5" aria-label="Vibes posts feed">
+      {posts.map(post=><div key={post.id} id={'vibe-feed-'+post.id}>
+        <VibeCard post={post} me={user} onOpenComments={openFeedComments}
+          onChange={change} onDeleted={id=>updateCachedPosts(items=>items.filter(p=>p.id!==id))}/>
+      </div>)}
+    </div>}
+    {visible&&cursor&&!specific&&<div ref={loadMoreRef} className="py-3 text-center">
+      {paging?<p role="status" className="text-[12px] font-semibold text-black/50">Loading more Vibes…</p>
+        :pagingError?<p role="alert" className="text-[12px] text-red-700">{pagingError} <button type="button" onClick={older} className="font-bold underline">Retry</button></p>
+        :<span className="sr-only">Scroll for more Vibes</span>}
+    </div>}
   </main>
 }

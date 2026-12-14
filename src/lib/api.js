@@ -195,11 +195,19 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ action: 'set_card_style', accent, template, bentoMode, flyerPublicId }),
     }),
+  updateHatPurpose: (id, card_purpose) =>
+    request(`/api/hats/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ action: 'set_card_purpose', card_purpose }),
+    }),
   deleteHat: (id) => request(`/api/hats/${id}`, { method: 'DELETE' }),
   recordView: (id) =>
   request(`/api/hats/${id}`, { method: 'PATCH', body: JSON.stringify({ action: 'view' }) }),
-  toggleLike: (id) =>
-  request(`/api/hats/${id}`, { method: 'PATCH', body: JSON.stringify({ action: 'like' }) }),
+  toggleLike: (id, reaction = undefined) =>
+  request(`/api/hats/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(reaction ? { action: 'like', reaction } : { action: 'like' }),
+  }),
   getAdminVibesVideos: () => request('/api/admin?action=vibes_video_review'),
   moderateVibesVideo: (post_id,decision) => request('/api/admin',{
     method:'POST',body:JSON.stringify({action:'vibes_video_decision',post_id,decision}),
@@ -532,6 +540,8 @@ export const api = {
     return request(`/api/live?${params.toString()}`, { cache: 'no-store' })
   },
   getLiveRoom: (roomId) => request(`/api/live?room_id=${encodeURIComponent(roomId)}`),
+  getLiveChatMessages: (streamId, limit = 50) =>
+    request(`/api/live?chat_messages=1&stream_id=${encodeURIComponent(streamId)}&limit=${encodeURIComponent(limit)}`, { cache: 'no-store' }),
   liveAction: (body) => request('/api/live', { method: 'POST', body: JSON.stringify(body) }),
 }
 

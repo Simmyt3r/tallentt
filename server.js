@@ -4,6 +4,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getPool } from './api/_lib/db.js'
+import { attachLiveWebSocketServer } from './api/_lib/liveWsServer.js'
 
 const handlerCache = new Map()
 async function loadHandler(key, loader) {
@@ -240,6 +241,8 @@ async function start() {
     }
   })
 
+  const liveWs = attachLiveWebSocketServer(server)
+
   server.on('error', (err) => {
     console.error('Failed to bind server:', err)
     process.exit(1)
@@ -248,22 +251,27 @@ async function start() {
   server.listen(port, host, () => {
     console.log(`ChombuTar listening on http://${host}:${port}`)
     vitePromise
-      .catch(() => null)
+      .catch((err) => {
+        console.error('Vite dev server initialization failed:', err)
+        return null
+      })
       .finally(() => {
         const timer = setTimeout(() => {
           getPool().catch((err) => {
             console.error('Background pool warm-up failed:', err)
           })
-        }, 250)
+        }, 1500)
         timer.unref?.()
       })
   })
 
   const shutdown = async () => {
+    liveWs?.close?.()
     server.closeIdleConnections?.()
+    server.closeAllConnections?.()
     await Promise.race([
       new Promise((resolveClose) => server.close(resolveClose)),
-      new Promise((resolveTimeout) => setTimeout(resolveTimeout, 1500)),
+      new Promise((resolveTimeout) => setTimeout(resolveTimeout, 500)),
     ])
     const activeVite = vite || (await vitePromise.catch(() => null))
     if (activeVite) await activeVite.close().catch(() => {})

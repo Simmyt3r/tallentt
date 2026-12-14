@@ -8,11 +8,38 @@ import { computeOrbitScore } from '../_lib/orbitScore.js'
 import { showroomTextIssue } from '../_lib/showroomEligibility.js'
 import { newMediaScreeningStatus } from '../_lib/showroomMediaScreening.js'
 import { verifyNewHatMedia, claimHatMediaPermits } from '../_lib/hatMediaUpload.js'
-import { getHatPresentationMap, saveHatPresentation } from '../_lib/hatPresentation.js'
+import { getHatPresentationMap, saveHatPresentation, saveHatPurpose } from '../_lib/hatPresentation.js'
+import { normalizeHatReaction } from '../../shared/hatPurpose.js'
 import {awardPublishedShowcase} from '../_lib/verifiedMilestones.js'
 import { HAT_TYPES, DELIVERY_MODES, HAT_TITLE_MAX, HAT_DESCRIPTION_MAX, HAT_NAME_MAX, normalizePricing, normalizeAvailableDays, normalizeHiringDuration } from '../_lib/hatFields.js'
 import { createApplicationRequest, notifyApplicationState, respondApplicationDeal, upsertDealReadState } from '../_lib/myDeals.js'
 import { normalizeEngagementPayload, publicEngagementSummary, statusForHatRole } from '../../shared/engagementTypes.js'
+
+let reactionColumnReady = null
+async function ensureHatLikesReactionColumn() {
+  if (reactionColumnReady) return reactionColumnReady
+  reactionColumnReady = query(`ALTER TABLE hat_likes ADD COLUMN IF NOT EXISTS reaction TEXT NOT NULL DEFAULT 'like'`)
+    .catch(() => { reactionColumnReady = null })
+  return reactionColumnReady
+}
+
+async function getReactionBreakdown(hatId) {
+  const counts = { total: 0 }
+  try {
+    await ensureHatLikesReactionColumn()
+    const { rows } = await query(
+      `SELECT reaction, COUNT(*)::int AS count FROM hat_likes WHERE hat_id = $1 GROUP BY reaction`,
+      [hatId],
+    )
+    for (const row of rows) {
+      const key = normalizeHatReaction(row.reaction) || 'like'
+      const n = Number(row.count || 0)
+      counts[key] = (counts[key] || 0) + n
+      counts.total += n
+    }
+  } catch { /* hat_likes unavailable */ }
+  return counts
+}
 
 async function hasEngagementColumns() {
   try {
@@ -60,19 +87,24 @@ async function getHat(id, viewerId) {
     [id],
   )
   let likedByMe = false
+  let myReaction = null
   if (viewerId) {
     try {
+      await ensureHatLikesReactionColumn()
       const { rows: likeRows } = await query(
-        `SELECT 1 FROM hat_likes WHERE hat_id = $1 AND user_id = $2`,
+        `SELECT reaction FROM hat_likes WHERE hat_id = $1 AND user_id = $2`,
         [id, viewerId],
       )
       likedByMe = likeRows.length > 0
+      myReaction = likeRows[0] ? (normalizeHatReaction(likeRows[0].reaction) || 'like') : null
     } catch (likeErr) {
       // hat_likes may not exist yet if db/patch-views-likes.sql hasn't
       // been run — don't let that break fetching the hat itself.
       console.error('liked_by_me lookup failed (has patch-views-likes.sql been run?):', likeErr)
     }
   }
+  const isOwner = Boolean(viewerId && viewerId === rows[0].user_id)
+  const reactionCounts = isOwner ? await getReactionBreakdown(id) : undefined
   // The viewer's own application against this hat, if any — { id, status }
   // or null. Powers has_applied below and lets TalentProfile/the detail
   // modal show "Applied" instead of a raw Apply button.
@@ -92,14 +124,17 @@ async function getHat(id, viewerId) {
   }
   const presentations = await getHatPresentationMap([id])
   return {
-    ...redactHatEngagement(rows[0],{own:viewerId===rows[0].user_id}),
+    ...redactHatEngagement(rows[0],{own:isOwner}),
     media,
     bento_accent: presentations[id]?.accent || 'electric',
     showroom_template: presentations[id]?.template || 'minimal',
     bento_mode: presentations[id]?.bento_mode || 'standard',
     flyer_public_id: presentations[id]?.flyer_public_id || null,
+    card_purpose: presentations[id]?.card_purpose || null,
     confidence: rows[0].orbit_score,
     liked_by_me: likedByMe,
+    my_reaction: myReaction,
+    ...(isOwner ? { reaction_counts: reactionCounts } : {}),
     my_application: myApplication,
   }
 }
@@ -594,7 +629,13 @@ export default async function handler(req, res) {
           id, bento_accent: presentation.accent,
           showroom_template: presentation.template,
           bento_mode: presentation.bento_mode, flyer_public_id: presentation.flyer_public_id,
+          card_purpose: presentation.card_purpose || null,
         } })
+      }
+
+      if (body.action === 'set_card_purpose') {
+        const saved = await saveHatPurpose(session.sub, id, body.card_purpose)
+        return json(res, 200, { hat: { id, card_purpose: saved.card_purpose || null } })
       }
 
       if (body.action === 'set_feed_visibility') {
@@ -631,45 +672,66 @@ export default async function handler(req, res) {
       } else if (body.action === 'view') {
         await query(`UPDATE hats SET views = views + 1 WHERE id = $1`, [id])
       } else if (body.action === 'like') {
-        // Toggle the relationship and derive the public counter from the
-        // relationship table in one statement. This prevents double taps or
-        // concurrent requests from slowly drifting hats.likes away from the
-        // actual number of users who liked the Hat.
-        const { rows: likeRows } = await query(
-          `WITH removed AS (
-             DELETE FROM hat_likes
-             WHERE hat_id = $1 AND user_id = $2
-             RETURNING hat_id
-           ),
-           added AS (
-             INSERT INTO hat_likes (hat_id, user_id)
-             SELECT $1, $2
-             WHERE NOT EXISTS (SELECT 1 FROM removed)
-             ON CONFLICT (hat_id, user_id) DO NOTHING
-             RETURNING hat_id
-           ),
-           synced AS (
-             UPDATE hats
-             SET likes = GREATEST(
-               COALESCE(likes, 0) +
-               CASE
-                 WHEN EXISTS (SELECT 1 FROM added) THEN 1
-                 WHEN EXISTS (SELECT 1 FROM removed) THEN -1
-                 ELSE 0
-               END,
-               0
-             )
-             WHERE id = $1
-             RETURNING likes
-           )
-           SELECT
-             EXISTS (SELECT 1 FROM added) AS liked,
-             COALESCE((SELECT likes FROM synced), 0)::int AS likes`,
-          [id, session.sub],
-        )
-        const likeState = likeRows[0] || { liked: false, likes: 0 }
+        const hasExplicitReaction = body.reaction !== undefined && body.reaction !== null && body.reaction !== ''
+        const requestedReaction = hasExplicitReaction ? normalizeHatReaction(body.reaction) : null
+        if (hasExplicitReaction && !requestedReaction) {
+          return json(res, 400, { error: 'Invalid reaction.' })
+        }
+        await ensureHatLikesReactionColumn()
+        const client = await getClient()
+        let likeState = { liked: false, my_reaction: null, likes: existing.likes || 0 }
+        try {
+          await client.query('BEGIN')
+          const { rows: curRows } = await client.query(
+            `SELECT reaction FROM hat_likes WHERE hat_id = $1 AND user_id = $2`,
+            [id, session.sub],
+          )
+          const current = curRows[0] ? (normalizeHatReaction(curRows[0].reaction) || 'like') : null
+          if (!current) {
+            const nextReaction = requestedReaction || 'like'
+            await client.query(
+              `INSERT INTO hat_likes (hat_id, user_id, reaction) VALUES ($1, $2, $3) ON CONFLICT (hat_id, user_id) DO NOTHING`,
+              [id, session.sub, nextReaction],
+            )
+            const { rows: synced } = await client.query(
+              `UPDATE hats SET likes = GREATEST(COALESCE(likes, 0) + 1, 0) WHERE id = $1 RETURNING likes`,
+              [id],
+            )
+            likeState = { liked: true, my_reaction: nextReaction, likes: Number(synced[0]?.likes || 0) }
+          } else if (!requestedReaction || current === requestedReaction) {
+            await client.query(
+              `DELETE FROM hat_likes WHERE hat_id = $1 AND user_id = $2`,
+              [id, session.sub],
+            )
+            const { rows: synced } = await client.query(
+              `UPDATE hats SET likes = GREATEST(COALESCE(likes, 0) - 1, 0) WHERE id = $1 RETURNING likes`,
+              [id],
+            )
+            likeState = { liked: false, my_reaction: null, likes: Number(synced[0]?.likes || 0) }
+          } else {
+            await client.query(
+              `UPDATE hat_likes SET reaction = $3 WHERE hat_id = $1 AND user_id = $2`,
+              [id, session.sub, requestedReaction],
+            )
+            const { rows: synced } = await client.query(`SELECT likes FROM hats WHERE id = $1`, [id])
+            likeState = { liked: true, my_reaction: requestedReaction, likes: Number(synced[0]?.likes || 0) }
+          }
+          await client.query('COMMIT')
+        } catch (likeErr) {
+          await client.query('ROLLBACK').catch(() => {})
+          throw likeErr
+        } finally {
+          client.release()
+        }
+        const reactionCounts = await getReactionBreakdown(id)
         return json(res, 200, {
-          hat: { id, liked_by_me: Boolean(likeState.liked), likes: Number(likeState.likes || 0) },
+          hat: {
+            id,
+            liked_by_me: Boolean(likeState.liked),
+            my_reaction: likeState.my_reaction,
+            likes: Number(likeState.likes || 0),
+            reaction_counts: reactionCounts,
+          },
         })
       } else if (body.action === 'apply') {
         if (existing.user_id === session.sub) {

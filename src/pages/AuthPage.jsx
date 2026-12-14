@@ -162,7 +162,7 @@ export default function AuthPage() {
         country: 'Nigeria',
         // Do not invent or misuse the city/LGA. Location can be added on Profile.
       })
-      setSuccess(returningTo?`Welcome! You are back with ^${returningTo.username}.`:'Welcome! Claim your Bronze Work Pass.')
+      setSuccess(returningTo?`Welcome! You are back with ^${returningTo.username}.`:'Welcome! Claim your Bronze Niche Card.')
       setTimeout(() => navigate(nextVibe||'/profile', { replace: true }), 900)
     } catch (err) {
       setError(err.message || 'Could not create account.')
@@ -256,7 +256,7 @@ export default function AuthPage() {
         country: 'Nigeria',
       })
       setGooglePending(null)
-      setSuccess(returningTo ? `Welcome! You are back with ^${returningTo.username}.` : 'Welcome! Claim your Bronze Work Pass.')
+      setSuccess(returningTo ? `Welcome! You are back with ^${returningTo.username}.` : 'Welcome! Claim your Bronze Niche Card.')
       setTimeout(() => navigate(nextVibe || '/profile', { replace: true }), 900)
     } catch (err) {
       if (err.status === 401) {

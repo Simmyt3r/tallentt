@@ -9,6 +9,7 @@ import {publicSponsoredSlots,publicShowroomVideoSlots} from '../_lib/adPlacement
 import { json, methodNotAllowed, readBody, isVerifiedName } from '../_lib/http.js'
 import { computeOrbitScore } from '../_lib/orbitScore.js'
 import { getHatPresentationMap } from '../_lib/hatPresentation.js'
+import { normalizeHatReaction } from '../../shared/hatPurpose.js'
 import { showroomTextIssue } from '../_lib/showroomEligibility.js'
 import { newMediaScreeningStatus } from '../_lib/showroomMediaScreening.js'
 import { issueHatUploadPermit, verifyNewHatMedia, claimHatMediaPermits } from '../_lib/hatMediaUpload.js'
@@ -24,6 +25,39 @@ import {
   resolveHatRole,
 } from '../_lib/hatFields.js'
 import { normalizeEngagementPayload, requiresMediaForEngagement } from '../../shared/engagementTypes.js'
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+let reactionColumnReady = null
+async function ensureHatLikesReactionColumn() {
+  if (reactionColumnReady) return reactionColumnReady
+  reactionColumnReady = query(`ALTER TABLE hat_likes ADD COLUMN IF NOT EXISTS reaction TEXT NOT NULL DEFAULT 'like'`)
+    .catch(() => { reactionColumnReady = null })
+  return reactionColumnReady
+}
+
+function encodeFeedCursor({ score, created_at, id }) {
+  return Buffer.from(JSON.stringify({
+    score: Number(score || 0),
+    created_at: new Date(created_at).toISOString(),
+    id,
+  }), 'utf8').toString('base64url')
+}
+
+function decodeFeedCursor(raw) {
+  if (!raw || typeof raw !== 'string') return null
+  try {
+    const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'))
+    if (!Number.isFinite(parsed?.score) || !parsed?.created_at || !UUID_RE.test(String(parsed?.id || ''))) {
+      return null
+    }
+    const dt = new Date(parsed.created_at)
+    if (Number.isNaN(dt.getTime())) return null
+    return { score: Number(parsed.score), created_at: dt.toISOString(), id: String(parsed.id) }
+  } catch {
+    return null
+  }
+}
 
 async function hasEngagementColumns(db = { query }) {
   try {
@@ -49,25 +83,62 @@ async function attachMedia(hats, viewerId = null) {
     if (!byHat[m.hat_id]) byHat[m.hat_id] = []
     byHat[m.hat_id].push(m)
   }
-  let likedSet = new Set()
+  await ensureHatLikesReactionColumn()
+  const likedMap = new Map()
   if (viewerId) {
-    const { rows: likes } = await query(
-      `SELECT hat_id FROM hat_likes WHERE user_id = $1 AND hat_id = ANY($2::uuid[])`,
-      [viewerId, ids],
-    )
-    likedSet = new Set(likes.map((row) => row.hat_id))
+    try {
+      const { rows: likes } = await query(
+        `SELECT hat_id, reaction FROM hat_likes WHERE user_id = $1 AND hat_id = ANY($2::uuid[])`,
+        [viewerId, ids],
+      )
+      for (const row of likes) {
+        likedMap.set(row.hat_id, normalizeHatReaction(row.reaction) || 'like')
+      }
+    } catch {
+      const { rows: likes } = await query(
+        `SELECT hat_id FROM hat_likes WHERE user_id = $1 AND hat_id = ANY($2::uuid[])`,
+        [viewerId, ids],
+      )
+      for (const row of likes) likedMap.set(row.hat_id, 'like')
+    }
+  }
+  const ownedIds = viewerId ? hats.filter((h) => h.user_id === viewerId).map((h) => h.id) : []
+  const ownerReactionCounts = {}
+  if (ownedIds.length) {
+    try {
+      const { rows: countRows } = await query(
+        `SELECT hat_id, reaction, COUNT(*)::int AS count FROM hat_likes WHERE hat_id = ANY($1::uuid[]) GROUP BY hat_id, reaction`,
+        [ownedIds],
+      )
+      for (const row of countRows) {
+        if (!ownerReactionCounts[row.hat_id]) ownerReactionCounts[row.hat_id] = { total: 0 }
+        const key = normalizeHatReaction(row.reaction) || 'like'
+        ownerReactionCounts[row.hat_id][key] = (ownerReactionCounts[row.hat_id][key] || 0) + Number(row.count || 0)
+        ownerReactionCounts[row.hat_id].total += Number(row.count || 0)
+      }
+    } catch { /* hat_likes reaction breakdown unavailable */ }
   }
   const presentations = await getHatPresentationMap(ids)
-  return hats.map((h) => ({
-    ...h,
-    media: byHat[h.id] || [],
-    bento_accent: presentations[h.id]?.accent || 'electric',
-    showroom_template: presentations[h.id]?.template || 'minimal',
-    bento_mode: presentations[h.id]?.bento_mode || 'standard',
-    flyer_public_id: presentations[h.id]?.flyer_public_id || null,
-    confidence: h.orbit_score, // alias for UI
-    liked_by_me: likedSet.has(h.id),
-  }))
+  return hats.map((h) => {
+    const isOwner = Boolean(viewerId && h.user_id === viewerId)
+    const fallbackTotal = Number(h.likes || 0)
+    const ownerCounts = isOwner
+      ? (ownerReactionCounts[h.id] || (fallbackTotal > 0 ? { like: fallbackTotal, total: fallbackTotal } : { total: 0 }))
+      : undefined
+    return {
+      ...h,
+      media: byHat[h.id] || [],
+      bento_accent: presentations[h.id]?.accent || 'electric',
+      showroom_template: presentations[h.id]?.template || 'minimal',
+      bento_mode: presentations[h.id]?.bento_mode || 'standard',
+      flyer_public_id: presentations[h.id]?.flyer_public_id || null,
+      card_purpose: presentations[h.id]?.card_purpose || null,
+      confidence: h.orbit_score, // alias for UI
+      liked_by_me: likedMap.has(h.id),
+      my_reaction: likedMap.get(h.id) || null,
+      ...(isOwner ? { reaction_counts: ownerCounts } : {}),
+    }
+  })
 }
 
 export default async function handler(req, res) {
@@ -235,11 +306,21 @@ export default async function handler(req, res) {
       const search = url.searchParams.get('search')
       const available = url.searchParams.get('available')
       const userId = url.searchParams.get('user_id')
+      const isFeed = url.searchParams.get('feed') === '1'
+      const rawCursor = url.searchParams.get('cursor')
+      const cursor = decodeFeedCursor(rawCursor)
+      if (rawCursor && !cursor) {
+        return json(res, 400, { error: 'Invalid feed cursor.' })
+      }
+      const requestedLimit = Number(url.searchParams.get('limit'))
+      const pageSize = Number.isInteger(requestedLimit) && requestedLimit > 0
+        ? Math.min(50, requestedLimit)
+        : (isFeed ? 24 : 100)
 
       const clauses = ['h.active = true']
       // Unscoped listings are feeds, including requests from older app sessions.
       // Explicit user listings retain My Hats/profile access to hidden Hats.
-      if (!userId || url.searchParams.get('feed') === '1') clauses.push('h.feed_visible = true')
+      if (!userId || isFeed) clauses.push('h.feed_visible = true')
       const params = []
       let i = 1
 
@@ -263,9 +344,16 @@ export default async function handler(req, res) {
         clauses.push('h.availability = true')
       }
       if (search) {
-        clauses.push(`(h.username ILIKE $${i} OR h.hat_title ILIKE $${i} OR $${i} = ANY(h.skills))`)
+        const supportsEngagementSearch = await hasEngagementColumns()
+        const engagementSearch = supportsEngagementSearch ? ` OR h.engagement_niche ILIKE $${i}` : ''
+        clauses.push(`(h.username ILIKE $${i} OR h.hat_title ILIKE $${i} OR h.hat_name ILIKE $${i} OR u.full_name ILIKE $${i}${engagementSearch} OR $${i} = ANY(h.skills))`)
         params.push(`%${search}%`)
         i++
+      }
+      if (cursor) {
+        clauses.push(`((COALESCE(h.bookings, 0) + COALESCE(h.orbit_score, 0) + COALESCE(h.likes, 0)), h.created_at, h.id) < ($${i}, $${i + 1}::timestamptz, $${i + 2}::uuid)`)
+        params.push(cursor.score, cursor.created_at, cursor.id)
+        i += 3
       }
 
       const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''
@@ -273,6 +361,7 @@ export default async function handler(req, res) {
         `SELECT h.*, u.avatar_url as owner_avatar, u.full_name as owner_full_name, u.role as owner_role,
                 u.company_suffix as owner_company_suffix,
                 ${await onlinePresenceExpression('h.user_id')} AS owner_online,
+                (COALESCE(h.bookings, 0) + COALESCE(h.orbit_score, 0) + COALESCE(h.likes, 0))::int AS feed_rank_score,
                 -- "N jobs" (talent hats) / "N hires" (client hats) badge — reuses
                 -- the existing escrows system exactly like getHat()'s has_booked
                 -- check does (see api/hats/[id].js): a released escrow is a
@@ -288,13 +377,23 @@ export default async function handler(req, res) {
          FROM hats h
          LEFT JOIN users u ON u.id = h.user_id
          ${where}
-         ORDER BY (h.bookings + h.orbit_score + h.likes) DESC, h.created_at DESC
-         LIMIT 100`,
+         ORDER BY (COALESCE(h.bookings, 0) + COALESCE(h.orbit_score, 0) + COALESCE(h.likes, 0)) DESC, h.created_at DESC, h.id DESC
+         LIMIT ${pageSize + 1}`,
         params,
       )
-      const vouchCounts=await associateVouchCounts(rows.map(h=>h.user_id))
-      const mediaHats=await attachMedia(rows, session?.sub)
-      return json(res, 200, { hats: mediaHats.map(h=>({...redactHatEngagement(h,{own:session?.sub===h.user_id}),associate_vouch_count:vouchCounts[h.user_id]||0})) })
+      const hasMore = rows.length > pageSize
+      const pageRows = rows.slice(0, pageSize)
+      const last = pageRows[pageRows.length - 1]
+      const nextCursor = hasMore && last
+        ? encodeFeedCursor({ score: last.feed_rank_score, created_at: last.created_at, id: last.id })
+        : null
+      const cleanedRows = pageRows.map(({ feed_rank_score, ...rest }) => rest)
+      const vouchCounts=await associateVouchCounts(cleanedRows.map(h=>h.user_id))
+      const mediaHats=await attachMedia(cleanedRows, session?.sub)
+      return json(res, 200, {
+        hats: mediaHats.map(h=>({...redactHatEngagement(h,{own:session?.sub===h.user_id}),associate_vouch_count:vouchCounts[h.user_id]||0})),
+        nextCursor,
+      })
     } catch (err) {
       console.error(err)
       return json(res, 500, { error: 'Failed to fetch hats' })

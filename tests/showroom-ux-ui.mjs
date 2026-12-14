@@ -125,7 +125,7 @@ try{
       // Mobile bottom navigation intentionally reserves the final slot for Work Pass.
       // My Hats remains available in the full navigation drawer.
       assert.equal(await page.getByRole('navigation', { name: 'Primary' })
-        .getByRole('button', { name: 'Open my Work Pass' }).isVisible(), true)
+        .getByRole('button', { name: 'Open my Niche Card' }).isVisible(), true)
       await page.getByRole('button', { name: 'Open menu' }).click()
       assert.equal(await page.getByRole('dialog', { name: 'Navigation' })
         .getByRole('link', { name: 'My Hats' }).isVisible(), true)
@@ -144,7 +144,7 @@ try{
     await showroomSearch.fill('studio')
     await showroomSearch.press('Escape')
     assert.equal(await showroomSearch.inputValue(), '')
-    assert.equal(await page.getByRole('button',{name:'Search Showroom'}).count(),0)
+    assert.equal(await page.getByRole('button',{name:'Search Showroom',exact:true}).count(),0)
 
     // Every major tab exposes the same compact pill search, with one
     // search box and no duplicate icon/button per tab.

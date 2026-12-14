@@ -16,6 +16,7 @@ import { assertInquireAllowed, assertLiveBroadcastAllowed } from './liveModerati
 import { buildLiveSessionContext, PRIVATE_LIVE_EMOJIS } from '../../shared/liveSessionContext.js'
 import { LIVE_TIP_FEE_BPS, percentageFee } from '../../shared/monetization.js'
 import { listBentoClips, retentionSchemaStatus, runLiveRetentionCleanup } from './liveRetentionAds.js'
+import { listLiveChatMessages } from './liveChat.js'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const ALLOWED_STATES = new Set(['scheduled', 'starting', 'live', 'reconnecting', 'ended', 'failed'])
@@ -439,7 +440,10 @@ export async function getStream(streamId, viewerId) {
     blockedByHostIds = blockedRows.map((r) => r.peer_id)
   }
 
-  const bentoClips = await listBentoClips({ streamId })
+  const [bentoClips, chatData] = await Promise.all([
+    listBentoClips({ streamId }),
+    listLiveChatMessages(streamId, viewerId, { limit: 50 }).catch(() => ({ messages: [] })),
+  ])
 
   const response = {
     ...stream,
@@ -456,6 +460,7 @@ export async function getStream(streamId, viewerId) {
     keepup_count: Number(keepupData.rows[0]?.keepup_count || 0),
     private_emojis: privateEmojis,
     private_inquiries: inquiryData?.rows || [],
+    chat_messages: chatData?.messages || [],
     block_status: blockInfo,
     replay: {
       available: Boolean(stream.replay_available),
