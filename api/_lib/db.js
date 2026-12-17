@@ -7,17 +7,37 @@ const { Pool } = pg
 let initPromise = null
 
 function createPgPool(timeoutMs) {
-  return new Pool({
+  const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
     ssl: { rejectUnauthorized: false },
     max: 1,
     ...(timeoutMs ? { connectionTimeoutMillis: timeoutMs } : {}),
   })
+  pool.on('error', (err) => {
+    console.warn('[AI Studio] PostgreSQL pool error:', err?.code || err?.message || err)
+  })
+  return pool
+}
+
+function isPlaceholderDatabaseUrl(raw) {
+  const value = String(raw || '').trim()
+  if (!value) return true
+  if (/USER:PASSWORD@HOST/i.test(value)) return true
+  try {
+    const parsed = new URL(value)
+    const host = (parsed.hostname || '').toLowerCase()
+    if (!host || host === 'host' || host === 'your-host' || host.endsWith('.example.com') || host.endsWith('.invalid')) {
+      return true
+    }
+  } catch {
+    return true
+  }
+  return false
 }
 
 async function initDefaultPool() {
   const dbUrl = String(process.env.DATABASE_URL || '').trim()
-  if (dbUrl) {
+  if (dbUrl && (process.env.VERCEL || process.env.VERCEL_ENV || !isPlaceholderDatabaseUrl(dbUrl))) {
     if (process.env.VERCEL || process.env.VERCEL_ENV) {
       const pgPool = createPgPool()
       global.__tworldPool = pgPool
@@ -97,9 +117,10 @@ async function createEmbeddedPool() {
   )
 
   const { MIGRATION_CATALOG } = await import('./adminMigrations.js')
-  const ordered = [...MIGRATION_CATALOG]
-    .reverse()
-    .filter((m) => !['test-completed-commissions-2026-11', 'live-support-2026-10'].includes(m.id))
+  const excluded = new Set(['test-completed-commissions-2026-11', 'live-support-2026-10'])
+  const legacyMigrations = MIGRATION_CATALOG.filter((m) => !m.id.endsWith('-2026-12') && !excluded.has(m.id)).reverse()
+  const dec2026Migrations = MIGRATION_CATALOG.filter((m) => m.id.endsWith('-2026-12') && !excluded.has(m.id))
+  const ordered = [...legacyMigrations, ...dec2026Migrations]
 
   for (const migration of ordered) {
     try {

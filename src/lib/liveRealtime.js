@@ -1,13 +1,30 @@
 // Path: src/lib/liveRealtime.js
 // Browser-side WebSocket interaction channel. Never carries audio/video media.
 
+function isPlaceholderWsHost(hostname) {
+  const host = String(hostname || '').toLowerCase()
+  return (
+    !host ||
+    host.endsWith('.example.com') ||
+    host.endsWith('.example.org') ||
+    host.endsWith('.invalid') ||
+    host.startsWith('your-live-realtime')
+  )
+}
+
 function makeUrl(streamId) {
   const raw = String(import.meta.env.VITE_LIVE_WS_URL || '').trim()
   if (raw) {
-    const url = new URL(raw)
-    if (!['ws:', 'wss:'].includes(url.protocol)) return null
-    url.searchParams.set('stream_id', streamId)
-    return url.toString()
+    try {
+      const url = new URL(raw)
+      if (!isPlaceholderWsHost(url.hostname)) {
+        if (!['ws:', 'wss:'].includes(url.protocol)) return null
+        url.searchParams.set('stream_id', streamId)
+        return url.toString()
+      }
+    } catch {
+      // Fall back to same-origin /ws/live when VITE_LIVE_WS_URL is invalid.
+    }
   }
   if (typeof window === 'undefined' || !window.location?.host) return null
   if (!['http:', 'https:'].includes(window.location.protocol)) return null

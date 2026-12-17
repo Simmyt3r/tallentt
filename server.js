@@ -1,5 +1,6 @@
 import http from 'node:http'
 import crypto from 'node:crypto'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -17,9 +18,31 @@ async function loadHandler(key, loader) {
   return handlerCache.get(key)
 }
 
-if (!process.env.JWT_SECRET) {
-  process.env.JWT_SECRET = crypto.randomBytes(32).toString('hex')
+function resolveDevJwtSecret() {
+  const existing = String(process.env.JWT_SECRET || '').trim()
+  if (existing && existing !== 'replace_with_a_64_character_random_secret') {
+    return existing
+  }
+  if (process.env.NODE_ENV !== 'production') {
+    const devSecretPath = '/tmp/.chombutar_dev_jwt_secret'
+    try {
+      const saved = readFileSync(devSecretPath, 'utf8').trim()
+      if (saved.length >= 32) return saved
+    } catch {
+      // First run in this container; generate and persist a random dev secret.
+    }
+    const generated = crypto.randomBytes(32).toString('hex')
+    try {
+      writeFileSync(devSecretPath, generated, { mode: 0o600 })
+    } catch {
+      // Ignore if /tmp is read-only.
+    }
+    return generated
+  }
+  return crypto.randomBytes(32).toString('hex')
 }
+
+process.env.JWT_SECRET = resolveDevJwtSecret()
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 const distDir = resolve(__dirname, 'dist')
@@ -213,7 +236,13 @@ async function start() {
 
   const server = http.createServer(async (req, res) => {
     try {
-      const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost:3000'}`)
+      const rawHost = String(req.headers.host || 'localhost:3000').split(',')[0].trim() || 'localhost:3000'
+      let url
+      try {
+        url = new URL(req.url || '/', `http://${rawHost}`)
+      } catch {
+        url = new URL(req.url || '/', 'http://localhost:3000')
+      }
       const pathname = url.pathname.replace(/\/+$/, '') || '/'
 
       if (pathname === '/api' || pathname.startsWith('/api/')) {
@@ -250,19 +279,16 @@ async function start() {
 
   server.listen(port, host, () => {
     console.log(`ChombuTar listening on http://${host}:${port}`)
-    vitePromise
-      .catch((err) => {
-        console.error('Vite dev server initialization failed:', err)
-        return null
+    vitePromise.catch((err) => {
+      console.error('Vite dev server initialization failed:', err)
+      return null
+    })
+    const timer = setTimeout(() => {
+      getPool().catch((err) => {
+        console.error('Background pool warm-up failed:', err)
       })
-      .finally(() => {
-        const timer = setTimeout(() => {
-          getPool().catch((err) => {
-            console.error('Background pool warm-up failed:', err)
-          })
-        }, 1500)
-        timer.unref?.()
-      })
+    }, 50)
+    timer.unref?.()
   })
 
   const shutdown = async () => {
@@ -273,8 +299,16 @@ async function start() {
       new Promise((resolveClose) => server.close(resolveClose)),
       new Promise((resolveTimeout) => setTimeout(resolveTimeout, 500)),
     ])
-    const activeVite = vite || (await vitePromise.catch(() => null))
-    if (activeVite) await activeVite.close().catch(() => {})
+    const activeVite = vite || (await Promise.race([
+      vitePromise.catch(() => null),
+      new Promise((resolveTimeout) => setTimeout(() => resolveTimeout(null), 300)),
+    ]))
+    if (activeVite) {
+      await Promise.race([
+        activeVite.close().catch(() => {}),
+        new Promise((resolveTimeout) => setTimeout(resolveTimeout, 800)),
+      ])
+    }
     process.exit(0)
   }
   process.once('SIGTERM', shutdown)
