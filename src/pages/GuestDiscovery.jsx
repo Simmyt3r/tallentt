@@ -1,9 +1,11 @@
 import {useEffect,useMemo,useState} from 'react'
 import {Link,useNavigate,useParams,useSearchParams} from 'react-router-dom'
-import {ArrowLeft,ArrowRight,Bookmark,Heart,MessageCircle,Share2,UserRoundPlus,MapPin,Eye,BriefcaseBusiness} from 'lucide-react'
+import {ArrowLeft,ArrowRight,Bookmark,Clapperboard,Heart,MessageCircle,Share2,UserRoundPlus,MapPin,Eye,BriefcaseBusiness} from 'lucide-react'
 import {api} from '../lib/api.js'
 import GuestActionGate from '../components/GuestActionGate.jsx'
 import SponsoredHatSlot from '../components/SponsoredHatSlot.jsx'
+import ShowroomReels from '../components/ShowroomReels.jsx'
+import ShowroomReelsRail from '../components/ShowroomReelsRail.jsx'
 
 export function formatGuestPrice(hat){
   const money=n=>Number.isFinite(Number(n))?new Intl.NumberFormat('en-NG',{style:'currency',currency:hat.currency||'NGN',maximumFractionDigits:0}).format(Number(n)):null

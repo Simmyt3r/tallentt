@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { Plus } from 'lucide-react'
+import { Clapperboard, Plus } from 'lucide-react'
 import CompactPageHeader from './CompactPageHeader.jsx'
 import { api } from '../lib/api'
 import { useAuth } from '../context/AuthContext'
@@ -12,10 +12,18 @@ import ShowroomDetailModal from './ShowroomDetailModal'
 import ShowroomPost from './ShowroomPost'
 import ShowroomReportDialog from './ShowroomReportDialog.jsx'
 import ShowroomLikersDialog from './ShowroomLikersDialog.jsx'
+import ShowroomReels from './ShowroomReels.jsx'
+import ShowroomReelsRail from './ShowroomReelsRail.jsx'
+import ShowroomQuickPost from './ShowroomQuickPost.jsx'
+import { VibeCard } from '../pages/Vibes.jsx'
 import { shareSignedWorkPassVideo } from '../lib/workPassVideoShare.js'
 import { canOfferShowroomAd, SHOWROOM_AD_POLICY } from '../../shared/showroomAdPolicy.js'
 
-const keyToId = (key) => key.slice(0, key.indexOf('~'))
+const keyToId = (key) => {
+  const idx = key.indexOf('~')
+  const raw = idx === -1 ? key : key.slice(0, idx)
+  return raw.startsWith('hat:') || raw.startsWith('vibe:') ? raw.slice(raw.indexOf(':') + 1) : raw
+}
 const VIDEO_AD_SESSION_KEY = 'chombutar-showroom-preview-ad-count-v1'
 
 function sessionAdCount() {
@@ -28,9 +36,25 @@ function sessionAdCount() {
   }
 }
 
-// Showroom — continuous window-scrolling showcase matching Hits & Vibes / Bentofield
-// width, locked header + search, and mobile edge-to-edge cards. Paging continues
-// indefinitely until API results are exhausted, then fresh shuffled laps continue.
+function interleaveFeedKeys(hatIds, vibeIds, view) {
+  if (view === 'vibes') return vibeIds.map((id) => `vibe:${id}`)
+  if (view === 'talent' || view === 'top12' || view === 'near') return hatIds.map((id) => `hat:${id}`)
+  const out = []
+  let i = 0
+  let j = 0
+  while (i < hatIds.length || j < vibeIds.length) {
+    if (i < hatIds.length) out.push(`hat:${hatIds[i++]}`)
+    if (j < vibeIds.length) out.push(`vibe:${vibeIds[j++]}`)
+    if (i < hatIds.length && j < vibeIds.length && out.length % 4 === 2) {
+      out.push(`hat:${hatIds[i++]}`)
+    }
+  }
+  return out
+}
+
+// Showroom — unified mixed feed blending Talent Hats, Showroom showcases, and
+// Hits & Vibes posts into a single lively continuous scroll, with an opt-in
+// full-viewport vertical Reels player for talent showcases.
 export default function Showroom() {
   const { user } = useAuth()
   const { postId } = useParams()
@@ -41,6 +65,9 @@ export default function Showroom() {
   // ── data ──────────────────────────────────────────────────────────────
   const [hatMap, setHatMap] = useState({})
   const [listIds, setListIds] = useState([])
+  const [vibeMap, setVibeMap] = useState({})
+  const [vibeIds, setVibeIds] = useState([])
+  const [vibesCursor, setVibesCursor] = useState(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [reloadTick, setReloadTick] = useState(0)
@@ -56,12 +83,17 @@ export default function Showroom() {
   const [postState, setPostState] = useState({ id: null, state: 'idle' })
   const [retryTick, setRetryTick] = useState(0)
 
-  // Deep links with ?q= or ?focus=search sync with the locked header search field.
+  // Opt-in Reels overlay synced with ?mode=reels so Back/refresh work naturally.
+  const [reelsOpen, setReelsOpen] = useState(() => new URLSearchParams(location.search).get('mode') === 'reels')
+  const [reelsStartId, setReelsStartId] = useState(null)
+
+  // Deep links with ?q=, ?focus=search, or ?mode=reels sync with local UI.
   useEffect(() => {
     const params = new URLSearchParams(location.search)
     const query = params.get('q')
     if (query !== null) setSearch((current) => (current === query ? current : query))
     if (params.get('focus') === 'search') document.getElementById('showroom-search')?.focus()
+    setReelsOpen(params.get('mode') === 'reels')
   }, [location.search])
 
   // ── ui ────────────────────────────────────────────────────────────────
@@ -85,6 +117,7 @@ export default function Showroom() {
   const hatMapRef = useRef(hatMap)
   const seqRef = useRef(seq)
   const filteredRef = useRef([])
+  const filteredHatIdsRef = useRef([])
   const lastResetRef = useRef(null)
   const ioRef = useRef(null)
   const intersectingRatiosRef = useRef(new Map())
@@ -102,18 +135,25 @@ export default function Showroom() {
   seqRef.current = seq
   fromShowroomRef.current = Boolean(location.state?.fromShowroom)
 
+  const includeVibes = Boolean(user?.id) && !category && ['for_you', 'trending', 'new', 'vibes'].includes(view)
+  const includeShowroom = view !== 'vibes'
+  const apiShowroomView = view === 'talent' || view === 'vibes' ? 'for_you' : view
+
   // ── server-paginated discovery ─────────────────────────────────────────
   useEffect(() => {
     const timer = setTimeout(() => setServerSearch(normalizeUsername(search).trim()), 280)
     return () => clearTimeout(timer)
   }, [search])
 
-  const filters = useMemo(() => ({ view, category, search: serverSearch }), [view, category, serverSearch])
-  const filtersKey = [view, category, serverSearch].join('|')
+  const filters = useMemo(
+    () => ({ view: apiShowroomView, category, search: serverSearch }),
+    [apiShowroomView, category, serverSearch],
+  )
+  const filtersKey = [view, category, serverSearch, user?.id ? '1' : '0'].join('|')
   const filtersKeyRef = useRef(filtersKey)
   filtersKeyRef.current = filtersKey
 
-  const applyList = useCallback((data, append = false) => {
+  const applyShowroomList = useCallback((data, append = false) => {
     const commercial = data.hats || []
     const showcases = data.galleryPosts || []
     const hats = []
@@ -140,63 +180,154 @@ export default function Showroom() {
     if (data.categories) setCategories(data.categories)
   }, [])
 
+  const applyVibesList = useCallback((data, append = false) => {
+    const posts = data.posts || []
+    setVibeMap((prev) => {
+      const next = { ...prev }
+      for (const post of posts) next[post.id] = post
+      return next
+    })
+    setVibeIds((prev) => {
+      if (!append) return posts.map((post) => post.id)
+      const seen = new Set(prev)
+      return [...prev, ...posts.filter((post) => !seen.has(post.id)).map((post) => post.id)]
+    })
+    if (!append || data.nextCursor !== undefined) setVibesCursor(data.nextCursor || null)
+  }, [])
+
   useEffect(() => {
     let cancelled = false
     setLoading(true)
     setLoadError('')
     setListIds([])
+    setVibeIds([])
     setSeq([])
     setNextCursor(null)
     setGalleryCursor(null)
+    setVibesCursor(null)
+
     ;(async () => {
-      try {
-        const data = await api.getShowroom(filters)
-        if (!cancelled) applyList(data)
-      } catch (error) {
-        if (!cancelled) setLoadError(error.message || 'Could not load Showroom.')
-      } finally {
-        if (!cancelled) setLoading(false)
+      const tasks = []
+      const showroomIdx = includeShowroom ? tasks.push(api.getShowroom(filters)) - 1 : -1
+      const vibesIdx = includeVibes
+        ? tasks.push(api.getVibes(null, null, serverSearch, 'for_you')) - 1
+        : -1
+
+      const results = await Promise.allSettled(tasks)
+      if (cancelled) return
+
+      let showroomOk = false
+      let vibesOk = false
+      let firstError = ''
+
+      if (showroomIdx >= 0) {
+        const res = results[showroomIdx]
+        if (res.status === 'fulfilled') {
+          applyShowroomList(res.value)
+          showroomOk = true
+        } else {
+          firstError = res.reason?.message || 'Could not load Showroom.'
+        }
       }
+
+      if (vibesIdx >= 0) {
+        const res = results[vibesIdx]
+        if (res.status === 'fulfilled') {
+          applyVibesList(res.value)
+          vibesOk = true
+        } else if (!firstError) {
+          firstError = res.reason?.message || 'Could not load Vibes.'
+        }
+      }
+
+      if (!showroomOk && !vibesOk && firstError) {
+        setLoadError(firstError)
+      }
+      setLoading(false)
     })()
+
     return () => {
       cancelled = true
     }
-  }, [applyList, filters, reloadTick])
+  }, [applyShowroomList, applyVibesList, filters, includeShowroom, includeVibes, serverSearch, reloadTick])
 
-  const refreshShowroom = useCallback(async () => {
+  const refreshFeed = useCallback(async () => {
     try {
-      const data = await api.getShowroom(filters)
-      applyList(data)
+      const tasks = []
+      if (includeShowroom) tasks.push(api.getShowroom(filters).then((data) => applyShowroomList(data)))
+      if (includeVibes) tasks.push(api.getVibes(null, null, serverSearch, 'for_you').then((data) => applyVibesList(data)))
+      await Promise.allSettled(tasks)
     } catch (error) {
       console.error(error)
     }
-  }, [applyList, filters])
+  }, [applyShowroomList, applyVibesList, filters, includeShowroom, includeVibes, serverSearch])
 
   const loadMore = useCallback(async () => {
-    if ((!nextCursor && !galleryCursor) || loading || loadingMore) return
+    const canMoreShowroom = includeShowroom && Boolean(nextCursor || galleryCursor)
+    const canMoreVibes = includeVibes && Boolean(vibesCursor)
+    if ((!canMoreShowroom && !canMoreVibes) || loading || loadingMore) return
     setLoadingMore(true)
     const requestedKey = filtersKey
     try {
-      const data = nextCursor
-        ? await api.getShowroom({ ...filters, cursor: nextCursor })
-        : await api.getGalleryFeed({ ...filters, before: galleryCursor }).then((page) => ({
-            galleryPosts: page.posts,
-            galleryNextCursor: page.nextCursor,
-          }))
-      if (filtersKeyRef.current === requestedKey) applyList(data, true)
+      const requests = []
+      if (canMoreShowroom) {
+        const p = nextCursor
+          ? api.getShowroom({ ...filters, cursor: nextCursor })
+          : api.getGalleryFeed({ ...filters, before: galleryCursor }).then((page) => ({
+              galleryPosts: page.posts,
+              galleryNextCursor: page.nextCursor,
+            }))
+        requests.push(p.then((data) => { if (filtersKeyRef.current === requestedKey) applyShowroomList(data, true) }))
+      }
+      if (canMoreVibes) {
+        requests.push(
+          api.getVibes(vibesCursor, null, serverSearch, 'for_you').then((data) => {
+            if (filtersKeyRef.current === requestedKey) applyVibesList(data, true)
+          }),
+        )
+      }
+      await Promise.allSettled(requests)
     } catch (error) {
       if (filtersKeyRef.current === requestedKey) setToast(error.message || 'Could not load more posts.')
     } finally {
       setLoadingMore(false)
     }
-  }, [applyList, filters, filtersKey, nextCursor, galleryCursor, loading, loadingMore])
+  }, [
+    applyShowroomList,
+    applyVibesList,
+    filters,
+    filtersKey,
+    nextCursor,
+    galleryCursor,
+    vibesCursor,
+    includeShowroom,
+    includeVibes,
+    serverSearch,
+    loading,
+    loadingMore,
+  ])
 
   const patchHat = useCallback((id, patch) => {
     setHatMap((prev) => (prev[id] ? { ...prev, [id]: { ...prev[id], ...patch } } : prev))
   }, [])
 
-  // ── search ────────────────────────────────────────────────────────────
-  const filteredIds = useMemo(() => {
+  const patchVibe = useCallback((id, patch) => {
+    setVibeMap((prev) => (prev[id] ? { ...prev, [id]: { ...prev[id], ...patch } } : prev))
+  }, [])
+
+  const removeVibeFromFeed = useCallback((id) => {
+    setVibeIds((prev) => prev.filter((item) => item !== id))
+    setSeq((prev) => prev.filter((item) => item.id !== `vibe:${id}`))
+    setVibeMap((prev) => {
+      const next = { ...prev }
+      delete next[id]
+      return next
+    })
+  }, [])
+
+  // ── search across both Showroom and Vibes ──────────────────────────────
+  const filteredHatIds = useMemo(() => {
+    if (!includeShowroom) return []
     const q = normalizeUsername(search).toLowerCase()
     return listIds.filter((id) => {
       const h = hatMap[id]
@@ -214,10 +345,36 @@ export default function Showroom() {
         (h.skills || []).some((s) => s.toLowerCase().includes(q))
       )
     })
-  }, [listIds, hatMap, search])
+  }, [listIds, hatMap, search, includeShowroom])
 
-  const idsSig = filteredIds.join('|')
-  filteredRef.current = filteredIds
+  const filteredVibeIds = useMemo(() => {
+    if (!includeVibes) return []
+    const q = normalizeUsername(search).toLowerCase()
+    return vibeIds.filter((id) => {
+      const p = vibeMap[id]
+      if (!p) return false
+      if (!q) return true
+      return (
+        (p.body || '').toLowerCase().includes(q) ||
+        (p.username || '').toLowerCase().includes(q) ||
+        (p.full_name || '').toLowerCase().includes(q)
+      )
+    })
+  }, [vibeIds, vibeMap, search, includeVibes])
+
+  const filteredKeys = useMemo(
+    () => interleaveFeedKeys(filteredHatIds, filteredVibeIds, view),
+    [filteredHatIds, filteredVibeIds, view],
+  )
+
+  const reelItems = useMemo(
+    () => filteredHatIds.map((id) => hatMap[id]).filter(Boolean),
+    [filteredHatIds, hatMap],
+  )
+
+  const idsSig = filteredKeys.join('|')
+  filteredRef.current = filteredKeys
+  filteredHatIdsRef.current = filteredHatIds
   const resetKey = [view, category, serverSearch].join('|')
 
   useEffect(() => {
@@ -245,10 +402,14 @@ export default function Showroom() {
     lastResetRef.current = resetKey
   }, [loading, resetKey, idsSig])
 
+  const hasMoreApi = Boolean(
+    (includeShowroom && (nextCursor || galleryCursor)) || (includeVibes && vibesCursor),
+  )
+
   const appendNextLap = useCallback(() => {
     const now = Date.now()
     if (now - lapCooldownRef.current < 160) return
-    if (loading || loadingMore || nextCursor || galleryCursor || filteredRef.current.length < 2) return
+    if (loading || loadingMore || hasMoreApi || filteredRef.current.length < 2) return
     lapCooldownRef.current = now
     setSeq((previous) => {
       if (!previous.length) return previous
@@ -262,10 +423,10 @@ export default function Showroom() {
         })),
       ]
     })
-  }, [loading, loadingMore, nextCursor, galleryCursor])
+  }, [loading, loadingMore, hasMoreApi])
 
   loadMoreHandlerRef.current = () => {
-    if (nextCursor || galleryCursor) loadMore()
+    if (hasMoreApi) loadMore()
     else appendNextLap()
   }
 
@@ -275,13 +436,13 @@ export default function Showroom() {
     if (loading || loadingMore || seq.length === 0) return undefined
     const node = loadMoreRef.current
     if (!node) return undefined
-    const canContinue = Boolean(nextCursor || galleryCursor || filteredRef.current.length >= 2)
+    const canContinue = Boolean(hasMoreApi || filteredRef.current.length >= 2)
     if (!canContinue) return undefined
 
     const checkNearBottom = () => {
       const rect = node.getBoundingClientRect()
       if (rect.top <= window.innerHeight + 500) {
-        if (nextCursor || galleryCursor || window.scrollY > 20 || seqRef.current.length < 4) {
+        if (hasMoreApi || window.scrollY > 20 || seqRef.current.length < 4) {
           loadMoreHandlerRef.current?.()
         }
       }
@@ -306,7 +467,7 @@ export default function Showroom() {
       window.removeEventListener('scroll', checkNearBottom)
       document.body.removeEventListener('scroll', checkNearBottom)
     }
-  }, [loading, loadingMore, nextCursor, galleryCursor, seq.length, idsSig])
+  }, [loading, loadingMore, hasMoreApi, seq.length, idsSig])
 
   // ── which post is "active" (pauses scrolled-away video playback) ───────
   const observePost = useCallback((el) => {
@@ -362,12 +523,12 @@ export default function Showroom() {
 
   // Release E: Showroom-only, nonbillable sponsor previews.
   useEffect(() => {
-    if (!activeKey || modalOpen || !pageVisible || view === 'top12') setSponsoredVideo(null)
+    if (!activeKey || modalOpen || reelsOpen || !pageVisible || view === 'top12') setSponsoredVideo(null)
     else setSponsoredVideo((current) => (current && current.postKey !== activeKey ? null : current))
-  }, [activeKey, modalOpen, pageVisible, view])
+  }, [activeKey, modalOpen, reelsOpen, pageVisible, view])
 
   useEffect(() => {
-    if (!activeKey || modalOpen || !pageVisible || sponsoredVideo) return undefined
+    if (!activeKey || modalOpen || reelsOpen || !pageVisible || sponsoredVideo) return undefined
     const id = keyToId(activeKey)
     const hat = hatMapRef.current[id]
     if (!hat) return undefined
@@ -376,13 +537,13 @@ export default function Showroom() {
     if (
       !canOfferShowroomAd({
         enabled: !videoAdLookupDisabledRef.current,
-        view,
+        view: apiShowroomView,
         hasSearch: !!serverSearch,
         postCount: session.seen.size,
         shownCount: session.shownCount,
         lastShownAt: session.lastShownAt,
         hasActiveAd: Boolean(sponsoredVideo),
-        hasDialog: modalOpen,
+        hasDialog: modalOpen || reelsOpen,
         isVisible: pageVisible,
         eligibleHat: hat.role === 'talent' && !hat.is_entertainment && hat.active !== false,
         alreadyAttempted: session.attempted.has(id),
@@ -409,7 +570,7 @@ export default function Showroom() {
     return () => {
       cancelled = true
     }
-  }, [activeKey, modalOpen, pageVisible, sponsoredVideo, view, serverSearch])
+  }, [activeKey, modalOpen, reelsOpen, pageVisible, sponsoredVideo, apiShowroomView, serverSearch])
 
   const onSponsorVideoStarted = useCallback((id) => {
     const tracker = adVisitsRef.current
@@ -427,14 +588,14 @@ export default function Showroom() {
 
   // One view per hat per visit for the feed (video posts, as before).
   useEffect(() => {
-    if (!activeKey || modalOpen) return
+    if (!activeKey || modalOpen || reelsOpen) return
     const id = keyToId(activeKey)
     const hat = hatMapRef.current[id]
     if (!hat || hat.media?.[0]?.type !== 'video' || feedViewedRef.current.has(id)) return
     feedViewedRef.current.add(id)
     if (hat.is_entertainment) api.galleryAction('view_gallery', id).catch(() => {})
     else api.recordView(id).catch(() => {})
-  }, [activeKey, modalOpen, patchHat])
+  }, [activeKey, modalOpen, reelsOpen, patchHat])
 
   // ── engagement ────────────────────────────────────────────────────────
   const completeDiscovery = useCallback(async (id) => {
@@ -537,7 +698,7 @@ export default function Showroom() {
         if (post.is_entertainment) await api.galleryAction('delete_gallery', id)
         else await api.removeOwnShowroomPost(id)
         setListIds((previous) => previous.filter((item) => item !== id))
-        setSeq((previous) => previous.filter((item) => item.id !== id))
+        setSeq((previous) => previous.filter((item) => item.id !== `hat:${id}`))
         setHatMap((previous) => {
           const next = { ...previous }
           delete next[id]
@@ -575,15 +736,54 @@ export default function Showroom() {
     [notify, modalOpen, postId, recordDiscoveryProof],
   )
 
+  // ── opt-in Reels mode ─────────────────────────────────────────────────
+  const openReels = useCallback(
+    (startId = null) => {
+      setReelsStartId(startId)
+      setReelsOpen(true)
+      const params = new URLSearchParams(location.search)
+      params.set('mode', 'reels')
+      navigate({ pathname: location.pathname, search: `?${params.toString()}` }, { replace: false })
+    },
+    [location.pathname, location.search, navigate],
+  )
+
+  const closeReels = useCallback(() => {
+    setReelsOpen(false)
+    setReelsStartId(null)
+    const params = new URLSearchParams(location.search)
+    if (params.has('mode')) {
+      params.delete('mode')
+      const nextSearch = params.toString()
+      navigate({ pathname: location.pathname, search: nextSearch ? `?${nextSearch}` : '' }, { replace: true })
+    }
+  }, [location.pathname, location.search, navigate])
+
+  const openVibeComments = useCallback(
+    (vibeId) => {
+      navigate('/vibes/' + encodeURIComponent(vibeId) + '/comments', { state: { fromMixedFeed: true } })
+    },
+    [navigate],
+  )
+
   // ── the detail modal (driven by the URL) ──────────────────────────────
   const openDetail = useCallback(
-    (id) => {
+    (id, keepReels = false) => {
       const target = showroomPath(id)
       if (window.location.pathname === target) return
       closingRef.current = false
-      navigate(target, { state: { fromShowroom: true } })
+      const search = keepReels ? '?mode=reels' : ''
+      navigate(`${target}${search}`, { state: { fromShowroom: true } })
     },
     [navigate],
+  )
+
+  const openDetailFromReels = useCallback(
+    (id) => {
+      setReelsStartId(id)
+      openDetail(id, true)
+    },
+    [openDetail],
   )
 
   const closeDetail = useCallback(() => {
@@ -700,12 +900,15 @@ export default function Showroom() {
 
   const related = useMemo(() => {
     if (!postId) return []
-    const ids = filteredRef.current
+    const ids = filteredHatIdsRef.current
     const i = ids.indexOf(postId)
     const rotated = i === -1 ? ids : [...ids.slice(i + 1), ...ids.slice(0, i)]
     return rotated.filter((id) => id !== postId).map((id) => hatMap[id]).filter(Boolean)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [postId, idsSig, hatMap])
+
+  const showReelsRail = !serverSearch && view !== 'top12' && view !== 'vibes' && reelItems.length > 0
+  const totalLoadedCount = (includeShowroom ? listIds.length : 0) + (includeVibes ? vibeIds.length : 0)
 
   let body
   if (loading) {
@@ -714,7 +917,7 @@ export default function Showroom() {
         <p className="text-black/40 text-[13px] font-medium">Loading showroom…</p>
       </div>
     )
-  } else if (loadError && listIds.length === 0) {
+  } else if (loadError && totalLoadedCount === 0) {
     body = (
       <div className="-mx-4 sm:mx-0 rounded-none sm:rounded-2xl border-y border-x-0 sm:border border-red-200 bg-red-50 py-14 px-4 text-center space-y-3">
         <p className="text-red-700 text-[13px] font-medium">{loadError}</p>
@@ -731,53 +934,78 @@ export default function Showroom() {
         </button>
       </div>
     )
-  } else if (listIds.length === 0) {
+  } else if (totalLoadedCount === 0) {
     body = (
       <div className="-mx-4 sm:mx-0 bg-white px-6 py-16 text-center sm:rounded-2xl border-y border-x-0 sm:border border-black/15">
         <p className="text-black/45 text-[13px] font-medium">
           {view === 'near' && !nearbyAvailable
             ? 'Add your LGA in Profile to discover talents near you.'
-            : 'No eligible posts in this view yet.'}
-          {user?.id ? ' Share a photo or video, or add media to an active Talent Hat.' : ''}
+            : view === 'vibes'
+              ? 'No Vibes posted yet. Start the conversation above.'
+              : 'No eligible posts in this view yet.'}
+          {user?.id && view !== 'vibes' ? ' Share a Vibe or post a photo/video showcase.' : ''}
         </p>
       </div>
     )
-  } else if (filteredIds.length === 0) {
+  } else if (filteredKeys.length === 0) {
     body = (
       <div className="-mx-4 sm:mx-0 bg-white px-6 py-16 text-center sm:rounded-2xl border-y border-x-0 sm:border border-black/15">
-        <p className="text-black/45 text-[13px] font-medium">No talents match your search.</p>
+        <p className="text-black/45 text-[13px] font-medium">No posts or talents match your search.</p>
       </div>
     )
   } else {
     body = (
       <section aria-label="Showroom posts" className="sr-feed-list space-y-1.5 sm:space-y-2.5">
-        {seq.map((it) => {
-          const hat = hatMap[it.id]
+        {seq.map((it, idx) => {
+          const isVibe = it.id.startsWith('vibe:')
+          const rawId = keyToId(it.id)
+          const railAfterFirst = showReelsRail && idx === 0
+
+          if (isVibe) {
+            const post = vibeMap[rawId]
+            if (!post) return null
+            return (
+              <Fragment key={it.key}>
+                <VibeCard
+                  post={post}
+                  me={user}
+                  onOpenComments={openVibeComments}
+                  onChange={patchVibe}
+                  onDeleted={removeVibeFromFeed}
+                />
+                {railAfterFirst && <ShowroomReelsRail items={reelItems} onOpenReel={openReels} />}
+              </Fragment>
+            )
+          }
+
+          const hat = hatMap[rawId]
           if (!hat) return null
           return (
-            <ShowroomPost
-              key={it.key}
-              postKey={it.key}
-              hat={hat}
-              playing={it.key === activeKey && !modalOpen && pageVisible && sponsoredVideo?.postKey !== it.key}
-              showSponsoredBanner={view !== 'top12'}
-              videoAd={
-                it.key === activeKey && !modalOpen && pageVisible && view !== 'top12' && sponsoredVideo?.postKey === it.key
-                  ? sponsoredVideo.ad
-                  : null
-              }
-              onVideoAdDismiss={onSponsorVideoDismiss}
-              onVideoAdStarted={onSponsorVideoStarted}
-              muted={muted}
-              onMutedChange={setMuted}
-              onLike={toggleLike}
-              onShowLikes={user?.id && hat.user_id === user.id ? setLikersHat : undefined}
-              onShare={handleShare}
-              onReport={user?.id && hat.user_id !== user.id ? setReportHat : undefined}
-              onDelete={user?.id && hat.user_id === user.id ? removeOwnPost : undefined}
-              onView={openDetail}
-              observe={observePost}
-            />
+            <Fragment key={it.key}>
+              <ShowroomPost
+                postKey={it.key}
+                hat={hat}
+                playing={it.key === activeKey && !modalOpen && !reelsOpen && pageVisible && sponsoredVideo?.postKey !== it.key}
+                showSponsoredBanner={view!=='top12'}
+                videoAd={
+                  it.key === activeKey && !modalOpen && !reelsOpen && pageVisible && view!=='top12' && sponsoredVideo?.postKey === it.key
+                    ? sponsoredVideo.ad
+                    : null
+                }
+                onVideoAdDismiss={onSponsorVideoDismiss}
+                onVideoAdStarted={onSponsorVideoStarted}
+                muted={muted}
+                onMutedChange={setMuted}
+                onLike={toggleLike}
+                onShowLikes={user?.id && hat.user_id === user.id ? setLikersHat : undefined}
+                onShare={handleShare}
+                onReport={user?.id && hat.user_id !== user.id ? setReportHat : undefined}
+                onDelete={user?.id && hat.user_id === user.id ? removeOwnPost : undefined}
+                onView={openDetail}
+                observe={observePost}
+              />
+              {railAfterFirst && <ShowroomReelsRail items={reelItems} onOpenReel={openReels} />}
+            </Fragment>
           )
         })}
       </section>
@@ -808,6 +1036,8 @@ export default function Showroom() {
         <nav className="ct-filter-tabs min-w-0 flex-1 gap-3 border-b-0 px-0" aria-label="Showroom discovery views">
           {[
             ['for_you', 'For You'],
+            ['talent', 'Showcases'],
+            ...(user?.id ? [['vibes', 'Vibes']] : []),
             ['top12', '🏆 Top 12 · Gold+'],
             ['trending', 'Trending'],
             ['new', 'New & Rising'],
@@ -818,7 +1048,7 @@ export default function Showroom() {
               type="button"
               onClick={() => setView(value)}
               aria-pressed={view === value}
-              className="ct-filter-tab min-h-9 text-[11px]"
+              className="ct-filter-tab min-h-9 whitespace-nowrap shrink-0 text-[11px]"
             >
               {label}
             </button>
@@ -838,23 +1068,45 @@ export default function Showroom() {
           </select>
         </nav>
 
-        {user?.id && (
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
-            onClick={() => setShowAdd(true)}
-            aria-label="Add to Showroom"
-            title="Add to Showroom"
-            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-[#0A13E6] px-4 text-[12px] font-bold text-white border-[1.5px] border-black shadow-sm hover:bg-black transition active:scale-95"
+            onClick={() => openReels(null)}
+            aria-label="Watch Talent Showcase Reels"
+            title="Watch Reels"
+            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-black/20 bg-white px-3.5 text-[12px] font-bold text-black transition hover:bg-black hover:text-white active:scale-95"
           >
-            <Plus size={16} aria-hidden="true" />
-            <span>Post</span>
+            <Clapperboard size={15} aria-hidden="true" />
+            <span>Reels</span>
           </button>
-        )}
+
+          {user?.id && (
+            <button
+              type="button"
+              onClick={() => setShowAdd(true)}
+              aria-label="Add to Showroom"
+              title="Add to Showroom"
+              className="inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#0A13E6] px-3.5 text-[12px] font-bold text-white border-[1.5px] border-black shadow-sm hover:bg-black transition active:scale-95"
+            >
+              <Plus size={15} aria-hidden="true" />
+              <span>Post</span>
+            </button>
+          )}
+        </div>
       </div>
+
+      {user?.id && view !== 'top12' && (
+        <ShowroomQuickPost
+          user={user}
+          onOpenShowcase={() => setShowAdd(true)}
+          onVibePublished={() => refreshFeed()}
+          onNotify={notify}
+        />
+      )}
 
       {body}
 
-      {!loading && seq.length > 0 && (nextCursor || galleryCursor || filteredIds.length >= 2) && (
+      {!loading && seq.length > 0 && (hasMoreApi || filteredKeys.length >= 2) && (
         <div ref={loadMoreRef} className="py-3 text-center">
           {loadingMore ? (
             <p className="sr-feed-loading" role="status">
@@ -882,10 +1134,26 @@ export default function Showroom() {
           onClose={() => setShowAdd(false)}
           onAdded={(result) => {
             if (result?.message) notify(result.message)
-            refreshShowroom()
+            refreshFeed()
           }}
         />
       )}
+
+      <ShowroomReels
+        open={reelsOpen && !modalOpen}
+        items={reelItems}
+        initialPostId={reelsStartId}
+        muted={muted}
+        onMutedChange={setMuted}
+        onClose={closeReels}
+        onLike={toggleLike}
+        onShare={handleShare}
+        onView={openDetailFromReels}
+        onReport={user?.id ? (item) => { if (item.user_id !== user.id) setReportHat(item) } : undefined}
+        onLoadMore={loadMore}
+        hasMore={hasMoreApi}
+        loadingMore={loadingMore}
+      />
 
       <div
         role="status"

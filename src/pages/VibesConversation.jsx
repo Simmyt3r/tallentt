@@ -12,7 +12,7 @@ export default function VibesConversation(){
   const {postId}=useParams()
   const navigate=useNavigate()
   const location=useLocation()
-  const closeComments=()=>location.state?.fromVibesFeed?navigate(-1):navigate('/vibes')
+  const closeComments=()=>location.state?.fromVibesFeed||location.state?.fromMixedFeed?navigate(-1):navigate('/showroom')
   const {user}=useAuth()
   const [post,setPost]=useState(null)
   const [loading,setLoading]=useState(true)
