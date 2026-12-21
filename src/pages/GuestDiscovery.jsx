@@ -81,7 +81,19 @@ function VibePreview({post,onGate}){
   </article>
 }
 
+function interleaveGuest(hats=[],posts=[]){
+  const out=[]
+  let i=0,j=0
+  while(i<hats.length||j<posts.length){
+    if(i<hats.length)out.push({kind:'hat',item:hats[i++]})
+    if(j<posts.length)out.push({kind:'vibe',item:posts[j++]})
+    if(i<hats.length&&j<posts.length&&out.length%4===2)out.push({kind:'hat',item:hats[i++]})
+  }
+  return out
+}
+
 export default function GuestDiscovery({mode='showroom'}){
+  const navigate=useNavigate()
   const [urlParams]=useSearchParams()
   const publicPost=mode==='vibes'?urlParams.get('post'):null
   const [search,setSearch]=useState('')
@@ -90,16 +102,29 @@ export default function GuestDiscovery({mode='showroom'}){
   const [page,setPage]=useState(0)
   const [nextPage,setNextPage]=useState(null)
   const [items,setItems]=useState([])
+  const [guestVibes,setGuestVibes]=useState([])
   const [loading,setLoading]=useState(true)
   const [moreLoading,setMoreLoading]=useState(false)
   const [error,setError]=useState('')
   const [gate,setGate]=useState(null)
+  const [muted,setMuted]=useState(false)
+  const [reelsOpen,setReelsOpen]=useState(false)
+  const [reelsStartId,setReelsStartId]=useState(null)
   useEffect(()=>{const t=setTimeout(()=>setTerm(search.trim()),250);return()=>clearTimeout(t)},[search])
   useEffect(()=>{
     let disposed=false
-    setItems([]);setPage(0);setNextPage(null);setLoading(true);setError('')
-    api.getGuestDiscovery({mode,search:term,city:mode==='vibes'?'':city,id:publicPost||undefined,page:0})
-      .then(data=>{if(disposed)return;setItems(mode==='vibes'?data.posts||[]:data.hats||[]);setNextPage(data.nextPage)})
+    setItems([]);setGuestVibes([]);setPage(0);setNextPage(null);setLoading(true);setError('')
+    const primary=api.getGuestDiscovery({mode,search:term,city:mode==='vibes'?'':city,id:publicPost||undefined,page:0})
+    const vibesTask=mode==='showroom'&&!city
+      ? api.getGuestDiscovery({mode:'vibes',search:term,page:0}).catch(()=>({posts:[]}))
+      : null
+    Promise.all([primary,vibesTask])
+      .then(([data,vibesData])=>{
+        if(disposed)return
+        setItems(mode==='vibes'?data.posts||[]:data.hats||[])
+        setGuestVibes(vibesData?.posts||[])
+        setNextPage(data.nextPage)
+      })
       .catch(err=>{if(!disposed)setError(err.message||'Could not open public discovery.')})
       .finally(()=>{if(!disposed)setLoading(false)})
     return()=>{disposed=true}
@@ -115,13 +140,20 @@ export default function GuestDiscovery({mode='showroom'}){
     }catch(e){setError(e.message||'Could not load more.')}
     finally{setMoreLoading(false)}
   }
-  const title=mode==='bento'?'Bento Feed':mode==='vibes'?'Hits & Vibes':'Guest Showroom'
+  const mixedGuest=useMemo(()=>mode==='showroom'?interleaveGuest(items,guestVibes):[],[mode,items,guestVibes])
+  const openReels=(startId=null)=>{setReelsStartId(startId);setReelsOpen(true)}
+  const title=mode==='bento'?'Bento Feed':mode==='vibes'?'Hits & Vibes':'Showroom'
   return <div className="space-y-5">
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div><p className="text-[11px] font-extrabold uppercase tracking-[.16em] text-amber-900">Discover without signing up</p>
         <h1 className="mt-1 text-[27px] font-black tracking-tight sm:text-[36px]">{title}</h1>
-        <p className="mt-1 text-[13px] text-black/55">{mode==='showroom'?'One fine work at a time.':mode==='bento'?'Explore published Talent cards and their latest Orbit.':'Public work and stories from Talent.'}</p></div>
-      <Link to="/auth?mode=signup" className="min-h-10 rounded-full bg-[#E8B447] px-4 py-3 text-[12px] font-extrabold">Sign Up — Free</Link>
+        <p className="mt-1 text-[13px] text-black/55">{mode==='showroom'?'A mixed feed of Talent showcases and community Vibes — tap Reels to watch vertically.':mode==='bento'?'Explore published Talent cards and their latest Orbit.':'Public work and stories from Talent.'}</p></div>
+      <div className="flex flex-wrap items-center gap-2">
+        {mode==='showroom'&&<button type="button" onClick={()=>openReels(null)}
+          className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-black/20 bg-white px-4 py-2.5 text-[12px] font-extrabold text-black hover:bg-black hover:text-white">
+          <Clapperboard size={15} aria-hidden="true"/> Reels</button>}
+        <Link to="/auth?mode=signup" className="min-h-10 rounded-full bg-[#E8B447] px-4 py-3 text-[12px] font-extrabold">Sign Up — Free</Link>
+      </div>
     </div>
     <div className="flex flex-wrap gap-3">
       <label className="min-w-[180px] flex-1"><span className="sr-only">Search public Talent</span>
@@ -135,15 +167,32 @@ export default function GuestDiscovery({mode='showroom'}){
     </div>
     {error&&<p role="alert" className="rounded-xl bg-red-50 p-3 text-[13px] text-red-700">{error}</p>}
     {loading?<p role="status" className="py-16 text-center text-black/50">Loading public posts…</p>
-      :items.length===0?<div className="rounded-2xl bg-white p-12 text-center text-[13px] text-black/55">No approved public posts match this search yet. Try a broader term or location.</div>
+      :(mode==='showroom'?mixedGuest.length===0:items.length===0)?<div className="rounded-2xl bg-white p-12 text-center text-[13px] text-black/55">No approved public posts match this search yet. Try a broader term or location.</div>
       :mode==='vibes'?<div className="mx-auto grid max-w-[740px] gap-4">{items.map(post=><VibePreview key={post.id} post={post} onGate={setGate}/>)}</div>
-      :mode==='showroom'?<div className="mx-auto grid max-w-[800px] max-h-[78vh] snap-y snap-mandatory gap-5 overflow-y-auto overscroll-contain" aria-label="Guest Showroom posts">
-        {items.map(hat=><div key={hat.id} className="snap-start"><GuestHatCard hat={hat} large onGate={setGate}/></div>)}</div>
+      :mode==='showroom'?<div className="mx-auto grid max-w-[740px] gap-4" aria-label="Guest Showroom posts">
+        {mixedGuest.map((entry,idx)=><div key={entry.kind+':'+entry.item.id} className="space-y-4">
+          {entry.kind==='hat'?<GuestHatCard hat={entry.item} large onGate={setGate}/>:<VibePreview post={entry.item} onGate={setGate}/>}
+          {idx===0&&items.length>0&&<ShowroomReelsRail items={items} onOpenReel={openReels}/>}
+        </div>)}</div>
       :<div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,270px),1fr))] items-start gap-4">
         {items.map(hat=><GuestHatCard key={hat.id} hat={hat} onGate={setGate}/>)}</div>}
     {nextPage!==null&&!loading&&<div className="text-center"><button type="button" disabled={moreLoading} onClick={more}
       className="min-h-11 rounded-full border border-black/20 bg-white px-6 text-[12px] font-bold disabled:opacity-50">
       {moreLoading?'Loading…':'Explore more'}</button></div>}
+    <ShowroomReels
+      open={reelsOpen}
+      items={items}
+      initialPostId={reelsStartId}
+      muted={muted}
+      onMutedChange={setMuted}
+      onClose={()=>{setReelsOpen(false);setReelsStartId(null)}}
+      onView={(id)=>{setReelsOpen(false);navigate('/talent/'+encodeURIComponent(id))}}
+      onLoadMore={more}
+      hasMore={nextPage!==null}
+      loadingMore={moreLoading}
+      isGuest
+      onGuestGate={setGate}
+    />
     <GuestActionGate intent={gate} onClose={()=>setGate(null)}/>
   </div>
 }
