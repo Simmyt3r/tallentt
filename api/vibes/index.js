@@ -9,6 +9,19 @@ import { json, readBody, methodNotAllowed } from '../_lib/http.js'
 import { uploadCloudCredentials, cloudinaryUploadSignature } from '../_lib/hatMediaUpload.js'
 import { notifyUser } from '../_lib/notifications.js'
 import {dispatchStoredNotification} from '../_lib/pushNotifications.js'
+import { classifyVibeEngagement } from '../../shared/engagementClassifier.js'
+
+let autoTypeEnsured = false
+async function ensureVibesAutoEngagementColumn() {
+  if (autoTypeEnsured) return true
+  try {
+    await query('ALTER TABLE vibes_posts ADD COLUMN IF NOT EXISTS auto_engagement_type TEXT')
+    autoTypeEnsured = true
+    return true
+  } catch {
+    return false
+  }
+}
 
 const UUID = /^[a-f\d]{8}-[a-f\d]{4}-[1-8][a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i
 const IMAGE_MIMES = new Set(['image/jpeg','image/png','image/webp'])
@@ -233,6 +246,8 @@ async function publish(userId, body) {
   if(verified.reduce((sum,item)=>sum+item.bytes,0)>MAX_POST_BYTES)
     throw bad(413,'Attachments exceed 80MB in total. Remove or compress some files.')
   if(!text && !verified.length) throw bad(400,'Write something or add media.')
+  const classification=classifyVibeEngagement(text)
+  const hasAutoType=await ensureVibesAutoEngagementColumn()
   const client=await getClient()
   try {
     await client.query('BEGIN')
@@ -241,12 +256,20 @@ async function publish(userId, body) {
       [userId],
     )
     if(recent[0].n>=10) throw bad(429,'You have posted frequently. Try again in an hour.')
-    const {rows:[post]}=await client.query(
-      `INSERT INTO vibes_posts (author_id,body,media,moderation_status)
-       VALUES($1,$2,$3::jsonb,$4) RETURNING id`,
-      [userId,text,JSON.stringify(verified.map(({url,public_id,type})=>({url,public_id,type}))),
-        verified.some(item=>item.needs_review)?'held':'visible'],
-    )
+    const {rows:[post]}=hasAutoType
+      ? await client.query(
+          `INSERT INTO vibes_posts (author_id,body,media,moderation_status,auto_engagement_type)
+           VALUES($1,$2,$3::jsonb,$4,$5) RETURNING id`,
+          [userId,text,JSON.stringify(verified.map(({url,public_id,type})=>({url,public_id,type}))),
+            verified.some(item=>item.needs_review)?'held':'visible',
+            classification.engagement_type],
+        )
+      : await client.query(
+          `INSERT INTO vibes_posts (author_id,body,media,moderation_status)
+           VALUES($1,$2,$3::jsonb,$4) RETURNING id`,
+          [userId,text,JSON.stringify(verified.map(({url,public_id,type})=>({url,public_id,type}))),
+            verified.some(item=>item.needs_review)?'held':'visible'],
+        )
     for(const photo of verified) {
       const {rowCount}=await client.query(`UPDATE vibes_upload_permits SET claimed_at=NOW(),claimed_post_id=$1
         WHERE id=$2 AND user_id=$3 AND public_id=$4 AND claimed_at IS NULL AND expires_at>NOW()`,
@@ -254,7 +277,11 @@ async function publish(userId, body) {
       if(rowCount!==1) throw bad(409,'A photo was already used. Upload it again.')
     }
     await client.query('COMMIT')
-    return {id:post.id,pending_review:verified.some(item=>item.needs_review)}
+    return {
+      id:post.id,
+      pending_review:verified.some(item=>item.needs_review),
+      auto_engagement_type:classification.engagement_type,
+    }
   } catch(error) {
     await client.query('ROLLBACK').catch(()=>{})
     throw error
@@ -272,7 +299,8 @@ const publicPostSql = async()=>{
   const reportedByMe=reportsTable[0]?.relation
     ? 'EXISTS(SELECT 1 FROM vibes_reports r WHERE r.post_id=p.id AND r.reporter_id=$1)'
     : 'FALSE'
-  return `SELECT p.id,p.body,p.media,p.created_at,(to_jsonb(p)->>'edited_at') AS edited_at,p.author_id,
+  return `SELECT p.id,p.body,p.media,p.created_at,(to_jsonb(p)->>'edited_at') AS edited_at,
+  (to_jsonb(p)->>'auto_engagement_type') AS auto_engagement_type,p.author_id,
   u.username,u.full_name,u.avatar_url,u.role,
   ${await onlinePresenceExpression('p.author_id')} AS is_online,
   (SELECT COUNT(*)::int FROM vibes_likes l WHERE l.post_id=p.id) AS likes,
@@ -316,7 +344,11 @@ async function feed(userId,url) {
     ORDER BY p.created_at DESC,p.id DESC LIMIT 21`,
     [userId,specific||null,before||null,search||null,usernameSearch||null],
   )
-  return {posts:rows.slice(0,20),nextCursor:rows.length>20?rows[19].id:null,feed:onlyFollowing?'keeping_up':'for_you'}
+  const enriched=rows.slice(0,20).map(row=>({
+    ...row,
+    auto_engagement_type:row.auto_engagement_type||classifyVibeEngagement(row.body).engagement_type,
+  }))
+  return {posts:enriched,nextCursor:rows.length>20?rows[19].id:null,feed:onlyFollowing?'keeping_up':'for_you'}
 }
 
 async function threadsInstalled() {
@@ -523,15 +555,26 @@ async function modify(userId,body) {
   if(body.action==='edit_post'){
     if(typeof body.text!=='string'||body.text.trim().length>10000)
       throw bad(400,'Post text must contain no more than 10,000 characters.')
-    const {rowCount}=await query(`UPDATE vibes_posts SET body=$3,edited_at=NOW(),
-        moderation_status=CASE WHEN EXISTS(
-          SELECT 1 FROM jsonb_array_elements(media) item WHERE item->>'type'='video'
-        ) THEN 'held' ELSE moderation_status END
-      WHERE id=$1 AND author_id=$2 AND deleted_at IS NULL
-        AND (char_length(btrim($3))>0 OR jsonb_array_length(media)>0)`,
-      [postId,userId,body.text.trim()])
+    const trimmed=body.text.trim()
+    const classified=classifyVibeEngagement(trimmed)
+    const hasAutoType=await ensureVibesAutoEngagementColumn()
+    const {rowCount}=hasAutoType
+      ? await query(`UPDATE vibes_posts SET body=$3,edited_at=NOW(),auto_engagement_type=$4,
+            moderation_status=CASE WHEN EXISTS(
+              SELECT 1 FROM jsonb_array_elements(media) item WHERE item->>'type'='video'
+            ) THEN 'held' ELSE moderation_status END
+          WHERE id=$1 AND author_id=$2 AND deleted_at IS NULL
+            AND (char_length(btrim($3))>0 OR jsonb_array_length(media)>0)`,
+          [postId,userId,trimmed,classified.engagement_type])
+      : await query(`UPDATE vibes_posts SET body=$3,edited_at=NOW(),
+            moderation_status=CASE WHEN EXISTS(
+              SELECT 1 FROM jsonb_array_elements(media) item WHERE item->>'type'='video'
+            ) THEN 'held' ELSE moderation_status END
+          WHERE id=$1 AND author_id=$2 AND deleted_at IS NULL
+            AND (char_length(btrim($3))>0 OR jsonb_array_length(media)>0)`,
+          [postId,userId,trimmed])
     if(!rowCount)throw bad(404,'Post is missing or empty.')
-    return {edited:true}
+    return {edited:true,auto_engagement_type:classified.engagement_type}
   }
   if(body.action==='edit_reply'){
     if(!validId(body.comment_id)||typeof body.text!=='string'||

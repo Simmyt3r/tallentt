@@ -9,6 +9,8 @@ import { useAuth } from '../context/AuthContext'
 import NotificationsMenu from './NotificationsMenu.jsx'
 import WorkPassDrawer from './WorkPassDrawer.jsx'
 import ProfileMenu from './ProfileMenu.jsx'
+import CreateGateway, { resolveCreateAction } from './CreateGateway.jsx'
+import AddShowroomMedia from './AddShowroomMedia.jsx'
 
 // Facebook-style quick actions without any role-based browsing switch.
 const MENU_BUTTON =
@@ -22,25 +24,42 @@ export default function Layout({ children }) {
   const navigationType=useNavigationType()
   const lastPath=useRef(location.pathname)
   const { user } = useAuth()
-  // Preserve the original cross-tab Back behavior: returning across major
-  // sections lands on Showroom rather than traversing every prior tab.
+  // Preserve cross-tab Back behavior: returning across major sections lands on Unified Home.
   useEffect(()=>{
     const primary=path=>{
       const root=String(path||'').split('/')[1]
-      return ['showroom','bento','vibes','my-hats','deals','live'].includes(root)?root:null
+      return ['home','explore','showroom','bento','vibes','my-hats','deals','live'].includes(root)?root:null
     }
     const previous=lastPath.current
     const from=primary(previous),to=primary(location.pathname)
     lastPath.current=location.pathname
-    if(navigationType==='POP'&&from&&to&&from!==to&&to!=='showroom'){
-      navigate('/showroom',{replace:true})
+    if(navigationType==='POP'&&from&&to&&from!==to&&to!=='home'){
+      navigate('/home',{replace:true})
     }
   },[location.pathname,navigationType,navigate])
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('chombutar_sidebar_collapsed') === '1')
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [workPassOpen,setWorkPassOpen]=useState(false)
+  const [createGatewayOpen,setCreateGatewayOpen]=useState(false)
+  const [showroomAddOpen,setShowroomAddOpen]=useState(false)
   const openWorkPass=useCallback(()=>setWorkPassOpen(true),[])
   const closeWorkPass=useCallback(()=>setWorkPassOpen(false),[])
+  const handleUniversalCreate=useCallback(()=>{
+    const action=resolveCreateAction(location.pathname)
+    if(action==='showroom'){
+      window.dispatchEvent(new CustomEvent('chombutar:open-showroom-create'))
+      return
+    }
+    if(action==='bentofield'){
+      navigate('/create')
+      return
+    }
+    if(action==='vibes'){
+      window.dispatchEvent(new CustomEvent('chombutar:focus-vibe-composer'))
+      return
+    }
+    setCreateGatewayOpen(true)
+  },[location.pathname,navigate])
 
   useEffect(() => {
     localStorage.setItem('chombutar_sidebar_collapsed', collapsed ? '1' : '0')
@@ -51,7 +70,7 @@ export default function Layout({ children }) {
   useEffect(() => {
     setDrawerOpen(false)
   }, [location.pathname])
-  useEffect(() => { setWorkPassOpen(false) }, [location.pathname])
+  useEffect(() => { setWorkPassOpen(false); setCreateGatewayOpen(false) }, [location.pathname])
 
   // Prevent background scroll while the drawer is open (mirrors the
   // existing .modal-open pattern used elsewhere in the app).
@@ -128,7 +147,7 @@ export default function Layout({ children }) {
             {/* Desktop brand and full wordmark */}
             <div className="hidden min-w-0 md:flex items-center gap-2">
               <BrandMark />
-              <Link to="/showroom" className="whitespace-nowrap text-[17px] font-black tracking-tight" aria-label="ChombuTar home">ChombuTar</Link>
+              <Link to="/home" className="whitespace-nowrap text-[17px] font-black tracking-tight" aria-label="ChombuTar home">ChombuTar</Link>
             </div>
           </div>
 
@@ -138,10 +157,15 @@ export default function Layout({ children }) {
               <Link to="/live" aria-label="Live" title="Watch live" className={QUICK_ACTION}>
                 <Radio size={19} aria-hidden="true" />
               </Link>
-              <Link to="/create" aria-label="Create Hat" title="Create Hat"
-                className={`${QUICK_ACTION} hidden sm:flex`}>
+              <button
+                type="button"
+                onClick={handleUniversalCreate}
+                aria-label="Create"
+                title="Create"
+                className={`${QUICK_ACTION} hidden sm:flex`}
+              >
                 <Plus size={21} aria-hidden="true" />
-              </Link>
+              </button>
               <Link to="/inbox"
                 aria-label="Open Inbox" title="Inbox" className={QUICK_ACTION}>
                 <MessageCircle size={20} aria-hidden="true" />
@@ -155,7 +179,21 @@ export default function Layout({ children }) {
       </header>
 
       {workPassOpen && user?.username && <WorkPassDrawer username={user.username} onClose={closeWorkPass} />}
-      <BottomNav onOpenWorkPass={openWorkPass} workPassOpen={workPassOpen} />
+      <CreateGateway
+        open={createGatewayOpen}
+        onClose={() => setCreateGatewayOpen(false)}
+        onSelectShowroom={() => setShowroomAddOpen(true)}
+        onSelectBentofield={() => navigate('/create')}
+        onSelectVibes={() => navigate('/vibes?compose=1')}
+      />
+      {user?.id && (
+        <AddShowroomMedia
+          open={showroomAddOpen}
+          onClose={() => setShowroomAddOpen(false)}
+          onAdded={() => navigate('/showroom')}
+        />
+      )}
+      <BottomNav onCreate={handleUniversalCreate} onOpenWorkPass={openWorkPass} workPassOpen={workPassOpen} />
       <PageTour />
 
       <main

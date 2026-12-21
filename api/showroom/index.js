@@ -11,6 +11,7 @@ import { myShowroomModeration, submitShowroomAppeal } from '../_lib/showroomAppe
 import {discoveryAction,myDiscoveryCases,saveTalentHat,savedTalentHatStatus} from '../_lib/qualifiedDiscovery.js'
 import { getHatPresentationMap } from '../_lib/hatPresentation.js'
 import {guestDiscovery} from '../_lib/guestDiscovery.js'
+import { getHomeFeed, getShowroomCascadeDirectory, getShowroomCreatorHeader } from '../_lib/homeFeed.js'
 import { authorizedScreeningWorker, screenQueuedMedia } from '../_lib/showroomMediaScreening.js'
 import {
   SHOWROOM_SQL_CONTACT_PATTERN,
@@ -76,6 +77,22 @@ export default async function handler(req, res) {
       // view recording or the verified Discovery reward engine here.
       return json(res,200,await guestDiscovery(Object.fromEntries(url.searchParams)))
     }
+    if(url.searchParams.get('action')==='home_feed'){
+      return json(res,200,await getHomeFeed({
+        userId: session?.sub || null,
+        engagement: url.searchParams.get('engagement') || '',
+        search: url.searchParams.get('search') || '',
+        cursor: url.searchParams.get('cursor') || null,
+        limit: url.searchParams.get('limit') || 24,
+      }))
+    }
+    if(url.searchParams.get('action')==='cascade_directory'){
+      return json(res,200,await getShowroomCascadeDirectory({
+        search: url.searchParams.get('search') || '',
+        cursor: url.searchParams.get('cursor') || null,
+        limit: url.searchParams.get('limit') || 24,
+      }))
+    }
     if(url.searchParams.get('action')==='saved_hat'){
       if(!session?.sub)return json(res,401,{error:'Sign in to view your saved Hats.'})
       return json(res,200,await savedTalentHatStatus(session.sub,url.searchParams.get('hat_id')))
@@ -126,6 +143,21 @@ export default async function handler(req, res) {
     if (!VIEWS.has(view)) return json(res, 400, { error: 'Unknown Showroom view.' })
     const category = String(url.searchParams.get('category') || '').trim().slice(0, 80)
     const search = String(url.searchParams.get('search') || '').trim().slice(0, 100)
+    const creatorParam = String(url.searchParams.get('creator') || '').trim().replace(/^[@^]+/, '').slice(0, 80)
+    const creatorProfile = creatorParam ? await getShowroomCreatorHeader(creatorParam) : null
+    if (creatorParam && !creatorProfile) {
+      const { rows: categories } = await query('SELECT id, name FROM categories ORDER BY name')
+      return json(res, 200, {
+        hats: [],
+        categories,
+        galleryPosts: [],
+        galleryNextCursor: null,
+        view,
+        creatorProfile: null,
+        nearbyAvailable: true,
+        nextCursor: null,
+      })
+    }
     const cursor = decodeShowroomCursor(url.searchParams.get('cursor'))
 
     // Location is scoped to the signed-in user; the browser cannot request
@@ -146,6 +178,7 @@ export default async function handler(req, res) {
       view,
       SHOWROOM_SQL_CONTACT_PATTERN,
       PAGE_SIZE + 1,
+      creatorProfile?.id || null,
     ]
 
     // Server-side eligibility: only active talent Hats with media and no
@@ -197,6 +230,7 @@ export default async function handler(req, res) {
              OR h.category ILIKE '%' || $2 || '%'
              ${hasHatPresentation ? "OR EXISTS (SELECT 1 FROM hat_presentation hp WHERE hp.hat_id = h.id AND COALESCE(hp.card_purpose, '') ILIKE '%' || $2 || '%')" : ''})
            AND ($7 <> 'near' OR ($3::text IS NOT NULL AND LOWER(COALESCE(NULLIF(h.lga, ''), u.lga, '')) = LOWER($3)))
+           AND ($10::uuid IS NULL OR h.user_id = $10::uuid)
        )
        SELECT * FROM eligible
        WHERE ($4::int IS NULL OR (rank_score, created_at, id) < ($4::int, $5::timestamptz, $6::uuid))
@@ -247,6 +281,7 @@ export default async function handler(req, res) {
       galleryPosts: (gallery.posts||[]).map(post=>({...post,associate_vouch_count:vouchCounts[post.user_id]||0})),
       galleryNextCursor: gallery.nextCursor,
       view,
+      creatorProfile,
       nearbyAvailable: view !== 'near' || Boolean(nearLga),
       nextCursor: candidates.length > PAGE_SIZE
         ? encodeShowroomCursor({

@@ -8,6 +8,8 @@ import GuestLayout from './components/GuestLayout.jsx'
 import GuestDiscovery, {GuestHat,GuestProfile,GuestWorkPass} from './pages/GuestDiscovery.jsx'
 import GuestResume from './pages/GuestResume.jsx'
 import Layout from './components/Layout.jsx'
+import Home from './pages/Home.jsx'
+import Explore from './pages/Explore.jsx'
 import Feed from './pages/Feed.jsx'
 import Vibes from './pages/Vibes.jsx'
 import VibesConversation from './pages/VibesConversation.jsx'
@@ -109,6 +111,8 @@ export default function App() {
   return <Routes>
     <Route path="/auth" element={<PublicOnlyRoute><AuthPage /></PublicOnlyRoute>} />
     <Route path="/" element={<HomeRoute />} />
+    <Route path="/home" element={<GuestOrMemberRoute guest={<Home />}><Home /></GuestOrMemberRoute>} />
+    <Route path="/explore" element={<GuestOrMemberRoute guest={<Explore />}><Explore /></GuestOrMemberRoute>} />
     <Route path="/bento" element={<GuestOrMemberRoute guest={<GuestDiscovery mode="bento"/>}><Feed /></GuestOrMemberRoute>} />
     <Route path="/vibes" element={<GuestOrMemberRoute guest={<GuestDiscovery mode="vibes"/>}><VibesRenderBoundary><Vibes /></VibesRenderBoundary></GuestOrMemberRoute>} />
     <Route path="/vibes/:postId/comments" element={<ProtectedRoute><VibesRenderBoundary><VibesConversation /></VibesRenderBoundary></ProtectedRoute>} />

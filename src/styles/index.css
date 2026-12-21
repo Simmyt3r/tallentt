@@ -426,3 +426,11 @@ img, video { max-width: 100%; }
 .bento-layout { isolation: isolate; min-width: 0; }
 .bento-layout :is(img,video) { max-width: 100%; }
 .hats-grid > * { min-width: 0; }
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

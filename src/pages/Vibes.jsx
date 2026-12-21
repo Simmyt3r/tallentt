@@ -152,7 +152,12 @@ export function VibeCard({post,me,onChange,onDeleted,onOpenComments,commentsPage
     aria-label={`Vibe by ${post.full_name||post.username}`}>
     <header className="flex items-center justify-between gap-2">
       <Identity user={post}/>
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1.5">
+        {post.auto_engagement_type && (
+          <span className="hidden sm:inline text-[10px] font-medium text-black/45">
+            {post.auto_engagement_type} ·
+          </span>
+        )}
         <time className="text-[10px] text-black/40" dateTime={post.created_at}>{dateText(post.created_at)}</time>
         {post.author_id===me.id?<EntryActions label="Vibe" onEdit={()=>{setEditBody(post.body||'');setEditingPost(true)}} onDelete={remove}/>:
           <button type="button" onClick={handleFlagClick} aria-pressed={reported}
@@ -243,6 +248,25 @@ export default function Vibes() {
   const [reviewingPost,setReviewingPost]=useState(null)
 
   useEffect(()=>{const id=setTimeout(()=>setServerSearch(search.trim()),250);return()=>clearTimeout(id)},[search])
+  useEffect(()=>{
+    const focusComposer=()=>{
+      const input=document.getElementById('vibe-text')
+      if(input){
+        input.scrollIntoView({behavior:'smooth',block:'center'})
+        input.focus()
+      }
+    }
+    if(params.get('compose')==='1'){
+      requestAnimationFrame(focusComposer)
+      setParams(previous=>{
+        const next=new URLSearchParams(previous)
+        next.delete('compose')
+        return next
+      },{replace:true})
+    }
+    window.addEventListener('chombutar:focus-vibe-composer',focusComposer)
+    return()=>window.removeEventListener('chombutar:focus-vibe-composer',focusComposer)
+  },[params,setParams])
   useLayoutEffect(()=>{
     if(!returnSnapshot||specific||returnSnapshot.feedMode!==feedMode)return undefined
     let raf=0

@@ -1,6 +1,6 @@
-// All authenticated Home visits resolve to Showroom, regardless of role,
-// former landing preferences or active deals. Bento remains a separate route.
-export const HOME_PATH = '/showroom'
+// Authenticated visitors land on Unified Home, while Showroom, Bentofield,
+// and Hits & Vibes remain independent interfaces accessed via Explore.
+export const HOME_PATH = '/home'
 export function decideLanding() {
   return HOME_PATH
 }

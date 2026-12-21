@@ -255,9 +255,27 @@ export const api = {
     ...(options.id?{id:options.id}:{}),
     ...(Number.isInteger(options.page)&&options.page>0?{page:String(options.page)}:{}),
   }),{cache:'no-store'}),
+  getHomeFeed: (options = {}) => {
+    const params = new URLSearchParams({ action: 'home_feed' })
+    for (const key of ['engagement', 'search', 'cursor', 'limit']) {
+      if (options[key] != null && options[key] !== '' && options[key] !== 'All') {
+        params.set(key, String(options[key]))
+      }
+    }
+    return request(`/api/showroom?${params.toString()}`, { cache: 'no-store' })
+  },
+  getShowroomCascade: (options = {}) => {
+    const params = new URLSearchParams({ action: 'cascade_directory' })
+    for (const key of ['search', 'cursor', 'limit']) {
+      if (options[key] != null && options[key] !== '') {
+        params.set(key, String(options[key]))
+      }
+    }
+    return request(`/api/showroom?${params.toString()}`, { cache: 'no-store' })
+  },
   getShowroom: (options = {}) => {
     const params = new URLSearchParams()
-    for (const key of ['view', 'category', 'search', 'cursor']) {
+    for (const key of ['view', 'category', 'search', 'cursor', 'creator']) {
       if (options[key]) params.set(key, String(options[key]))
     }
     return request(`/api/showroom?${params.toString()}`)

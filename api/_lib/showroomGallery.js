@@ -51,6 +51,7 @@ export async function galleryFeed(userId, url) {
   const search = String(url.searchParams.get('search') || '').trim().slice(0,100)
   const view = String(url.searchParams.get('view') || 'for_you')
   const category = String(url.searchParams.get('category') || '')
+  const creator = String(url.searchParams.get('creator') || '').trim().replace(/^[@^]+/,'').slice(0,80)
   // Gallery is entertainment, not a commerce category filter.
   if (category && category !== 'Entertainment') return {posts:[],nextCursor:null}
   let nearLga = null
@@ -66,8 +67,9 @@ export async function galleryFeed(userId, url) {
         OR u.username ILIKE '%' || $3 || '%' OR u.full_name ILIKE '%' || $3 || '%')
    AND ($4::text <> 'near' OR ($5::text IS NOT NULL
         AND LOWER(COALESCE(NULLIF(u.lga,''),''))=LOWER($5)))
+   AND ($6::text='' OR LOWER(REGEXP_REPLACE(u.username,'^[@^]+',''))=LOWER($6))
    ORDER BY p.created_at DESC,p.id DESC LIMIT 16`,
-    [userId||null,cursor||null,search,view,nearLga])
+    [userId||null,cursor||null,search,view,nearLga,creator])
   return {posts:rows.slice(0,15).map(toFeed),
     nextCursor:rows.length>15?rows[14].id:null}
 }

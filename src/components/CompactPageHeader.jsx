@@ -56,7 +56,7 @@ export default function CompactPageHeader({
   }
 
   const headerClass = fixed
-    ? `!mt-0 fixed top-[57px] md:top-16 inset-x-0 md:left-[var(--ct-sidebar-width)] z-10 border-b border-black/10 bg-[#F7F3EB]/95 px-4 py-3 md:px-6 lg:px-8 backdrop-blur-lg transition-[left] duration-200 ease-out ${className}`
+    ? `!mt-0 fixed top-[57px] md:top-16 inset-x-0 md:left-[var(--ct-sidebar-width,0px)] z-10 border-b border-black/10 bg-[#F7F3EB]/95 px-4 py-3 md:px-6 lg:px-8 backdrop-blur-lg transition-[left] duration-200 ease-out ${className}`
     : `sticky top-14 md:top-16 z-10 -mx-4 md:-mx-6 lg:-mx-8 mb-4 border-b border-black/10 bg-[#F7F3EB]/95 px-4 py-3 md:px-6 lg:px-8 backdrop-blur-lg ${className}`
 
   return (

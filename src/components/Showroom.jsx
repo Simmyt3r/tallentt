@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { Clapperboard, Plus } from 'lucide-react'
+import { Clapperboard, MoreVertical, Plus, Check } from 'lucide-react'
 import CompactPageHeader from './CompactPageHeader.jsx'
 import { api } from '../lib/api'
 import { useAuth } from '../context/AuthContext'
@@ -14,15 +14,13 @@ import ShowroomReportDialog from './ShowroomReportDialog.jsx'
 import ShowroomLikersDialog from './ShowroomLikersDialog.jsx'
 import ShowroomReels from './ShowroomReels.jsx'
 import ShowroomReelsRail from './ShowroomReelsRail.jsx'
-import ShowroomQuickPost from './ShowroomQuickPost.jsx'
-import { VibeCard } from '../pages/Vibes.jsx'
+import ShowroomCascade, { MiniShowroomHeader } from './ShowroomCascade.jsx'
 import { shareSignedWorkPassVideo } from '../lib/workPassVideoShare.js'
 import { canOfferShowroomAd, SHOWROOM_AD_POLICY } from '../../shared/showroomAdPolicy.js'
 
 const keyToId = (key) => {
   const idx = key.indexOf('~')
-  const raw = idx === -1 ? key : key.slice(0, idx)
-  return raw.startsWith('hat:') || raw.startsWith('vibe:') ? raw.slice(raw.indexOf(':') + 1) : raw
+  return idx === -1 ? key : key.slice(0, idx)
 }
 const VIDEO_AD_SESSION_KEY = 'chombutar-showroom-preview-ad-count-v1'
 
@@ -36,25 +34,11 @@ function sessionAdCount() {
   }
 }
 
-function interleaveFeedKeys(hatIds, vibeIds, view) {
-  if (view === 'vibes') return vibeIds.map((id) => `vibe:${id}`)
-  if (view === 'talent' || view === 'top12' || view === 'near') return hatIds.map((id) => `hat:${id}`)
-  const out = []
-  let i = 0
-  let j = 0
-  while (i < hatIds.length || j < vibeIds.length) {
-    if (i < hatIds.length) out.push(`hat:${hatIds[i++]}`)
-    if (j < vibeIds.length) out.push(`vibe:${vibeIds[j++]}`)
-    if (i < hatIds.length && j < vibeIds.length && out.length % 4 === 2) {
-      out.push(`hat:${hatIds[i++]}`)
-    }
-  }
-  return out
-}
-
-// Showroom — unified mixed feed blending Talent Hats, Showroom showcases, and
-// Hits & Vibes posts into a single lively continuous scroll, with an opt-in
-// full-viewport vertical Reels player for talent showcases.
+// Showroom — independent talent showcase interface preserving:
+// - Global View (default continuous scroll of showcases)
+// - Cascade View (directory of Showroom subscribers with View buttons)
+// - Individual Subscriber Mini Showroom (same layout/filters scoped to one subscriber)
+// Switched via the vertical three-dot menu (⋮) near the Showroom page title.
 export default function Showroom() {
   const { user } = useAuth()
   const { postId } = useParams()
@@ -62,12 +46,71 @@ export default function Showroom() {
   const navigate = useNavigate()
   const modalOpen = Boolean(postId)
 
+  const initialParams = useMemo(() => new URLSearchParams(location.search), [location.search])
+  const showroomMode = initialParams.get('view') === 'cascade' ? 'cascade' : 'global'
+  const miniCreatorUsername = showroomMode === 'cascade'
+    ? String(initialParams.get('creator') || '').trim().replace(/^[@^]+/, '')
+    : ''
+  const isCascadeDirectory = showroomMode === 'cascade' && !miniCreatorUsername
+  const isMiniShowroom = showroomMode === 'cascade' && Boolean(miniCreatorUsername)
+
+  // ── vertical three-dot view menu ──────────────────────────────────────
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuRef = useRef(null)
+
+  useEffect(() => {
+    if (!menuOpen) return undefined
+    const onPointerDown = (event) => {
+      if (menuRef.current && !menuRef.current.contains(event.target)) setMenuOpen(false)
+    }
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') setMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [menuOpen])
+
+  const switchShowroomMode = useCallback(
+    (nextMode) => {
+      setMenuOpen(false)
+      const params = new URLSearchParams(location.search)
+      params.delete('creator')
+      if (nextMode === 'cascade') params.set('view', 'cascade')
+      else params.delete('view')
+      const qs = params.toString()
+      navigate({ pathname: '/showroom', search: qs ? `?${qs}` : '' })
+    },
+    [location.search, navigate],
+  )
+
+  const openMiniShowroom = useCallback(
+    (username) => {
+      const clean = String(username || '').trim().replace(/^[@^]+/, '')
+      if (!clean) return
+      const params = new URLSearchParams()
+      params.set('view', 'cascade')
+      params.set('creator', clean)
+      navigate({ pathname: '/showroom', search: `?${params.toString()}` })
+      window.scrollTo({ top: 0, behavior: 'instant' })
+    },
+    [navigate],
+  )
+
+  const backToCascade = useCallback(() => {
+    const params = new URLSearchParams()
+    params.set('view', 'cascade')
+    navigate({ pathname: '/showroom', search: `?${params.toString()}` })
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }, [navigate])
+
   // ── data ──────────────────────────────────────────────────────────────
   const [hatMap, setHatMap] = useState({})
   const [listIds, setListIds] = useState([])
-  const [vibeMap, setVibeMap] = useState({})
-  const [vibeIds, setVibeIds] = useState([])
-  const [vibesCursor, setVibesCursor] = useState(null)
+  const [creatorProfile, setCreatorProfile] = useState(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [reloadTick, setReloadTick] = useState(0)
@@ -87,7 +130,6 @@ export default function Showroom() {
   const [reelsOpen, setReelsOpen] = useState(() => new URLSearchParams(location.search).get('mode') === 'reels')
   const [reelsStartId, setReelsStartId] = useState(null)
 
-  // Deep links with ?q=, ?focus=search, or ?mode=reels sync with local UI.
   useEffect(() => {
     const params = new URLSearchParams(location.search)
     const query = params.get('q')
@@ -95,6 +137,15 @@ export default function Showroom() {
     if (params.get('focus') === 'search') document.getElementById('showroom-search')?.focus()
     setReelsOpen(params.get('mode') === 'reels')
   }, [location.search])
+
+  // Listen for context-aware global '+' trigger inside Showroom.
+  useEffect(() => {
+    const openCreate = () => {
+      if (user?.id) setShowAdd(true)
+    }
+    window.addEventListener('chombutar:open-showroom-create', openCreate)
+    return () => window.removeEventListener('chombutar:open-showroom-create', openCreate)
+  }, [user?.id])
 
   // ── ui ────────────────────────────────────────────────────────────────
   const [muted, setMuted] = useState(false)
@@ -117,7 +168,6 @@ export default function Showroom() {
   const hatMapRef = useRef(hatMap)
   const seqRef = useRef(seq)
   const filteredRef = useRef([])
-  const filteredHatIdsRef = useRef([])
   const lastResetRef = useRef(null)
   const ioRef = useRef(null)
   const intersectingRatiosRef = useRef(new Map())
@@ -135,21 +185,21 @@ export default function Showroom() {
   seqRef.current = seq
   fromShowroomRef.current = Boolean(location.state?.fromShowroom)
 
-  const includeVibes = Boolean(user?.id) && !category && ['for_you', 'trending', 'new', 'vibes'].includes(view)
-  const includeShowroom = view !== 'vibes'
-  const apiShowroomView = view === 'talent' || view === 'vibes' ? 'for_you' : view
-
-  // ── server-paginated discovery ─────────────────────────────────────────
   useEffect(() => {
     const timer = setTimeout(() => setServerSearch(normalizeUsername(search).trim()), 280)
     return () => clearTimeout(timer)
   }, [search])
 
   const filters = useMemo(
-    () => ({ view: apiShowroomView, category, search: serverSearch }),
-    [apiShowroomView, category, serverSearch],
+    () => ({
+      view,
+      category,
+      search: serverSearch,
+      ...(miniCreatorUsername ? { creator: miniCreatorUsername } : {}),
+    }),
+    [view, category, serverSearch, miniCreatorUsername],
   )
-  const filtersKey = [view, category, serverSearch, user?.id ? '1' : '0'].join('|')
+  const filtersKey = [view, category, serverSearch, miniCreatorUsername].join('|')
   const filtersKeyRef = useRef(filtersKey)
   filtersKeyRef.current = filtersKey
 
@@ -178,156 +228,73 @@ export default function Showroom() {
     if (!append || data.galleryNextCursor !== undefined) setGalleryCursor(data.galleryNextCursor || null)
     setNearbyAvailable(data.nearbyAvailable !== false)
     if (data.categories) setCategories(data.categories)
-  }, [])
-
-  const applyVibesList = useCallback((data, append = false) => {
-    const posts = data.posts || []
-    setVibeMap((prev) => {
-      const next = { ...prev }
-      for (const post of posts) next[post.id] = post
-      return next
-    })
-    setVibeIds((prev) => {
-      if (!append) return posts.map((post) => post.id)
-      const seen = new Set(prev)
-      return [...prev, ...posts.filter((post) => !seen.has(post.id)).map((post) => post.id)]
-    })
-    if (!append || data.nextCursor !== undefined) setVibesCursor(data.nextCursor || null)
+    if (!append && data.creatorProfile !== undefined) setCreatorProfile(data.creatorProfile || null)
   }, [])
 
   useEffect(() => {
+    if (isCascadeDirectory) return undefined
     let cancelled = false
     setLoading(true)
     setLoadError('')
     setListIds([])
-    setVibeIds([])
     setSeq([])
     setNextCursor(null)
     setGalleryCursor(null)
-    setVibesCursor(null)
+    if (!miniCreatorUsername) setCreatorProfile(null)
 
-    ;(async () => {
-      const tasks = []
-      const showroomIdx = includeShowroom ? tasks.push(api.getShowroom(filters)) - 1 : -1
-      const vibesIdx = includeVibes
-        ? tasks.push(api.getVibes(null, null, serverSearch, 'for_you')) - 1
-        : -1
-
-      const results = await Promise.allSettled(tasks)
-      if (cancelled) return
-
-      let showroomOk = false
-      let vibesOk = false
-      let firstError = ''
-
-      if (showroomIdx >= 0) {
-        const res = results[showroomIdx]
-        if (res.status === 'fulfilled') {
-          applyShowroomList(res.value)
-          showroomOk = true
-        } else {
-          firstError = res.reason?.message || 'Could not load Showroom.'
-        }
-      }
-
-      if (vibesIdx >= 0) {
-        const res = results[vibesIdx]
-        if (res.status === 'fulfilled') {
-          applyVibesList(res.value)
-          vibesOk = true
-        } else if (!firstError) {
-          firstError = res.reason?.message || 'Could not load Vibes.'
-        }
-      }
-
-      if (!showroomOk && !vibesOk && firstError) {
-        setLoadError(firstError)
-      }
-      setLoading(false)
-    })()
+    api
+      .getShowroom(filters)
+      .then((data) => {
+        if (cancelled) return
+        applyShowroomList(data)
+      })
+      .catch((error) => {
+        if (!cancelled) setLoadError(error?.message || 'Could not load Showroom.')
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
 
     return () => {
       cancelled = true
     }
-  }, [applyShowroomList, applyVibesList, filters, includeShowroom, includeVibes, serverSearch, reloadTick])
+  }, [applyShowroomList, filters, isCascadeDirectory, miniCreatorUsername, reloadTick])
 
   const refreshFeed = useCallback(async () => {
+    if (isCascadeDirectory) return
     try {
-      const tasks = []
-      if (includeShowroom) tasks.push(api.getShowroom(filters).then((data) => applyShowroomList(data)))
-      if (includeVibes) tasks.push(api.getVibes(null, null, serverSearch, 'for_you').then((data) => applyVibesList(data)))
-      await Promise.allSettled(tasks)
+      const data = await api.getShowroom(filters)
+      applyShowroomList(data)
     } catch (error) {
       console.error(error)
     }
-  }, [applyShowroomList, applyVibesList, filters, includeShowroom, includeVibes, serverSearch])
+  }, [applyShowroomList, filters, isCascadeDirectory])
 
   const loadMore = useCallback(async () => {
-    const canMoreShowroom = includeShowroom && Boolean(nextCursor || galleryCursor)
-    const canMoreVibes = includeVibes && Boolean(vibesCursor)
-    if ((!canMoreShowroom && !canMoreVibes) || loading || loadingMore) return
+    const canMore = Boolean(nextCursor || galleryCursor)
+    if (!canMore || loading || loadingMore || isCascadeDirectory) return
     setLoadingMore(true)
     const requestedKey = filtersKey
     try {
-      const requests = []
-      if (canMoreShowroom) {
-        const p = nextCursor
-          ? api.getShowroom({ ...filters, cursor: nextCursor })
-          : api.getGalleryFeed({ ...filters, before: galleryCursor }).then((page) => ({
-              galleryPosts: page.posts,
-              galleryNextCursor: page.nextCursor,
-            }))
-        requests.push(p.then((data) => { if (filtersKeyRef.current === requestedKey) applyShowroomList(data, true) }))
-      }
-      if (canMoreVibes) {
-        requests.push(
-          api.getVibes(vibesCursor, null, serverSearch, 'for_you').then((data) => {
-            if (filtersKeyRef.current === requestedKey) applyVibesList(data, true)
-          }),
-        )
-      }
-      await Promise.allSettled(requests)
+      const data = nextCursor
+        ? await api.getShowroom({ ...filters, cursor: nextCursor })
+        : await api.getGalleryFeed({ ...filters, before: galleryCursor }).then((page) => ({
+            galleryPosts: page.posts,
+            galleryNextCursor: page.nextCursor,
+          }))
+      if (filtersKeyRef.current === requestedKey) applyShowroomList(data, true)
     } catch (error) {
       if (filtersKeyRef.current === requestedKey) setToast(error.message || 'Could not load more posts.')
     } finally {
       setLoadingMore(false)
     }
-  }, [
-    applyShowroomList,
-    applyVibesList,
-    filters,
-    filtersKey,
-    nextCursor,
-    galleryCursor,
-    vibesCursor,
-    includeShowroom,
-    includeVibes,
-    serverSearch,
-    loading,
-    loadingMore,
-  ])
+  }, [applyShowroomList, filters, filtersKey, nextCursor, galleryCursor, loading, loadingMore, isCascadeDirectory])
 
   const patchHat = useCallback((id, patch) => {
     setHatMap((prev) => (prev[id] ? { ...prev, [id]: { ...prev[id], ...patch } } : prev))
   }, [])
 
-  const patchVibe = useCallback((id, patch) => {
-    setVibeMap((prev) => (prev[id] ? { ...prev, [id]: { ...prev[id], ...patch } } : prev))
-  }, [])
-
-  const removeVibeFromFeed = useCallback((id) => {
-    setVibeIds((prev) => prev.filter((item) => item !== id))
-    setSeq((prev) => prev.filter((item) => item.id !== `vibe:${id}`))
-    setVibeMap((prev) => {
-      const next = { ...prev }
-      delete next[id]
-      return next
-    })
-  }, [])
-
-  // ── search across both Showroom and Vibes ──────────────────────────────
-  const filteredHatIds = useMemo(() => {
-    if (!includeShowroom) return []
+  const filteredIds = useMemo(() => {
     const q = normalizeUsername(search).toLowerCase()
     return listIds.filter((id) => {
       const h = hatMap[id]
@@ -345,40 +312,19 @@ export default function Showroom() {
         (h.skills || []).some((s) => s.toLowerCase().includes(q))
       )
     })
-  }, [listIds, hatMap, search, includeShowroom])
-
-  const filteredVibeIds = useMemo(() => {
-    if (!includeVibes) return []
-    const q = normalizeUsername(search).toLowerCase()
-    return vibeIds.filter((id) => {
-      const p = vibeMap[id]
-      if (!p) return false
-      if (!q) return true
-      return (
-        (p.body || '').toLowerCase().includes(q) ||
-        (p.username || '').toLowerCase().includes(q) ||
-        (p.full_name || '').toLowerCase().includes(q)
-      )
-    })
-  }, [vibeIds, vibeMap, search, includeVibes])
-
-  const filteredKeys = useMemo(
-    () => interleaveFeedKeys(filteredHatIds, filteredVibeIds, view),
-    [filteredHatIds, filteredVibeIds, view],
-  )
+  }, [listIds, hatMap, search])
 
   const reelItems = useMemo(
-    () => filteredHatIds.map((id) => hatMap[id]).filter(Boolean),
-    [filteredHatIds, hatMap],
+    () => filteredIds.map((id) => hatMap[id]).filter(Boolean),
+    [filteredIds, hatMap],
   )
 
-  const idsSig = filteredKeys.join('|')
-  filteredRef.current = filteredKeys
-  filteredHatIdsRef.current = filteredHatIds
-  const resetKey = [view, category, serverSearch].join('|')
+  const idsSig = filteredIds.join('|')
+  filteredRef.current = filteredIds
+  const resetKey = [view, category, serverSearch, miniCreatorUsername].join('|')
 
   useEffect(() => {
-    if (loading) return
+    if (loading || isCascadeDirectory) return
     const ids = filteredRef.current
     const prev = seqRef.current
     if (lastResetRef.current !== resetKey || prev.length === 0) {
@@ -400,16 +346,14 @@ export default function Showroom() {
       if (next.length !== prev.length) setSeq(next)
     }
     lastResetRef.current = resetKey
-  }, [loading, resetKey, idsSig])
+  }, [loading, isCascadeDirectory, resetKey, idsSig])
 
-  const hasMoreApi = Boolean(
-    (includeShowroom && (nextCursor || galleryCursor)) || (includeVibes && vibesCursor),
-  )
+  const hasMoreApi = Boolean(nextCursor || galleryCursor)
 
   const appendNextLap = useCallback(() => {
     const now = Date.now()
     if (now - lapCooldownRef.current < 160) return
-    if (loading || loadingMore || hasMoreApi || filteredRef.current.length < 2) return
+    if (loading || loadingMore || hasMoreApi || isMiniShowroom || filteredRef.current.length < 2) return
     lapCooldownRef.current = now
     setSeq((previous) => {
       if (!previous.length) return previous
@@ -423,20 +367,18 @@ export default function Showroom() {
         })),
       ]
     })
-  }, [loading, loadingMore, hasMoreApi])
+  }, [loading, loadingMore, hasMoreApi, isMiniShowroom])
 
   loadMoreHandlerRef.current = () => {
     if (hasMoreApi) loadMore()
     else appendNextLap()
   }
 
-  // Continuous infinite scroll on window: loads next API page or next shuffled
-  // lap smoothly as the subscriber approaches the end of the loaded list.
   useEffect(() => {
-    if (loading || loadingMore || seq.length === 0) return undefined
+    if (loading || loadingMore || isCascadeDirectory || seq.length === 0) return undefined
     const node = loadMoreRef.current
     if (!node) return undefined
-    const canContinue = Boolean(hasMoreApi || filteredRef.current.length >= 2)
+    const canContinue = Boolean(hasMoreApi || (!isMiniShowroom && filteredRef.current.length >= 2))
     if (!canContinue) return undefined
 
     const checkNearBottom = () => {
@@ -467,9 +409,8 @@ export default function Showroom() {
       window.removeEventListener('scroll', checkNearBottom)
       document.body.removeEventListener('scroll', checkNearBottom)
     }
-  }, [loading, loadingMore, hasMoreApi, seq.length, idsSig])
+  }, [loading, loadingMore, isCascadeDirectory, isMiniShowroom, hasMoreApi, seq.length, idsSig])
 
-  // ── which post is "active" (pauses scrolled-away video playback) ───────
   const observePost = useCallback((el) => {
     if (typeof IntersectionObserver === 'undefined') return undefined
     let io = ioRef.current
@@ -521,14 +462,13 @@ export default function Showroom() {
     return () => document.removeEventListener('visibilitychange', onVis)
   }, [])
 
-  // Release E: Showroom-only, nonbillable sponsor previews.
   useEffect(() => {
     if (!activeKey || modalOpen || reelsOpen || !pageVisible || view === 'top12') setSponsoredVideo(null)
     else setSponsoredVideo((current) => (current && current.postKey !== activeKey ? null : current))
   }, [activeKey, modalOpen, reelsOpen, pageVisible, view])
 
   useEffect(() => {
-    if (!activeKey || modalOpen || reelsOpen || !pageVisible || sponsoredVideo) return undefined
+    if (!activeKey || modalOpen || reelsOpen || !pageVisible || sponsoredVideo || isCascadeDirectory) return undefined
     const id = keyToId(activeKey)
     const hat = hatMapRef.current[id]
     if (!hat) return undefined
@@ -537,7 +477,7 @@ export default function Showroom() {
     if (
       !canOfferShowroomAd({
         enabled: !videoAdLookupDisabledRef.current,
-        view: apiShowroomView,
+        view,
         hasSearch: !!serverSearch,
         postCount: session.seen.size,
         shownCount: session.shownCount,
@@ -570,7 +510,7 @@ export default function Showroom() {
     return () => {
       cancelled = true
     }
-  }, [activeKey, modalOpen, reelsOpen, pageVisible, sponsoredVideo, apiShowroomView, serverSearch])
+  }, [activeKey, modalOpen, reelsOpen, pageVisible, sponsoredVideo, view, serverSearch, isCascadeDirectory])
 
   const onSponsorVideoStarted = useCallback((id) => {
     const tracker = adVisitsRef.current
@@ -586,18 +526,16 @@ export default function Showroom() {
   }, [])
   const onSponsorVideoDismiss = useCallback(() => setSponsoredVideo(null), [])
 
-  // One view per hat per visit for the feed (video posts, as before).
   useEffect(() => {
-    if (!activeKey || modalOpen || reelsOpen) return
+    if (!activeKey || modalOpen || reelsOpen || isCascadeDirectory) return
     const id = keyToId(activeKey)
     const hat = hatMapRef.current[id]
     if (!hat || hat.media?.[0]?.type !== 'video' || feedViewedRef.current.has(id)) return
     feedViewedRef.current.add(id)
     if (hat.is_entertainment) api.galleryAction('view_gallery', id).catch(() => {})
     else api.recordView(id).catch(() => {})
-  }, [activeKey, modalOpen, reelsOpen, patchHat])
+  }, [activeKey, modalOpen, reelsOpen, isCascadeDirectory, patchHat])
 
-  // ── engagement ────────────────────────────────────────────────────────
   const completeDiscovery = useCallback(async (id) => {
     if (completedDiscoveriesRef.current.has(id) || document.hidden) return
     const promise = discoverySessionsRef.current.get(id)
@@ -698,7 +636,7 @@ export default function Showroom() {
         if (post.is_entertainment) await api.galleryAction('delete_gallery', id)
         else await api.removeOwnShowroomPost(id)
         setListIds((previous) => previous.filter((item) => item !== id))
-        setSeq((previous) => previous.filter((item) => item.id !== `hat:${id}`))
+        setSeq((previous) => previous.filter((item) => item.id !== id))
         setHatMap((previous) => {
           const next = { ...previous }
           delete next[id]
@@ -736,7 +674,6 @@ export default function Showroom() {
     [notify, modalOpen, postId, recordDiscoveryProof],
   )
 
-  // ── opt-in Reels mode ─────────────────────────────────────────────────
   const openReels = useCallback(
     (startId = null) => {
       setReelsStartId(startId)
@@ -759,23 +696,18 @@ export default function Showroom() {
     }
   }, [location.pathname, location.search, navigate])
 
-  const openVibeComments = useCallback(
-    (vibeId) => {
-      navigate('/vibes/' + encodeURIComponent(vibeId) + '/comments', { state: { fromMixedFeed: true } })
-    },
-    [navigate],
-  )
-
-  // ── the detail modal (driven by the URL) ──────────────────────────────
   const openDetail = useCallback(
     (id, keepReels = false) => {
       const target = showroomPath(id)
       if (window.location.pathname === target) return
       closingRef.current = false
-      const search = keepReels ? '?mode=reels' : ''
-      navigate(`${target}${search}`, { state: { fromShowroom: true } })
+      const params = new URLSearchParams(location.search)
+      if (keepReels) params.set('mode', 'reels')
+      else params.delete('mode')
+      const qs = params.toString()
+      navigate(`${target}${qs ? `?${qs}` : ''}`, { state: { fromShowroom: true } })
     },
-    [navigate],
+    [location.search, navigate],
   )
 
   const openDetailFromReels = useCallback(
@@ -900,24 +832,25 @@ export default function Showroom() {
 
   const related = useMemo(() => {
     if (!postId) return []
-    const ids = filteredHatIdsRef.current
+    const ids = filteredRef.current
     const i = ids.indexOf(postId)
     const rotated = i === -1 ? ids : [...ids.slice(i + 1), ...ids.slice(0, i)]
     return rotated.filter((id) => id !== postId).map((id) => hatMap[id]).filter(Boolean)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [postId, idsSig, hatMap])
 
-  const showReelsRail = !serverSearch && view !== 'top12' && view !== 'vibes' && reelItems.length > 0
-  const totalLoadedCount = (includeShowroom ? listIds.length : 0) + (includeVibes ? vibeIds.length : 0)
+  const showReelsRail = !isCascadeDirectory && !serverSearch && view !== 'top12' && reelItems.length > 0
 
   let body
-  if (loading) {
+  if (isCascadeDirectory) {
+    body = <ShowroomCascade search={serverSearch} onOpenCreator={openMiniShowroom} />
+  } else if (loading) {
     body = (
       <div className="-mx-4 sm:mx-0 flex min-h-[260px] items-center justify-center rounded-none sm:rounded-2xl border-y border-x-0 sm:border border-black/15 bg-white animate-pulse">
         <p className="text-black/40 text-[13px] font-medium">Loading showroom…</p>
       </div>
     )
-  } else if (loadError && totalLoadedCount === 0) {
+  } else if (loadError && listIds.length === 0) {
     body = (
       <div className="-mx-4 sm:mx-0 rounded-none sm:rounded-2xl border-y border-x-0 sm:border border-red-200 bg-red-50 py-14 px-4 text-center space-y-3">
         <p className="text-red-700 text-[13px] font-medium">{loadError}</p>
@@ -934,52 +867,32 @@ export default function Showroom() {
         </button>
       </div>
     )
-  } else if (totalLoadedCount === 0) {
+  } else if (listIds.length === 0) {
     body = (
       <div className="-mx-4 sm:mx-0 bg-white px-6 py-16 text-center sm:rounded-2xl border-y border-x-0 sm:border border-black/15">
         <p className="text-black/45 text-[13px] font-medium">
-          {view === 'near' && !nearbyAvailable
-            ? 'Add your LGA in Profile to discover talents near you.'
-            : view === 'vibes'
-              ? 'No Vibes posted yet. Start the conversation above.'
-              : 'No eligible posts in this view yet.'}
-          {user?.id && view !== 'vibes' ? ' Share a Vibe or post a photo/video showcase.' : ''}
+          {isMiniShowroom
+            ? 'This subscriber has no eligible Showroom showcases in this filter yet.'
+            : view === 'near' && !nearbyAvailable
+              ? 'Add your LGA in Profile to discover talents near you.'
+              : 'No eligible Showroom posts in this view yet.'}
         </p>
       </div>
     )
-  } else if (filteredKeys.length === 0) {
+  } else if (filteredIds.length === 0) {
     body = (
       <div className="-mx-4 sm:mx-0 bg-white px-6 py-16 text-center sm:rounded-2xl border-y border-x-0 sm:border border-black/15">
-        <p className="text-black/45 text-[13px] font-medium">No posts or talents match your search.</p>
+        <p className="text-black/45 text-[13px] font-medium">No showcases match your search.</p>
       </div>
     )
   } else {
     body = (
       <section aria-label="Showroom posts" className="sr-feed-list space-y-1.5 sm:space-y-2.5">
         {seq.map((it, idx) => {
-          const isVibe = it.id.startsWith('vibe:')
           const rawId = keyToId(it.id)
-          const railAfterFirst = showReelsRail && idx === 0
-
-          if (isVibe) {
-            const post = vibeMap[rawId]
-            if (!post) return null
-            return (
-              <Fragment key={it.key}>
-                <VibeCard
-                  post={post}
-                  me={user}
-                  onOpenComments={openVibeComments}
-                  onChange={patchVibe}
-                  onDeleted={removeVibeFromFeed}
-                />
-                {railAfterFirst && <ShowroomReelsRail items={reelItems} onOpenReel={openReels} />}
-              </Fragment>
-            )
-          }
-
           const hat = hatMap[rawId]
           if (!hat) return null
+          const railAfterFirst = showReelsRail && idx === 0
           return (
             <Fragment key={it.key}>
               <ShowroomPost
@@ -1012,101 +925,149 @@ export default function Showroom() {
     )
   }
 
+  // Vertical three-dot menu (⋮) near the Showroom page title: Global View / Cascade View
+  const viewSwitcherMenu = (
+    <div className="relative" ref={menuRef}>
+      <button
+        type="button"
+        onClick={() => setMenuOpen((open) => !open)}
+        aria-label="Showroom view options"
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        title="Switch Showroom view"
+        className="grid h-9 w-9 place-items-center rounded-full text-black/75 transition hover:bg-black/[0.08] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0A13E6]"
+      >
+        <MoreVertical size={19} aria-hidden="true" />
+      </button>
+
+      {menuOpen && (
+        <div
+          role="menu"
+          aria-label="Showroom view mode"
+          className="absolute left-0 top-full z-40 mt-1.5 min-w-[180px] overflow-hidden rounded-xl border-[1.5px] border-black bg-white py-1 shadow-xl"
+        >
+          {[
+            ['global', 'Global View'],
+            ['cascade', 'Cascade View'],
+          ].map(([value, label]) => {
+            const active = showroomMode === value
+            return (
+              <button
+                key={value}
+                type="button"
+                role="menuitemradio"
+                aria-checked={active}
+                onClick={() => switchShowroomMode(value)}
+                className={`flex min-h-10 w-full items-center justify-between gap-2 px-3.5 text-left text-[13px] font-bold transition ${
+                  active ? 'bg-[#E9ECFF] text-[#0A13E6]' : 'text-black/80 hover:bg-black/[0.04]'
+                }`}
+              >
+                <span>{label}</span>
+                {active && <Check size={15} aria-hidden="true" />}
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+
   return (
     <main className="sr-showroom-screen mx-auto -mt-5 md:-mt-7 max-w-[660px] space-y-2 pb-16 sm:space-y-2.5">
       <CompactPageHeader
         title="Showroom"
+        status={viewSwitcherMenu}
         searchId="showroom-search"
         searchValue={search}
         onSearchChange={setSearch}
         onSearchSubmit={(term) => setServerSearch(normalizeUsername(term).trim())}
-        searchLabel="Search Showroom posts and creators"
-        searchPlaceholder="Search Showroom…"
+        searchLabel={isCascadeDirectory ? 'Search Showroom creators' : 'Search Showroom posts and creators'}
+        searchPlaceholder={isCascadeDirectory ? 'Search creators…' : 'Search Showroom…'}
         fixed
         innerClassName="mx-auto max-w-[660px]"
       />
 
-      {view === 'top12' && (
+      {isMiniShowroom && (
+        <MiniShowroomHeader
+          creator={creatorProfile}
+          username={miniCreatorUsername}
+          postCount={listIds.length}
+          onBack={backToCascade}
+        />
+      )}
+
+      {!isCascadeDirectory && view === 'top12' && (
         <p role="status" className="px-1 text-xs font-semibold text-amber-800">
           Top 12 is reserved for Gold and Diamond Niche Cards, ranked by verified completed jobs and Orbit activity. No paid placements.
         </p>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <nav className="ct-filter-tabs min-w-0 flex-1 gap-3 border-b-0 px-0" aria-label="Showroom discovery views">
-          {[
-            ['for_you', 'For You'],
-            ['talent', 'Showcases'],
-            ...(user?.id ? [['vibes', 'Vibes']] : []),
-            ['top12', '🏆 Top 12 · Gold+'],
-            ['trending', 'Trending'],
-            ['new', 'New & Rising'],
-            ['near', 'Near You'],
-          ].map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => setView(value)}
-              aria-pressed={view === value}
-              className="ct-filter-tab min-h-9 whitespace-nowrap shrink-0 text-[11px]"
-            >
-              {label}
-            </button>
-          ))}
-          <select
-            value={category}
-            onChange={(event) => setCategory(event.target.value)}
-            aria-label="Showroom category"
-            className="ct-filter-select max-w-[160px] text-[11px]"
-          >
-            <option value="">All categories</option>
-            {categories.map((option) => (
-              <option key={option.id} value={option.name}>
-                {option.name}
-              </option>
+      {!isCascadeDirectory && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <nav className="ct-filter-tabs shrink-0 gap-3 border-b-0 px-0" aria-label="Showroom discovery views">
+            {[
+              ['for_you', 'For You'],
+              ['top12', '🏆 Top 12 · Gold+'],
+              ['trending', 'Trending'],
+              ['new', 'New & Rising'],
+              ['near', 'Near You'],
+            ].map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setView(value)}
+                aria-pressed={view === value}
+                className="ct-filter-tab min-h-9 whitespace-nowrap shrink-0 text-[11px]"
+              >
+                {label}
+              </button>
             ))}
-          </select>
-        </nav>
+            <select
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+              aria-label="Showroom category"
+              className="ct-filter-select max-w-[160px] text-[11px]"
+            >
+              <option value="">All categories</option>
+              {categories.map((option) => (
+                <option key={option.id} value={option.name}>
+                  {option.name}
+                </option>
+              ))}
+            </select>
+          </nav>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => openReels(null)}
-            aria-label="Watch Talent Showcase Reels"
-            title="Watch Reels"
-            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-black/20 bg-white px-3.5 text-[12px] font-bold text-black transition hover:bg-black hover:text-white active:scale-95"
-          >
-            <Clapperboard size={15} aria-hidden="true" />
-            <span>Reels</span>
-          </button>
-
-          {user?.id && (
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setShowAdd(true)}
-              aria-label="Add to Showroom"
-              title="Add to Showroom"
-              className="inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#0A13E6] px-3.5 text-[12px] font-bold text-white border-[1.5px] border-black shadow-sm hover:bg-black transition active:scale-95"
+              onClick={() => openReels(null)}
+              aria-label="Watch Talent Showcase Reels"
+              title="Watch Reels"
+              className="inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-black/20 bg-white px-3.5 text-[12px] font-bold text-black transition hover:bg-black hover:text-white active:scale-95"
             >
-              <Plus size={15} aria-hidden="true" />
-              <span>Post</span>
+              <Clapperboard size={15} aria-hidden="true" />
+              <span>Reels</span>
             </button>
-          )}
-        </div>
-      </div>
 
-      {user?.id && view !== 'top12' && (
-        <ShowroomQuickPost
-          user={user}
-          onOpenShowcase={() => setShowAdd(true)}
-          onVibePublished={() => refreshFeed()}
-          onNotify={notify}
-        />
+            {user?.id && (
+              <button
+                type="button"
+                onClick={() => setShowAdd(true)}
+                aria-label="Add to Showroom"
+                title="Add to Showroom"
+                className="inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#0A13E6] px-3.5 text-[12px] font-bold text-white border-[1.5px] border-black shadow-sm hover:bg-black transition active:scale-95"
+              >
+                <Plus size={15} aria-hidden="true" />
+                <span>Post</span>
+              </button>
+            )}
+          </div>
+        </div>
       )}
 
       {body}
 
-      {!loading && seq.length > 0 && (hasMoreApi || filteredKeys.length >= 2) && (
+      {!isCascadeDirectory && !loading && seq.length > 0 && (hasMoreApi || (!isMiniShowroom && filteredIds.length >= 2)) && (
         <div ref={loadMoreRef} className="py-3 text-center">
           {loadingMore ? (
             <p className="sr-feed-loading" role="status">
@@ -1140,7 +1101,7 @@ export default function Showroom() {
       )}
 
       <ShowroomReels
-        open={reelsOpen && !modalOpen}
+        open={reelsOpen && !modalOpen && !isCascadeDirectory}
         items={reelItems}
         initialPostId={reelsStartId}
         muted={muted}

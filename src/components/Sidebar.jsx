@@ -4,7 +4,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { ChevronDown, Crown, ShieldCheck, X } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import WorkPassNavIcon from './WorkPassNavIcon.jsx'
-import { NAV_PRIMARY, NAV_SECONDARY } from '../lib/nav'
+import { NAV_PRIMARY, NAV_INTERFACES, NAV_SECONDARY } from '../lib/nav'
 
 function SidebarLink({ to, icon: Icon, label, end, collapsed, onNavigate }) {
   return (
@@ -55,6 +55,13 @@ function SidebarContent({ collapsed, onNavigate }) {
         <div className="space-y-1">
           {!collapsed && <p className="px-3 pb-1 text-[10.5px] font-bold uppercase tracking-widest text-black/35">Menu</p>}
           {NAV_PRIMARY.map((item) => (
+            <SidebarLink key={item.to} {...item} collapsed={collapsed} onNavigate={onNavigate} />
+          ))}
+        </div>
+
+        <div className="space-y-1">
+          {!collapsed && <p className="px-3 pb-1 text-[10.5px] font-bold uppercase tracking-widest text-black/35">Explore</p>}
+          {NAV_INTERFACES.map((item) => (
             <SidebarLink key={item.to} {...item} collapsed={collapsed} onNavigate={onNavigate} />
           ))}
         </div>
@@ -150,7 +157,7 @@ function SidebarContent({ collapsed, onNavigate }) {
 // it — that was redundant and crowded any title sitting near it.
 export function BrandMark({ className = '' }) {
   return (
-    <NavLink to="/" className={`flex items-center min-w-0 ${className}`} aria-label="ChombuTar home">
+    <NavLink to="/home" className={`flex items-center min-w-0 ${className}`} aria-label="ChombuTar home">
       <img src="/logo.png" alt="ChombuTar" className="h-12 w-12 rounded-full border-[1.5px] border-black object-cover shrink-0" />
     </NavLink>
   )

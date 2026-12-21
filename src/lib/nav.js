@@ -1,6 +1,8 @@
 // Path: src/lib/nav.js
 import {
   House,
+  Compass,
+  Store,
   LayoutGrid,
   MessageSquareHeart,
   PlusCircle,
@@ -15,13 +17,18 @@ import {
 } from 'lucide-react'
 
 export const NAV_PRIMARY = [
-  { to: '/showroom', icon: House, label: 'Showroom' },
-  { to: '/bento', icon: LayoutGrid, label: 'Bento' },
-  { to: '/vibes', icon: MessageSquareHeart, label: 'Vibes' },
+  { to: '/home', icon: House, label: 'Home' },
+  { to: '/explore', icon: Compass, label: 'Explore' },
   { to: '/my-hats', icon: Briefcase, label: 'My Hats' },
   { to: '/deals', icon: Handshake, label: 'My Deals' },
   { to: '/live', icon: Radio, label: 'Live' },
   { to: '/create', icon: PlusCircle, label: 'Create' },
+]
+
+export const NAV_INTERFACES = [
+  { to: '/showroom', icon: Store, label: 'Showroom' },
+  { to: '/bento', icon: LayoutGrid, label: 'Bentofield' },
+  { to: '/vibes', icon: MessageSquareHeart, label: 'Hits & Vibes' },
 ]
 
 export const NAV_SECONDARY = [
@@ -33,7 +40,8 @@ export const NAV_SECONDARY = [
 ]
 
 const TITLES = [
-  { test: (p) => p === '/', title: 'Showroom' },
+  { test: (p) => p === '/' || p === '/home', title: 'Home' },
+  { test: (p) => p.startsWith('/explore'), title: 'Explore' },
   { test: (p) => p === '/bento', title: 'Bentofield' },
   { test: (p) => p.startsWith('/vibes'), title: 'Hits & Vibes' },
   { test: (p) => p.startsWith('/inbox'), title: 'Inbox' },

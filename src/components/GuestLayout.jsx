@@ -1,15 +1,14 @@
 import {Link,NavLink} from 'react-router-dom'
-import {Eye,LogIn,Compass,LayoutGrid,MessagesSquare} from 'lucide-react'
+import {Eye,LogIn,House,Compass} from 'lucide-react'
 const items=[
-  {to:'/showroom',label:'Showroom',icon:Compass},
-  {to:'/bento',label:'Bento Feed',icon:LayoutGrid},
-  {to:'/vibes',label:'Hits & Vibes',icon:MessagesSquare},
+  {to:'/home',label:'Home',icon:House},
+  {to:'/explore',label:'Explore',icon:Compass},
 ]
 export default function GuestLayout({children}){
-  return <div className="min-h-screen bg-[#F7F3EB] text-black">
+  return <div className="min-h-screen bg-[#F7F3EB] text-black" style={{'--ct-sidebar-width':'0px'}}>
     <header className="sticky top-0 z-40 border-b border-black/10 bg-[#F7F3EB]/95 backdrop-blur-xl">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
-        <Link to="/" className="flex shrink-0 items-center gap-2 font-black" aria-label="ChombuTar landing page">
+        <Link to="/home" className="flex shrink-0 items-center gap-2 font-black" aria-label="ChombuTar home">
           <img src="/logo.png" alt="" className="h-9 w-9 rounded-full object-cover"/>
           <span>ChombuTar</span>
         </Link>
