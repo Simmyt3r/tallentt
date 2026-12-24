@@ -191,6 +191,10 @@ async function routeApi(req, res, pathname, url) {
     const vibesHandler = await loadHandler('vibes', () => import('./api/vibes/index.js'))
     return vibesHandler(req, res)
   }
+  if (pathname === '/api/monetization') {
+    const monetizationHandler = await loadHandler('monetization', () => import('./api/monetization/index.js'))
+    return monetizationHandler(req, res)
+  }
 
   res.statusCode = 404
   res.setHeader('Content-Type', 'application/json; charset=utf-8')

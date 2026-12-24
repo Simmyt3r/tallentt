@@ -29,6 +29,7 @@ import Notifications from './pages/Notifications.jsx'
 import Settings from './pages/Settings.jsx'
 import Billing from './pages/Billing.jsx'
 import Advertise from './pages/Advertise.jsx'
+import Monetization from './pages/Monetization.jsx'
 import MyDeals from './pages/MyDeals.jsx'
 import DealDetails from './pages/DealDetails.jsx'
 import DealAgreement from './pages/DealAgreement.jsx'
@@ -139,6 +140,7 @@ export default function App() {
     <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
     <Route path="/billing" element={<ProtectedRoute><Billing /></ProtectedRoute>} />
     <Route path="/advertise" element={<ProtectedRoute><Advertise /></ProtectedRoute>} />
+    <Route path="/monetization" element={<ProtectedRoute><Monetization /></ProtectedRoute>} />
     <Route path="/wallet" element={<ProtectedRoute><Wallet /></ProtectedRoute>} />
     <Route path="/disputes" element={<ProtectedRoute><DisputeCenter /></ProtectedRoute>} />
     <Route path="/help" element={<ProtectedRoute><Help /></ProtectedRoute>} />

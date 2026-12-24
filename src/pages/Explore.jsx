@@ -1,6 +1,15 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, LayoutGrid, MessageSquareHeart, Store } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  CircleDollarSign,
+  Crown,
+  LayoutGrid,
+  Megaphone,
+  MessageSquareHeart,
+  Store,
+} from 'lucide-react'
 import { useAuth } from '../context/AuthContext.jsx'
 import WorkPassNavIcon from '../components/WorkPassNavIcon.jsx'
 import WorkPassDrawer from '../components/WorkPassDrawer.jsx'
@@ -33,6 +42,33 @@ const INTERFACES = [
     accent: 'bg-[#1D2B8F] text-white',
     hoverBorder: 'hover:border-[#1D2B8F]',
   },
+  {
+    to: '/monetization',
+    title: 'Monetization',
+    subtitle: 'Sell films, episodes, series passes, manage splits, and view private stats.',
+    action: 'Open Monetization',
+    icon: CircleDollarSign,
+    accent: 'bg-[#0B4F3A] text-white',
+    hoverBorder: 'hover:border-[#0B4F3A]',
+  },
+  {
+    to: '/advertise',
+    title: 'Advertise',
+    subtitle: 'Promote your brand or talent across sponsored placements.',
+    action: 'Open Advertise',
+    icon: Megaphone,
+    accent: 'bg-[#0E1740] text-white',
+    hoverBorder: 'hover:border-[#0E1740]',
+  },
+  {
+    to: '/vault',
+    title: 'Vault & Ranking',
+    subtitle: 'Track achievements, Hall of Fame standings, and Vault records.',
+    action: 'Open Vault & Ranking',
+    icon: Crown,
+    accent: 'bg-[#7A5200] text-white',
+    hoverBorder: 'hover:border-[#7A5200]',
+  },
 ]
 
 export default function Explore() {
@@ -40,7 +76,7 @@ export default function Explore() {
   const [workPassOpen, setWorkPassOpen] = useState(false)
 
   return (
-    <main className="mx-auto max-w-[920px] space-y-6 pb-16">
+    <main className="mx-auto max-w-[980px] space-y-6 pb-16">
       <header className="space-y-2 border-b border-black/10 pb-4">
         <Link
           to="/home"
@@ -52,12 +88,15 @@ export default function Explore() {
         <h1 className="text-[24px] font-black tracking-tight text-black sm:text-[28px]">
           Explore
         </h1>
-        <p className="max-w-[60ch] text-[13.5px] leading-relaxed text-black/65">
-          Step into any of the three independent ChombuTar interfaces. Each space keeps its own layout, tools, and workflows.
+        <p className="max-w-[62ch] text-[13.5px] leading-relaxed text-black/65">
+          Open any independent ChombuTar destination. Each interface adjusts the navigation bar to show only the controls built for that space.
         </p>
       </header>
 
-      <section aria-label="Independent ChombuTar interfaces" className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+      <section
+        aria-label="Explore destinations"
+        className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3"
+      >
         {INTERFACES.map(({ to, title, subtitle, action, icon: Icon, accent, hoverBorder }) => (
           <Link
             key={to}
@@ -85,7 +124,7 @@ export default function Explore() {
         ))}
       </section>
 
-      {/* Independent feature — explicitly separate from the three content pillars */}
+      {/* Independent feature — kept out of the navigation bar */}
       <section
         aria-label="Niche Card"
         className="flex flex-col gap-4 rounded-2xl border-[1.5px] border-black/15 bg-[#FAFAF8] p-5 sm:flex-row sm:items-center sm:justify-between"
@@ -97,7 +136,7 @@ export default function Explore() {
           <div className="min-w-0 space-y-1">
             <h2 className="text-[16px] font-black text-black">Niche Card</h2>
             <p className="max-w-[54ch] text-[13px] leading-relaxed text-black/65">
-              Your portable talent identity and verification card — separate from the Showroom, Bentofield, and Hits &amp; Vibes feeds.
+              Your portable talent identity and verification card — separate from the navigation bar and content feeds.
             </p>
           </div>
         </div>

@@ -12,6 +12,7 @@ import {discoveryAction,myDiscoveryCases,saveTalentHat,savedTalentHatStatus} fro
 import { getHatPresentationMap } from '../_lib/hatPresentation.js'
 import {guestDiscovery} from '../_lib/guestDiscovery.js'
 import { getHomeFeed, getShowroomCascadeDirectory, getShowroomCreatorHeader } from '../_lib/homeFeed.js'
+import { createHomePost, deleteHomePost, getHomePostById, listHomePosts } from '../_lib/homePosts.js'
 import { authorizedScreeningWorker, screenQueuedMedia } from '../_lib/showroomMediaScreening.js'
 import {
   SHOWROOM_SQL_CONTACT_PATTERN,
@@ -30,6 +31,8 @@ export default async function handler(req, res) {
       const session = getSessionUser(req)
       if (!session?.sub) return json(res, 401, { error: 'Sign in to report a listing.' })
       const body = await readBody(req)
+      if (body?.action === 'home_post_create') return json(res, 201, await createHomePost(session.sub, body))
+      if (body?.action === 'home_post_delete') return json(res, 200, await deleteHomePost(session.sub, body.post_id))
       if (body?.action === 'save_hat') return json(res,200,await saveTalentHat(session.sub,body))
       if (String(body?.action||'').startsWith('discovery_')) return json(res,200,await discoveryAction(session.sub,body))
       if (body?.action === 'gallery_sign') return json(res,200,await signGalleryUpload(session.sub,body))
@@ -85,6 +88,22 @@ export default async function handler(req, res) {
         cursor: url.searchParams.get('cursor') || null,
         limit: url.searchParams.get('limit') || 24,
       }))
+    }
+    if(url.searchParams.get('action')==='home_posts'){
+      return json(res,200,{
+        posts: await listHomePosts({
+          authorId: url.searchParams.get('author_id') || null,
+          creatorUsername: url.searchParams.get('username') || '',
+          search: url.searchParams.get('search') || '',
+          limit: url.searchParams.get('limit') || 30,
+          offset: url.searchParams.get('offset') || 0,
+        }),
+      })
+    }
+    if(url.searchParams.get('action')==='home_post'){
+      const post = await getHomePostById(url.searchParams.get('id'))
+      if (!post) return json(res, 404, { error: 'Home post not found.' })
+      return json(res, 200, { post })
     }
     if(url.searchParams.get('action')==='cascade_directory'){
       return json(res,200,await getShowroomCascadeDirectory({
@@ -264,6 +283,13 @@ export default async function handler(req, res) {
     }
 
     const gallery = cursor ? {posts:[],nextCursor:null} : await galleryFeed(session?.sub,url)
+    const homePosts = (!cursor && view !== 'top12' && !category)
+      ? await listHomePosts({
+          creatorUsername: creatorParam || '',
+          search,
+          limit: 12,
+        }).catch(() => [])
+      : []
     const vouchCounts=await associateVouchCounts([...hats.map(h=>h.user_id),...(gallery.posts||[]).map(p=>p.user_id)])
     const { rows: categories } = await query('SELECT id, name FROM categories ORDER BY name')
     return json(res, 200, {
@@ -280,6 +306,7 @@ export default async function handler(req, res) {
       categories,
       galleryPosts: (gallery.posts||[]).map(post=>({...post,associate_vouch_count:vouchCounts[post.user_id]||0})),
       galleryNextCursor: gallery.nextCursor,
+      homePosts,
       view,
       creatorProfile,
       nearbyAvailable: view !== 'near' || Boolean(nearLga),

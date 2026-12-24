@@ -264,6 +264,53 @@ export const api = {
     }
     return request(`/api/showroom?${params.toString()}`, { cache: 'no-store' })
   },
+  getHomePosts: (options = {}) => {
+    const params = new URLSearchParams({ action: 'home_posts' })
+    for (const key of ['username', 'author_id', 'search', 'limit', 'offset']) {
+      if (options[key] != null && options[key] !== '') {
+        params.set(key, String(options[key]))
+      }
+    }
+    return request(`/api/showroom?${params.toString()}`, { cache: 'no-store' })
+  },
+  getHomePost: (id) =>
+    request(`/api/showroom?action=home_post&id=${encodeURIComponent(id)}`, { cache: 'no-store' }),
+  createHomePost: (payload) =>
+    request('/api/showroom', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'home_post_create', ...payload }),
+    }),
+  deleteHomePost: (post_id) =>
+    request('/api/showroom', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'home_post_delete', post_id }),
+    }),
+  // Content Monetization & Product Commerce
+  getMonetizationConfig: () =>
+    request('/api/monetization?action=config', { cache: 'no-store' }),
+  getMonetizationDiscovery: ({ surface = 'showroom', search = '', limit = 8 } = {}) => {
+    const params = new URLSearchParams({ action: 'discovery', surface, limit: String(limit) })
+    if (search) params.set('search', search)
+    return request(`/api/monetization?${params.toString()}`, { cache: 'no-store' })
+  },
+  getMonetizationProduct: (id) =>
+    request(`/api/monetization?action=product&id=${encodeURIComponent(id)}`, { cache: 'no-store' }),
+  getMonetizationPlayback: (productId, episodeId = null) => {
+    const params = new URLSearchParams({ action: 'playback', product_id: productId })
+    if (episodeId) params.set('episode_id', episodeId)
+    return request(`/api/monetization?${params.toString()}`, { cache: 'no-store' })
+  },
+  getMonetizationDashboard: () =>
+    request('/api/monetization?action=creator_dashboard', { cache: 'no-store' }),
+  getMonetizationLibrary: () =>
+    request('/api/monetization?action=library', { cache: 'no-store' }),
+  getAdminMonetizationDashboard: () =>
+    request('/api/monetization?action=admin_dashboard', { cache: 'no-store' }),
+  monetizationAction: (payload) =>
+    request('/api/monetization', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   getShowroomCascade: (options = {}) => {
     const params = new URLSearchParams({ action: 'cascade_directory' })
     for (const key of ['search', 'cursor', 'limit']) {

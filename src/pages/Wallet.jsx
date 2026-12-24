@@ -238,6 +238,14 @@ export default function Wallet() {
             <ArrowLeftRight size={14}/> Transfer
           </button>
         </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/10 pt-3 text-[12px]">
+          <Link to="/monetization?tab=library" className="font-bold text-[#0A13E6] hover:underline">
+            Purchased Library →
+          </Link>
+          <Link to="/monetization?tab=earnings" className="font-semibold text-black/60 hover:text-black hover:underline">
+            Monetization Earnings
+          </Link>
+        </div>
         {!user.payoutReady && (
           <p className="text-[11px] text-black/40 font-medium flex items-center gap-1.5">
             <Landmark size={12} />

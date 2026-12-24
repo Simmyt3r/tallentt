@@ -5,6 +5,7 @@ export const WALLET_CREDIT_TYPES = Object.freeze([
   'live_stake_refund', 'live_prize', 'live_owner_share',
   'live_bet_payout', 'live_bet_refund', 'live_gift_earning', 'live_support_earning',
   'sponsor_payout', 'sponsor_refund',
+  'product_earning', 'product_refund', 'product_payout_release',
 ])
 
 const WALLET_CREDIT_SET = new Set(WALLET_CREDIT_TYPES)
@@ -45,6 +46,12 @@ export const WALLET_TYPE_LABELS = Object.freeze({
   sponsor_fund: 'Challenge sponsorship funded',
   sponsor_payout: 'Sponsored challenge payout',
   sponsor_refund: 'Sponsored challenge refund',
+  product_purchase: 'Premium content purchase',
+  product_subscription: 'Series subscription pass',
+  product_earning: 'Product sales earnings',
+  product_earning_reversal: 'Product refund reversal',
+  product_refund: 'Premium content refund',
+  product_payout_release: 'Held product earnings released',
 })
 
 export function walletTypeLabel(type, { escrowId = null } = {}) {

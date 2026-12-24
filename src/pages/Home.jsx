@@ -1,26 +1,30 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { Play, RefreshCw, X } from 'lucide-react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Play, RefreshCw, X, Layers } from 'lucide-react'
 import CompactPageHeader from '../components/CompactPageHeader.jsx'
 import HomeMediaViewer from '../components/HomeMediaViewer.jsx'
+import HomeVideoCover from '../components/HomeVideoCover.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { api } from '../lib/api.js'
 import { cldImage, cldVideo, cldVideoPoster } from '../lib/cloudinary.js'
 import { ENGAGEMENT_TYPES } from '../../shared/engagementTypes.js'
+import { HOME_VIDEO_PREVIEW_SECONDS } from '../../shared/homePost.js'
 
 // Preserve loaded Home gallery, active engagement filter and scroll position
 // when returning from picture/video viewing or a subscriber profile.
 let homeSnapshot = null
 
-function HomeCard({ item, onOpenMedia, onBeforeNavigate }) {
+function HomeCard({ item, onOpenMedia, onBeforeNavigate, videoActive = true }) {
   const navigate = useNavigate()
   const [imgFailed, setImgFailed] = useState(false)
-  const [hoverPlay, setHoverPlay] = useState(false)
   const username = String(item.username || '').replace(/^[@^]+/, '')
-  const hasMedia = Boolean(item.media?.url)
-  const isVideo = hasMedia && item.media.type === 'video'
+  const isHomePost = item.kind === 'home_post'
+  const coverMedia = (isHomePost ? item.niche_cover : item.media) || item.media
+  const hasMedia = Boolean(coverMedia?.url)
+  const isVideo = hasMedia && coverMedia.type === 'video'
+  const postMediaCount = isHomePost && Array.isArray(item.post_media) ? item.post_media.length : 0
 
-  const mediaUrl = hasMedia ? item.media.url : ''
+  const mediaUrl = hasMedia ? coverMedia.url : ''
   const thumbSrc = hasMedia
     ? isVideo
       ? cldVideoPoster(mediaUrl, { w: 560, h: 560 })
@@ -29,7 +33,7 @@ function HomeCard({ item, onOpenMedia, onBeforeNavigate }) {
   const previewVideoSrc = isVideo ? cldVideo(mediaUrl) || mediaUrl : ''
 
   const handleCardSurfaceClick = () => {
-    if (hasMedia && !imgFailed) {
+    if (isHomePost || (hasMedia && !imgFailed)) {
       onOpenMedia(item)
       return
     }
@@ -38,39 +42,36 @@ function HomeCard({ item, onOpenMedia, onBeforeNavigate }) {
   }
 
   return (
-    <article
-      className="group relative aspect-square overflow-hidden rounded-xl border border-black/10 bg-[#14192A]"
-      onMouseEnter={() => isVideo && setHoverPlay(true)}
-      onMouseLeave={() => isVideo && setHoverPlay(false)}
-    >
+    <article className="group relative aspect-square overflow-hidden rounded-xl border border-black/10 bg-[#14192A]">
       <button
         type="button"
         onClick={handleCardSurfaceClick}
         aria-label={
-          isVideo
-            ? `Play video from ${item.real_name}`
-            : hasMedia
-              ? `View photo from ${item.real_name}`
-              : `Open post from ${item.real_name}`
+          isHomePost
+            ? `Open ${item.display_niche_title || 'post'} by ${item.real_name}`
+            : isVideo
+              ? `Play video from ${item.real_name}`
+              : hasMedia
+                ? `View photo from ${item.real_name}`
+                : `Open post from ${item.real_name}`
         }
         className="block h-full w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0A13E6]"
       >
         {hasMedia && !imgFailed ? (
           <>
-            {isVideo && hoverPlay ? (
-              <video
+            {isVideo ? (
+              <HomeVideoCover
                 src={previewVideoSrc}
                 poster={thumbSrc || undefined}
-                autoPlay
-                muted
-                loop
-                playsInline
+                alt={item.display_niche_title || item.title || item.real_name}
+                previewSeconds={HOME_VIDEO_PREVIEW_SECONDS}
+                active={videoActive}
                 className="h-full w-full object-cover"
               />
             ) : thumbSrc ? (
               <img
                 src={thumbSrc}
-                alt={item.title || item.real_name}
+                alt={item.display_niche_title || item.title || item.real_name}
                 loading="lazy"
                 referrerPolicy="no-referrer"
                 onError={() => setImgFailed(true)}
@@ -78,7 +79,7 @@ function HomeCard({ item, onOpenMedia, onBeforeNavigate }) {
               />
             ) : (
               <div className="flex h-full w-full items-center justify-center bg-[#182042] p-3 text-center text-[12px] font-semibold text-white/85">
-                <span className="line-clamp-4">{item.title || item.real_name}</span>
+                <span className="line-clamp-4">{item.display_niche_title || item.title || item.real_name}</span>
               </div>
             )}
 
@@ -90,18 +91,32 @@ function HomeCard({ item, onOpenMedia, onBeforeNavigate }) {
                 <Play size={14} fill="currentColor" className="translate-x-[1px]" />
               </span>
             )}
+            {isHomePost && postMediaCount > 1 && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur-sm"
+              >
+                <Layers size={11} />
+                {postMediaCount}
+              </span>
+            )}
           </>
         ) : (
-          <div className="flex h-full w-full flex-col justify-center bg-gradient-to-br from-[#0A13E6] via-[#131C72] to-[#0B0F24] p-3.5 pb-14 text-white">
+          <div className="flex h-full w-full flex-col justify-center bg-gradient-to-br from-[#0A13E6] via-[#131C72] to-[#0B0F24] p-3.5 pb-16 text-white">
             <p className="line-clamp-4 text-[13px] font-semibold leading-snug text-white/95">
-              {item.body || item.title || item.real_name}
+              {item.display_niche_title || item.body || item.title || item.real_name}
             </p>
           </div>
         )}
       </button>
 
-      {/* Subscriber identity overlay: Real name (normal bold) + clickable italic Username */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-2.5 pb-2.5 pt-8">
+      {/* Subscriber & niche identity overlay: optional "Talented <Niche>", Real name (bold), clickable italic Username */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent px-2.5 pb-2.5 pt-9">
+        {isHomePost && item.display_niche_title && (
+          <p className="truncate text-[11px] font-bold leading-tight text-[#B5BDFF] drop-shadow-sm">
+            {item.display_niche_title}
+          </p>
+        )}
         <p className="truncate text-[13px] font-bold not-italic leading-tight text-white drop-shadow-sm">
           {item.real_name}
         </p>
@@ -124,6 +139,7 @@ function HomeCard({ item, onOpenMedia, onBeforeNavigate }) {
 
 export default function Home() {
   const { user } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [restored] = useState(() => {
     const saved = homeSnapshot
     const sameUser = (saved?.userId || null) === (user?.id || null)
@@ -143,6 +159,7 @@ export default function Home() {
 
   const loadMoreRef = useRef(null)
   const mountedRef = useRef(true)
+  const requestIdRef = useRef(0)
   const skipInitialFetchRef = useRef(Boolean(restored))
   const snapshotStateRef = useRef({})
   snapshotStateRef.current = {
@@ -183,24 +200,101 @@ export default function Home() {
     return () => clearTimeout(timer)
   }, [search])
 
-  // Fetch initial page whenever engagement filter or search changes.
+  // Prepend newly published Home posts immediately when created via Home's Create modal.
+  useEffect(() => {
+    const onHomePostCreated = (event) => {
+      const created = event?.detail
+      if (!created?.id) return
+      const matchesFilter = engagement === 'All' || engagement === 'Exhibition / Showcase'
+      if (matchesFilter && !serverSearch) {
+        setItems((prev) => {
+          const filtered = prev.filter((item) => item.id !== created.id)
+          const next = [created, ...filtered]
+          homeSnapshot = {
+            ...snapshotStateRef.current,
+            items: next,
+            scrollY: 0,
+          }
+          return next
+        })
+        window.scrollTo({ top: 0, behavior: 'instant' })
+      } else {
+        setEngagement('All')
+        setSearch('')
+        setServerSearch('')
+        setReloadTick((t) => t + 1)
+        window.scrollTo({ top: 0, behavior: 'instant' })
+      }
+    }
+    window.addEventListener('chombutar:home-post-created', onHomePostCreated)
+    return () => window.removeEventListener('chombutar:home-post-created', onHomePostCreated)
+  }, [engagement, serverSearch])
+
+  // Deep-link support for /home?post=<uuid>
+  const linkedPostId = searchParams.get('post')
+  useEffect(() => {
+    if (!linkedPostId) return undefined
+    const existing = items.find((item) => item.raw_id === linkedPostId || item.id === `home:${linkedPostId}`)
+    if (existing) {
+      setViewerItem(existing)
+      return undefined
+    }
+    let cancelled = false
+    api.getHomePost(linkedPostId)
+      .then((res) => {
+        if (!cancelled && res?.post) setViewerItem(res.post)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [linkedPostId, items])
+
+  const closeViewer = useCallback(() => {
+    setViewerItem(null)
+    if (searchParams.has('post')) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('post')
+      setSearchParams(next, { replace: true })
+    }
+  }, [searchParams, setSearchParams])
+
+  const handleDeleteHomePost = useCallback(async (post) => {
+    const rawId = post.raw_id || String(post.id || '').replace(/^home:/, '')
+    await api.deleteHomePost(rawId)
+    setItems((prev) => {
+      const next = prev.filter((item) => item.id !== post.id)
+      homeSnapshot = { ...snapshotStateRef.current, items: next }
+      return next
+    })
+  }, [])
+
+  // Fetch initial page whenever engagement filter or search changes (race-safe via requestIdRef).
   useEffect(() => {
     if (skipInitialFetchRef.current) {
       skipInitialFetchRef.current = false
       return undefined
     }
-    let cancelled = false
+    const reqId = ++requestIdRef.current
     setLoading(true)
+    setLoadingMore(false)
     setError('')
     api
       .getHomeFeed({ engagement, search: serverSearch, limit: 24 })
       .then((data) => {
-        if (cancelled || !mountedRef.current) return
-        setItems(data.items || [])
+        if (reqId !== requestIdRef.current || !mountedRef.current) return
+        const nextItems = data.items || []
+        const seen = new Set()
+        const deduped = nextItems.filter((it) => {
+          if (!it?.id || seen.has(it.id)) return false
+          seen.add(it.id)
+          return true
+        })
+        setItems(deduped)
         setNextCursor(data.nextCursor || null)
         homeSnapshot = {
           userId: user?.id || null,
-          items: data.items || [],
+          items: deduped,
           nextCursor: data.nextCursor || null,
           engagement,
           search,
@@ -209,23 +303,22 @@ export default function Home() {
         }
       })
       .catch((err) => {
-        if (!cancelled && mountedRef.current) {
+        if (reqId === requestIdRef.current && mountedRef.current) {
           setError(err?.message || 'Could not load Home discovery.')
         }
       })
       .finally(() => {
-        if (!cancelled && mountedRef.current) setLoading(false)
+        if (reqId === requestIdRef.current && mountedRef.current) setLoading(false)
       })
-    return () => {
-      cancelled = true
-    }
+    return undefined
   }, [engagement, serverSearch, reloadTick, user?.id])
 
   const loadMore = useCallback(async () => {
     if (!nextCursor || loading || loadingMore) return
-    setLoadingMore(true)
+    const reqId = requestIdRef.current
     const activeEngagement = engagement
     const activeSearch = serverSearch
+    setLoadingMore(true)
     try {
       const data = await api.getHomeFeed({
         engagement: activeEngagement,
@@ -233,20 +326,24 @@ export default function Home() {
         cursor: nextCursor,
         limit: 24,
       })
-      if (!mountedRef.current) return
+      // Drop late pagination responses if filter/search changed while in flight.
+      if (!mountedRef.current || reqId !== requestIdRef.current) return
       setItems((prev) => {
         const seen = new Set(prev.map((it) => it.id))
-        return [...prev, ...(data.items || []).filter((it) => !seen.has(it.id))]
+        const appended = (data.items || []).filter((it) => it?.id && !seen.has(it.id))
+        return appended.length ? [...prev, ...appended] : prev
       })
       setNextCursor(data.nextCursor || null)
     } catch (err) {
-      if (mountedRef.current) setError(err?.message || 'Could not load more posts.')
+      if (mountedRef.current && reqId === requestIdRef.current) {
+        setError(err?.message || 'Could not load more posts.')
+      }
     } finally {
-      if (mountedRef.current) setLoadingMore(false)
+      if (mountedRef.current && reqId === requestIdRef.current) setLoadingMore(false)
     }
   }, [nextCursor, loading, loadingMore, engagement, serverSearch])
 
-  // Infinite scroll on window.
+  // Continuous infinite scrolling on window.
   useEffect(() => {
     if (loading || loadingMore || !nextCursor) return undefined
     const node = loadMoreRef.current
@@ -254,7 +351,7 @@ export default function Home() {
 
     const checkNearBottom = () => {
       const rect = node.getBoundingClientRect()
-      if (rect.top <= window.innerHeight + 600) {
+      if (rect.top <= window.innerHeight + 650) {
         loadMore()
       }
     }
@@ -265,7 +362,7 @@ export default function Home() {
         (entries) => {
           if (entries.some((entry) => entry.isIntersecting)) checkNearBottom()
         },
-        { rootMargin: '600px 0px' },
+        { rootMargin: '650px 0px' },
       )
       observer.observe(node)
     }
@@ -279,6 +376,7 @@ export default function Home() {
   const selectEngagement = (next) => {
     if (next === engagement) return
     setEngagement(next)
+    setNextCursor(null)
     window.scrollTo({ top: 0, behavior: 'instant' })
   }
 
@@ -402,6 +500,7 @@ export default function Home() {
             <HomeCard
               key={item.id}
               item={item}
+              videoActive={!viewerItem}
               onOpenMedia={(selected) => {
                 saveSnapshot()
                 setViewerItem(selected)
@@ -427,7 +526,9 @@ export default function Home() {
       {viewerItem && (
         <HomeMediaViewer
           item={viewerItem}
-          onClose={() => setViewerItem(null)}
+          currentUserId={user?.id || null}
+          onDelete={handleDeleteHomePost}
+          onClose={closeViewer}
           onNavigateProfile={saveSnapshot}
         />
       )}

@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { Clapperboard, MoreVertical, Plus, Check } from 'lucide-react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Clapperboard, Layers, MoreVertical, Play, Plus, Check } from 'lucide-react'
 import CompactPageHeader from './CompactPageHeader.jsx'
 import { api } from '../lib/api'
 import { useAuth } from '../context/AuthContext'
@@ -15,8 +15,13 @@ import ShowroomLikersDialog from './ShowroomLikersDialog.jsx'
 import ShowroomReels from './ShowroomReels.jsx'
 import ShowroomReelsRail from './ShowroomReelsRail.jsx'
 import ShowroomCascade, { MiniShowroomHeader } from './ShowroomCascade.jsx'
+import HomeVideoCover from './HomeVideoCover.jsx'
+import HomeMediaViewer from './HomeMediaViewer.jsx'
+import { cldImage, cldVideo, cldVideoPoster } from '../lib/cloudinary.js'
+import { HOME_VIDEO_PREVIEW_SECONDS } from '../../shared/homePost.js'
 import { shareSignedWorkPassVideo } from '../lib/workPassVideoShare.js'
 import { canOfferShowroomAd, SHOWROOM_AD_POLICY } from '../../shared/showroomAdPolicy.js'
+import PremiumDiscoveryStrip from './PremiumDiscoveryStrip.jsx'
 
 const keyToId = (key) => {
   const idx = key.indexOf('~')
@@ -110,6 +115,8 @@ export default function Showroom() {
   // ── data ──────────────────────────────────────────────────────────────
   const [hatMap, setHatMap] = useState({})
   const [listIds, setListIds] = useState([])
+  const [homePosts, setHomePosts] = useState([])
+  const [activeHomePost, setActiveHomePost] = useState(null)
   const [creatorProfile, setCreatorProfile] = useState(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -143,8 +150,17 @@ export default function Showroom() {
     const openCreate = () => {
       if (user?.id) setShowAdd(true)
     }
+    const onHomePostCreated = (event) => {
+      const created = event?.detail
+      if (!created?.id) return
+      setHomePosts((prev) => [created, ...prev.filter((item) => item.id !== created.id)])
+    }
     window.addEventListener('chombutar:open-showroom-create', openCreate)
-    return () => window.removeEventListener('chombutar:open-showroom-create', openCreate)
+    window.addEventListener('chombutar:home-post-created', onHomePostCreated)
+    return () => {
+      window.removeEventListener('chombutar:open-showroom-create', openCreate)
+      window.removeEventListener('chombutar:home-post-created', onHomePostCreated)
+    }
   }, [user?.id])
 
   // ── ui ────────────────────────────────────────────────────────────────
@@ -228,6 +244,7 @@ export default function Showroom() {
     if (!append || data.galleryNextCursor !== undefined) setGalleryCursor(data.galleryNextCursor || null)
     setNearbyAvailable(data.nearbyAvailable !== false)
     if (data.categories) setCategories(data.categories)
+    if (!append && Array.isArray(data.homePosts)) setHomePosts(data.homePosts)
     if (!append && data.creatorProfile !== undefined) setCreatorProfile(data.creatorProfile || null)
   }, [])
 
@@ -867,7 +884,7 @@ export default function Showroom() {
         </button>
       </div>
     )
-  } else if (listIds.length === 0) {
+  } else if (listIds.length === 0 && homePosts.length === 0) {
     body = (
       <div className="-mx-4 sm:mx-0 bg-white px-6 py-16 text-center sm:rounded-2xl border-y border-x-0 sm:border border-black/15">
         <p className="text-black/45 text-[13px] font-medium">
@@ -1065,7 +1082,105 @@ export default function Showroom() {
         </div>
       )}
 
+      {!isCascadeDirectory && !loading && view!=='top12' && (
+        <PremiumDiscoveryStrip surface="showroom" search={serverSearch} />
+      )}
+
+      {!isCascadeDirectory && !loading && view!=='top12' && !category && homePosts.length > 0 && (
+        <section aria-label="Home talent showcases" className="space-y-2 px-1">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[13px] font-black tracking-tight text-black/80">Talented showcases</h2>
+            <Link to="/home" className="text-[11px] font-bold text-[#0A13E6] hover:underline">
+              See all on Home
+            </Link>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {homePosts.slice(0, 6).map((post) => {
+              const cover = post.niche_cover || post.media
+              const isVideo = cover?.type === 'video'
+              const mediaUrl = cover?.url || ''
+              const thumb = isVideo
+                ? cldVideoPoster(mediaUrl, { w: 420, h: 420 })
+                : cldImage(mediaUrl, { w: 420, h: 420, crop: 'fill' }) || mediaUrl
+              const videoSrc = isVideo ? cldVideo(mediaUrl) || mediaUrl : ''
+              const mediaCount = Array.isArray(post.post_media) ? post.post_media.length : 0
+              const uname = String(post.username || '').replace(/^[@^]+/, '')
+              return (
+                <article
+                  key={post.id}
+                  className="group relative aspect-square overflow-hidden rounded-xl border border-black/10 bg-[#14192A]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setActiveHomePost(post)}
+                    aria-label={`Open ${post.display_niche_title || 'showcase'} by ${post.real_name}`}
+                    className="block h-full w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0A13E6]"
+                  >
+                    {isVideo ? (
+                      <HomeVideoCover
+                        src={videoSrc}
+                        poster={thumb || undefined}
+                        alt={post.display_niche_title || post.real_name}
+                        previewSeconds={HOME_VIDEO_PREVIEW_SECONDS}
+                        active={!activeHomePost && !modalOpen && !reelsOpen}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : thumb ? (
+                      <img
+                        src={thumb}
+                        alt={post.display_niche_title || post.real_name}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                      />
+                    ) : null}
+                    {isVideo && (
+                      <span className="pointer-events-none absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-full bg-black/55 text-white">
+                        <Play size={12} fill="currentColor" className="translate-x-[1px]" />
+                      </span>
+                    )}
+                    {mediaCount > 1 && (
+                      <span className="pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-bold text-white">
+                        <Layers size={10} aria-hidden="true" />
+                        {mediaCount}
+                      </span>
+                    )}
+                  </button>
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent px-2.5 pb-2 pt-8">
+                    <p className="truncate text-[11px] font-bold text-[#B5BDFF]">
+                      {post.display_niche_title}
+                    </p>
+                    <p className="truncate text-[12px] font-bold text-white">{post.real_name}</p>
+                    {uname && (
+                      <Link
+                        to={`/profile/${encodeURIComponent(uname)}`}
+                        className="pointer-events-auto inline-block truncate text-[10.5px] italic text-white/90 hover:underline"
+                      >
+                        ^{uname}
+                      </Link>
+                    )}
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        </section>
+      )}
+
       {body}
+
+      {activeHomePost && (
+        <HomeMediaViewer
+          item={activeHomePost}
+          currentUserId={user?.id || null}
+          onDelete={async (post) => {
+            const rawId = post.raw_id || String(post.id || '').replace(/^home:/, '')
+            await api.deleteHomePost(rawId)
+            setHomePosts((prev) => prev.filter((item) => item.id !== post.id))
+            notify('Home post deleted.')
+          }}
+          onClose={() => setActiveHomePost(null)}
+        />
+      )}
 
       {!isCascadeDirectory && !loading && seq.length > 0 && (hasMoreApi || (!isMiniShowroom && filteredIds.length >= 2)) && (
         <div ref={loadMoreRef} className="py-3 text-center">

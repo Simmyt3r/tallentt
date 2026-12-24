@@ -3,6 +3,7 @@ import { ENGAGEMENT_TYPES, normalizeEngagementType } from '../../shared/engageme
 import { classifyVibeEngagement, normalizeHomeEngagementFilter } from '../../shared/engagementClassifier.js'
 import { HOME_RANKING_CONFIG, computeHomeRankScore } from '../../shared/homeRanking.js'
 import { SHOWROOM_SQL_CONTACT_PATTERN } from './showroomEligibility.js'
+import { ensureHomePostsTable, toPublicHomePost } from './homePosts.js'
 
 const DEFAULT_LIMIT = 24
 const MAX_LIMIT = 48
@@ -40,6 +41,7 @@ async function inspectSchema() {
       to_regclass('vibes_posts') IS NOT NULL AS has_vibes,
       to_regclass('account_paid_plans') IS NOT NULL AS has_paid_plans,
       to_regclass('hat_presentation') IS NOT NULL AS has_hat_presentation,
+      to_regclass('home_posts') IS NOT NULL AS has_home_posts,
       EXISTS (
         SELECT 1 FROM information_schema.columns
         WHERE table_name = 'vibes_posts' AND column_name = 'auto_engagement_type'
@@ -80,6 +82,7 @@ async function loadPaidUserSet(userIds, hasPaidPlans) {
 }
 
 export async function getHomeFeed({ userId = null, engagement = '', search = '', cursor = null, limit = DEFAULT_LIMIT } = {}) {
+  await ensureHomePostsTable()
   const schema = await inspectSchema()
   const viewer = await loadViewerContext(userId)
   const filterType = normalizeHomeEngagementFilter(engagement)
@@ -178,11 +181,33 @@ export async function getHomeFeed({ userId = null, engagement = '', search = '',
       : Promise.resolve([]),
   )
 
-  const [hatRows, galleryRows, vibeRows] = await Promise.all(queries)
+  // 4. Dedicated subscriber- and niche-prominent Home posts ("Talented <Niche>")
+  queries.push(
+    schema.has_home_posts
+      ? query(
+          `SELECT p.*, u.username, u.full_name, u.avatar_url,
+                  COALESCE(u.lga, '') AS lga, COALESCE(u.country, '') AS country,
+                  COALESCE((SELECT MAX(h.orbit_score) FROM hats h WHERE h.user_id = p.author_id AND h.active = true), 0)::int AS orbit_score
+           FROM home_posts p
+           JOIN users u ON u.id = p.author_id
+           WHERE p.deleted_at IS NULL
+           ORDER BY p.created_at DESC, p.id DESC
+           LIMIT $1`,
+          [poolLimit],
+        )
+          .then((res) => res.rows)
+          .catch((err) => {
+            console.error('homeFeed home_posts query error:', err.message)
+            return []
+          })
+      : Promise.resolve([]),
+  )
+
+  const [hatRows, galleryRows, vibeRows, homePostRows] = await Promise.all(queries)
 
   const allUserIds = [
     ...new Set(
-      [...hatRows, ...galleryRows, ...vibeRows]
+      [...hatRows, ...galleryRows, ...vibeRows, ...homePostRows.map((r) => ({ user_id: r.author_id }))]
         .map((row) => row.user_id)
         .filter((id) => id && UUID_RE.test(String(id))),
     ),
@@ -190,6 +215,14 @@ export async function getHomeFeed({ userId = null, engagement = '', search = '',
   const paidUsers = await loadPaidUserSet(allUserIds, schema.has_paid_plans)
 
   const combined = []
+
+  for (const hp of homePostRows) {
+    const publicItem = toPublicHomePost(hp)
+    combined.push({
+      ...publicItem,
+      paid_visibility: paidUsers.has(String(hp.author_id)),
+    })
+  }
 
   for (const h of hatRows) {
     const origin = h.feed_visible ? 'bentofield' : 'showroom'

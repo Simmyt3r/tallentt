@@ -15,6 +15,11 @@ import ActiveHatsSection from './ActiveHatsSection.jsx'
 import ProfileScore from './ProfileScore.jsx'
 import ProfileCompletenessCard from './ProfileCompletenessCard.jsx'
 import ProfileSkeleton from './ProfileSkeleton.jsx'
+import HomeVideoCover from '../HomeVideoCover.jsx'
+import HomeMediaViewer from '../HomeMediaViewer.jsx'
+import { Layers, Play } from 'lucide-react'
+import { cldImage, cldVideo, cldVideoPoster } from '../../lib/cloudinary.js'
+import { HOME_VIDEO_PREVIEW_SECONDS } from '../../../shared/homePost.js'
 
 const ABOUT_PREVIEW_LEN = 220
 
@@ -114,6 +119,7 @@ export default function ProfileView({
   orbit = null,
   performance = null,
   employment = null,
+  homePosts = [],
   onEditClick,
 }) {
   const {user:viewer}=useAuth()
@@ -121,6 +127,18 @@ export default function ProfileView({
   const [social, setSocial] = useState(null)
   const [searchParams, setSearchParams] = useSearchParams()
   const [shareStatus, setShareStatus] = useState('')
+  const [profileHomePosts, setProfileHomePosts] = useState(homePosts)
+  const [activeHomePost, setActiveHomePost] = useState(null)
+
+  useEffect(() => {
+    setProfileHomePosts(Array.isArray(homePosts) ? homePosts : [])
+  }, [homePosts])
+
+  const handleDeleteHomePost = async (post) => {
+    const rawId = post.raw_id || String(post.id || '').replace(/^home:/, '')
+    await api.deleteHomePost(rawId)
+    setProfileHomePosts((prev) => prev.filter((item) => item.id !== post.id))
+  }
   useEffect(() => {
     if(!profileUser?.username)return undefined
     let active=true
@@ -282,6 +300,78 @@ export default function ProfileView({
         {shareStatus && <p role="status" className="break-all text-xs text-blue-700">{shareStatus}</p>}
         {!isOwner&&['client','dual'].includes(viewer?.role)&&card.workModes.includes('Full-time')&&<Link className="inline-block rounded-xl bg-[#0A13E6] px-4 py-2 text-xs font-bold text-white" to={'/inbox?hire='+encodeURIComponent(profileUser.username)}>Hire full-time</Link>}
       </section>}
+      {profileHomePosts.length > 0 && (
+        <section aria-label="Home showcases" className="space-y-3">
+          <h2 className="text-[15px] font-bold tracking-tight">Home showcases</h2>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            {profileHomePosts.map((post) => {
+              const cover = post.niche_cover || post.media
+              const isVideo = cover?.type === 'video'
+              const mediaUrl = cover?.url || ''
+              const thumb = isVideo
+                ? cldVideoPoster(mediaUrl, { w: 480, h: 480 })
+                : cldImage(mediaUrl, { w: 480, h: 480, crop: 'fill' }) || mediaUrl
+              const videoSrc = isVideo ? cldVideo(mediaUrl) || mediaUrl : ''
+              const mediaCount = Array.isArray(post.post_media) ? post.post_media.length : 0
+              return (
+                <button
+                  key={post.id}
+                  type="button"
+                  onClick={() => setActiveHomePost(post)}
+                  aria-label={`Open ${post.display_niche_title || 'showcase'} by ${post.real_name}`}
+                  className="group relative aspect-square overflow-hidden rounded-xl border border-black/10 bg-[#14192A] text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0A13E6]"
+                >
+                  {isVideo ? (
+                    <HomeVideoCover
+                      src={videoSrc}
+                      poster={thumb || undefined}
+                      alt={post.display_niche_title || post.real_name}
+                      previewSeconds={HOME_VIDEO_PREVIEW_SECONDS}
+                      active={!activeHomePost}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : thumb ? (
+                    <img
+                      src={thumb}
+                      alt={post.display_niche_title || post.real_name}
+                      loading="lazy"
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                  ) : null}
+                  {isVideo && (
+                    <span className="pointer-events-none absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-full bg-black/55 text-white">
+                      <Play size={12} fill="currentColor" className="translate-x-[1px]" />
+                    </span>
+                  )}
+                  {mediaCount > 1 && (
+                    <span className="pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-bold text-white">
+                      <Layers size={10} aria-hidden="true" />
+                      {mediaCount}
+                    </span>
+                  )}
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent px-2.5 pb-2 pt-8">
+                    <p className="truncate text-[11px] font-bold text-[#B5BDFF]">
+                      {post.display_niche_title}
+                    </p>
+                    <p className="truncate text-[12px] font-bold text-white">
+                      {post.real_name}
+                    </p>
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+        </section>
+      )}
+
+      {activeHomePost && (
+        <HomeMediaViewer
+          item={activeHomePost}
+          currentUserId={viewer?.id || null}
+          onDelete={isOwner ? handleDeleteHomePost : null}
+          onClose={() => setActiveHomePost(null)}
+        />
+      )}
 
     </div>
   )

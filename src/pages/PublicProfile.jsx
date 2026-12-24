@@ -83,6 +83,7 @@ export default function PublicProfile() {
         orbit={profile?.orbit}
         performance={profile?.performance}
         employment={profile?.employment}
+        homePosts={profile?.homePosts || []}
         onEditClick={() => setEditing(true)}
       />
     </>

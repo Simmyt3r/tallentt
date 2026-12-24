@@ -5,62 +5,74 @@ import {
   Store,
   LayoutGrid,
   MessageSquareHeart,
-  PlusCircle,
-  Briefcase,
+  MessageCircle,
   Handshake,
   Wallet as WalletIcon,
   ArrowLeftRight,
   Scale,
-  Radio,
   Megaphone,
+  Crown,
   CircleHelp,
+  Settings,
+  CircleDollarSign,
 } from 'lucide-react'
 
-export const NAV_PRIMARY = [
-  { to: '/home', icon: House, label: 'Home' },
-  { to: '/explore', icon: Compass, label: 'Explore' },
-  { to: '/my-hats', icon: Briefcase, label: 'My Hats' },
-  { to: '/deals', icon: Handshake, label: 'My Deals' },
-  { to: '/live', icon: Radio, label: 'Live' },
-  { to: '/create', icon: PlusCircle, label: 'Create' },
-]
+export { resolveNavContext, canCreateInContext } from '../../shared/homePost.js'
 
 export const NAV_INTERFACES = [
   { to: '/showroom', icon: Store, label: 'Showroom' },
   { to: '/bento', icon: LayoutGrid, label: 'Bentofield' },
   { to: '/vibes', icon: MessageSquareHeart, label: 'Hits & Vibes' },
+  { to: '/monetization', icon: CircleDollarSign, label: 'Monetization' },
+  { to: '/advertise', icon: Megaphone, label: 'Advertise' },
+  { to: '/vault', icon: Crown, label: 'Vault & Ranking' },
+]
+
+export const NAV_HOME_LINKS = [
+  { to: '/home', icon: House, label: 'Home', end: true },
+  { to: '/explore', icon: Compass, label: 'Explore' },
+  { to: '/wallet', icon: WalletIcon, label: 'Wallet' },
+]
+
+export const NAV_WORKFLOW_LINKS = [
+  { to: '/inbox', icon: MessageCircle, label: 'Chats' },
+  { to: '/deals', icon: Handshake, label: 'Deals' },
+  { to: '/negotiations', icon: ArrowLeftRight, label: 'Negotiation Centre' },
+  { to: '/disputes', icon: Scale, label: 'Dispute Centre' },
 ]
 
 export const NAV_SECONDARY = [
-  { to: '/advertise', icon: Megaphone, label: 'Advertise' },
-  { to: '/negotiations', icon: ArrowLeftRight, label: 'Negotiation Center' },
-  { to: '/wallet', icon: WalletIcon, label: 'Wallet' },
-  { to: '/disputes', icon: Scale, label: 'Dispute Center' },
+  { to: '/settings', icon: Settings, label: 'Settings' },
   { to: '/help', icon: CircleHelp, label: 'Help & Guides' },
 ]
+
+// Backwards-compatible exports referenced by older utility modules if needed.
+export const NAV_PRIMARY = NAV_HOME_LINKS
 
 const TITLES = [
   { test: (p) => p === '/' || p === '/home', title: 'Home' },
   { test: (p) => p.startsWith('/explore'), title: 'Explore' },
   { test: (p) => p === '/bento', title: 'Bentofield' },
   { test: (p) => p.startsWith('/vibes'), title: 'Hits & Vibes' },
-  { test: (p) => p.startsWith('/inbox'), title: 'Inbox' },
+  { test: (p) => p.startsWith('/inbox'), title: 'Chats' },
   { test: (p) => p.startsWith('/chats'), title: 'Associates Chat' },
   { test: (p) => p.startsWith('/messages'), title: 'Bento Chat' },
-  { test: (p) => p.startsWith('/negotiations'), title: 'Negotiation Center' },
+  { test: (p) => p.startsWith('/negotiations'), title: 'Negotiation Centre' },
   { test: (p) => p.startsWith('/notifications'), title: 'Notifications' },
   { test: (p) => p.startsWith('/showroom'), title: 'Showroom' },
-  { test: (p) => p.startsWith('/deals'), title: 'My Deals' },
+  { test: (p) => p.startsWith('/deals'), title: 'Deals' },
   { test: (p) => p.startsWith('/my-hats'), title: 'My Hats' },
   { test: (p) => p.startsWith('/create'), title: 'Create' },
-  { test: (p) => p.startsWith('/my-applications'), title: 'My Deals' },
-  { test: (p) => p.startsWith('/my-bookings'), title: 'My Deals' },
+  { test: (p) => p.startsWith('/my-applications'), title: 'Deals' },
+  { test: (p) => p.startsWith('/my-bookings'), title: 'Deals' },
   { test: (p) => p.startsWith('/wallet'), title: 'Wallet' },
+  { test: (p) => p.startsWith('/monetization'), title: 'Monetization' },
+  { test: (p) => p.startsWith('/advertise'), title: 'Advertise' },
   { test: (p) => p.startsWith('/settings'), title: 'Settings' },
-  { test: (p) => p.startsWith('/disputes'), title: 'Dispute Center' },
+  { test: (p) => p.startsWith('/disputes'), title: 'Dispute Centre' },
   { test: (p) => p.startsWith('/live/competitions'), title: 'Stage Competitions' },
   { test: (p) => p.startsWith('/stage/games'), title: 'Stage Game Challenges' },
-  { test: (p) => p.startsWith('/vault'), title: 'My Vault & Hall of Fame' },
+  { test: (p) => p.startsWith('/vault'), title: 'Vault & Ranking' },
   { test: (p) => p.startsWith('/live'), title: 'Live Broadcast' },
   { test: (p) => p.startsWith('/admin'), title: 'Admin' },
   { test: (p) => p.startsWith('/talent/'), title: 'Talent Profile' },

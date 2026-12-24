@@ -7,6 +7,7 @@ import VibesLikersDialog from '../components/VibesLikersDialog.jsx'
 import VibesShareDialog from '../components/VibesShareDialog.jsx'
 import VibesReportDialog from '../components/VibesReportDialog.jsx'
 import CompactPageHeader from '../components/CompactPageHeader.jsx'
+import PremiumDiscoveryStrip from '../components/PremiumDiscoveryStrip.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { api, uploadVibePhoto } from '../lib/api.js'
 import { compressImageFile } from '../lib/media.js'
@@ -505,6 +506,7 @@ export default function Vibes() {
         </button>
       </div>
     </form>
+    {!specific && <PremiumDiscoveryStrip surface="vibes" search={serverSearch} />}
     {specific&&<Link to="/vibes" className="block text-[12px] font-bold text-[#0A13E6]">← Back to all Vibes</Link>}
     {(loading||(!specific&&!feedReady))&&<p role="status" className="py-10 text-center text-[13px] text-black/50">Loading the community feed…</p>}
     {error&&<div role="alert" className="bg-red-50 p-4 text-[12px] text-red-700">
