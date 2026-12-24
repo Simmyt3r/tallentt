@@ -167,7 +167,10 @@ export default function GuestDiscovery({mode='showroom'}){
     </div>
     {error&&<p role="alert" className="rounded-xl bg-red-50 p-3 text-[13px] text-red-700">{error}</p>}
     {loading?<p role="status" className="py-16 text-center text-black/50">Loading public posts…</p>
-      :(mode==='showroom'?mixedGuest.length===0:items.length===0)?<div className="rounded-2xl bg-white p-12 text-center text-[13px] text-black/55">No approved public posts match this search yet. Try a broader term or location.</div>
+      :(mode==='showroom'?mixedGuest.length===0:items.length===0)?<div className="rounded-2xl bg-white px-6 py-12 text-center space-y-3 border border-black/10">
+        <p className="text-[13.5px] font-medium text-black/60">{term||city?'No approved public posts match this search yet. Try a broader term or location.':`No public ${mode==='bento'?'Bento cards':mode==='vibes'?'Vibes posts':'Showroom showcases'} have been published yet.`}</p>
+        {!term&&!city&&<Link to="/auth?mode=signup" className="inline-flex min-h-10 items-center justify-center rounded-full bg-[#0A13E6] px-5 text-[12.5px] font-bold text-white hover:bg-black transition">Create an account to showcase</Link>}
+      </div>
       :mode==='vibes'?<div className="mx-auto grid max-w-[740px] gap-4">{items.map(post=><VibePreview key={post.id} post={post} onGate={setGate}/>)}</div>
       :mode==='showroom'?<div className="mx-auto grid max-w-[740px] gap-4" aria-label="Guest Showroom posts">
         {mixedGuest.map((entry,idx)=><div key={entry.kind+':'+entry.item.id} className="space-y-4">

@@ -886,16 +886,28 @@ export default function Showroom() {
     )
   } else if (listIds.length === 0 && homePosts.length === 0) {
     body = (
-      <div className="-mx-4 sm:mx-0 bg-white px-6 py-16 text-center sm:rounded-2xl border-y border-x-0 sm:border border-black/15">
-        <p className="text-black/45 text-[13px] font-medium">
+      <div className="-mx-4 sm:mx-0 bg-white px-6 py-14 text-center sm:rounded-2xl border-y border-x-0 sm:border border-black/15 space-y-3">
+        <p className="text-black/60 text-[13.5px] font-medium">
           {isMiniShowroom
             ? 'This subscriber has no eligible Showroom showcases in this filter yet.'
             : view === 'near' && !nearbyAvailable
               ? 'Add your LGA in Profile to discover talents near you.'
-              : 'No eligible Showroom posts in this view yet.'}
+              : 'No Showroom posts have been published in this view yet.'}
         </p>
+        {user?.id && !isMiniShowroom && (
+          <button
+            type="button"
+            onClick={() => setShowAdd(true)}
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#0A13E6] px-5 text-[12.5px] font-bold text-white border-[1.5px] border-black hover:bg-black transition"
+          >
+            <Plus size={15} aria-hidden="true" />
+            <span>Post to Showroom</span>
+          </button>
+        )}
       </div>
     )
+  } else if (listIds.length === 0 && homePosts.length > 0) {
+    body = null
   } else if (filteredIds.length === 0) {
     body = (
       <div className="-mx-4 sm:mx-0 bg-white px-6 py-16 text-center sm:rounded-2xl border-y border-x-0 sm:border border-black/15">
@@ -1020,8 +1032,8 @@ export default function Showroom() {
       )}
 
       {!isCascadeDirectory && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-          <nav className="ct-filter-tabs shrink-0 gap-3 border-b-0 px-0" aria-label="Showroom discovery views">
+        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-1">
+          <nav className="ct-filter-tabs min-w-0 flex-1 overflow-x-auto no-scrollbar gap-3 border-b-0 px-0" aria-label="Showroom discovery views">
             {[
               ['for_you', 'For You'],
               ['top12', '🏆 Top 12 · Gold+'],
@@ -1043,7 +1055,7 @@ export default function Showroom() {
               value={category}
               onChange={(event) => setCategory(event.target.value)}
               aria-label="Showroom category"
-              className="ct-filter-select max-w-[160px] text-[11px]"
+              className="ct-filter-select max-w-[140px] shrink-0 text-[11px]"
             >
               <option value="">All categories</option>
               {categories.map((option) => (
