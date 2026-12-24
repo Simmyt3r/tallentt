@@ -1,323 +1,118 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Pause, Play, ArrowUpRight } from 'lucide-react'
-import { api } from '../lib/api.js'
-import GuestActionGate from '../components/GuestActionGate.jsx'
-import { CountLabel, formatGuestPrice } from './GuestDiscovery.jsx'
+import { ArrowDown, ArrowRight, ArrowUpRight } from 'lucide-react'
+import AuthFormCard from '../components/AuthFormCard.jsx'
 import '../styles/guest.css'
 
-const MODES = ['showroom', 'bento', 'vibes']
-const PANEL_NAMES = ['Showroom', 'Bento Feed', 'Hits & Vibes']
-const CAPTIONS = [
-  'Showroom — One fine work at a time.',
-  'Bento Feed — Talent cards ranked by their latest Orbit.',
-  'Hits & Vibes — New public work from Talent you can KeepUp with.',
+const DISCOVERY_FEATURES = [
+  {
+    number: '01',
+    title: 'Showroom',
+    description:
+      'Discover original work one showcase at a time. Browse curated portfolios, reels, availability days, and transparent pricing before signing up.',
+    meta: 'Visual portfolios · Reels · Category filters',
+    to: '/showroom',
+    linkLabel: 'Browse Showroom',
+    surface: 'bg-white',
+    span: 'lg:col-span-7',
+  },
+  {
+    number: '02',
+    title: 'Bentofield',
+    description:
+      'Compare talents side by side in a ranked card gallery driven by verified activity, specialty categories, and real-world readiness.',
+    meta: 'Talent cards · Orbit ranking · Specialties',
+    to: '/bento',
+    linkLabel: 'Browse Bentofield',
+    surface: 'bg-[#F5F3EF]',
+    span: 'lg:col-span-5',
+  },
+  {
+    number: '03',
+    title: 'Hits & Vibes',
+    description:
+      'Follow fresh creative updates, behind-the-scenes progress, and open community conversations across every talent field.',
+    meta: 'Public updates · KeepUp · Discussions',
+    to: '/vibes',
+    linkLabel: 'Browse Hits & Vibes',
+    surface: 'bg-white',
+    span: 'lg:col-span-12',
+  },
 ]
 
-function ResilientMediaImage({ src, alt, fallbackLabel }) {
-  const [failed, setFailed] = useState(false)
-  if (!src || failed) {
-    return (
-      <div className="grid h-full w-full place-items-center bg-[#EFECE4] p-4 text-center">
-        <span className="text-[13px] font-medium text-[#4B5563]">{fallbackLabel}</span>
-      </div>
-    )
-  }
-  return (
-    <img
-      src={src}
-      alt={alt}
-      loading="lazy"
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
-      className="h-full w-full object-cover"
-    />
-  )
-}
-
-function IntroMedia({ item }) {
-  const media = item?.media?.find((m) => m?.url)
-  if (!media) {
-    return (
-      <div className="grid h-full w-full place-items-center bg-gradient-to-br from-[#EFECE4] to-[#E3E7F7] p-5 text-center">
-        <span className="text-[14px] font-semibold text-[#111827]/70">
-          {item ? 'Media preview unavailable' : 'Discover what Talent can do.'}
-        </span>
-      </div>
-    )
-  }
-  if (media.type === 'image') {
-    return (
-      <ResilientMediaImage
-        src={media.url}
-        alt={media.caption || item.hat_title || 'Talent work'}
-        fallbackLabel={item.hat_title || 'Talent work'}
-      />
-    )
-  }
-  if (media.type === 'video') {
-    return (
-      <video
-        className="h-full w-full bg-black object-contain"
-        controls
-        playsInline
-        preload="metadata"
-        src={media.url}
-      />
-    )
-  }
-  return (
-    <div className="grid h-full w-full place-items-center bg-[#111827] p-4 text-[14px] font-semibold text-white">
-      Listen to this Talent
-    </div>
-  )
-}
-
-function LandingPanel({ mode, data, loading, onKeepUp }) {
-  const hats = data.showroom || []
-  const bento = data.bento || []
-  const vibes = data.vibes || []
-
-  if (loading && !hats.length && !bento.length && !vibes.length) {
-    return (
-      <div className="grid h-full place-items-center rounded-[16px] bg-white/85 p-6 text-center text-[13px] font-medium text-[#4B5563]">
-        Loading live previews from ChombuTar…
-      </div>
-    )
-  }
-
-  if (mode === 'showroom') {
-    const item = hats[0]
-    return (
-      <div className="ct-showcase-card mx-auto flex h-full max-w-[660px] flex-col overflow-hidden rounded-[18px] bg-white">
-        <div className="h-[58%] overflow-hidden bg-[#EFECE4]">
-          <IntroMedia item={item} />
-        </div>
-        <div className="flex flex-1 flex-col justify-between p-4 sm:p-5">
-          {item ? (
-            <>
-              <div className="space-y-1">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="truncate text-[14px] font-bold text-[#111827]">
-                    {item.owner_full_name || item.username}
-                  </p>
-                  <span className="shrink-0 text-[12px] font-semibold text-[#0A13E6]">Trending</span>
-                </div>
-                <p className="truncate text-[14px] font-semibold text-[#374151]">
-                  {item.hat_title} · {item.category}
-                </p>
-                <p className="truncate text-[14px] font-extrabold tabular-nums text-[#111827]">
-                  {formatGuestPrice(item)}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-black/10 pt-2.5">
-                <div className="flex flex-wrap items-center gap-2.5 text-[12px] font-medium tabular-nums text-[#4B5563]">
-                  <CountLabel label="Orbit" value={item.orbit_score} />
-                  <span aria-hidden="true">·</span>
-                  <CountLabel label="KeepUp" value={item.keepup_count} />
-                </div>
-                <Link
-                  to={'/talent/' + encodeURIComponent(item.id)}
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[13px] font-bold text-[#0A13E6] hover:underline"
-                >
-                  View this Hat <ArrowUpRight size={14} aria-hidden="true" />
-                </Link>
-              </div>
-            </>
-          ) : (
-            <div className="my-auto">
-              <p className="text-[17px] font-bold text-[#111827]">A home for fine work</p>
-              <p className="mt-1.5 text-[13px] leading-relaxed text-[#4B5563]">
-                Approved Showroom media appears here when Talent publish.
-              </p>
-            </div>
-          )}
-        </div>
-      </div>
-    )
-  }
-
-  if (mode === 'bento') {
-    return (
-      <div className="ct-bento-grid mx-auto grid h-full max-w-[730px] grid-cols-1 gap-3 overflow-y-auto sm:grid-cols-2 sm:gap-4">
-        {bento.length ? (
-          bento.slice(0, 4).map((item, i) => (
-            <article key={item.id} className="ct-bento-card flex min-w-0 flex-col overflow-hidden rounded-[16px] bg-white">
-              <div className="h-[135px] shrink-0 overflow-hidden bg-[#EFECE4]">
-                <IntroMedia item={item} />
-              </div>
-              <div className="flex flex-1 flex-col justify-between p-3.5">
-                <div>
-                  <p className="text-[11px] font-semibold tabular-nums text-[#4B5563]">
-                    <span className="font-bold text-[#0A13E6]">#{i + 1}</span>
-                    <span aria-hidden="true"> · </span>
-                    <span>Orbit {item.orbit_score ?? '—'}</span>
-                    <span aria-hidden="true"> · </span>
-                    <CountLabel label="KeepUp" value={item.keepup_count} />
-                  </p>
-                  <Link
-                    to={'/profile/' + encodeURIComponent(item.username)}
-                    className="mt-1 block truncate text-[14px] font-bold text-[#111827] hover:text-[#0A13E6]"
-                  >
-                    {item.owner_full_name || item.username}
-                  </Link>
-                  <p className="truncate text-[12px] text-[#4B5563]">{item.hat_title}</p>
-                </div>
-                <div className="mt-2.5 flex items-center justify-between gap-2">
-                  <span className="truncate text-[12px] font-bold tabular-nums text-[#111827]">
-                    {formatGuestPrice(item)}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onKeepUp({
-                        intent: 'keepup',
-                        username: item.username,
-                        name: item.owner_full_name || item.username,
-                        hat: item.id,
-                      })
-                    }
-                    className="min-h-8 shrink-0 whitespace-nowrap rounded-full bg-[#E8B447] px-3 text-[11px] font-extrabold text-[#111827] transition-colors hover:bg-[#F1C86B]"
-                  >
-                    + KeepUp
-                  </button>
-                </div>
-              </div>
-            </article>
-          ))
-        ) : (
-          <div className="col-span-full grid h-full place-items-center rounded-[16px] border border-black/10 bg-white/90 p-7 text-center text-[13px] text-[#4B5563]">
-            Published Bento cards will appear here as Talent join.
-          </div>
-        )}
-      </div>
-    )
-  }
-
-  return (
-    <div className="ct-vibes-feed mx-auto h-full max-w-[660px] space-y-3 overflow-y-auto rounded-[18px] bg-white/95 p-3 sm:p-4">
-      {vibes.length ? (
-        vibes.slice(0, 3).map((post) => {
-          const media = (Array.isArray(post.media) ? post.media : [])
-            .filter((item) => item?.url && ['image', 'video'].includes(item.type))
-            .slice(0, 2)
-          return (
-            <article key={post.id} className="overflow-hidden rounded-[16px] border border-black/10 bg-white">
-              <div className="flex items-center justify-between gap-2 px-4 pt-3">
-                <Link
-                  to={'/profile/' + encodeURIComponent(post.username)}
-                  className="truncate text-[13px] font-bold text-[#0A13E6] hover:underline"
-                >
-                  {post.owner_full_name || post.username}
-                </Link>
-                <span className="shrink-0 text-[11px] tabular-nums text-[#4B5563]">
-                  {new Date(post.created_at).toLocaleDateString('en-NG')}
-                </span>
-              </div>
-              {media.length > 0 && (
-                <div className={'ct-landing-vibe-media mt-3 grid gap-1 ' + (media.length > 1 ? 'grid-cols-2' : 'grid-cols-1')}>
-                  {media.map((item, index) =>
-                    item.type === 'video' ? (
-                      <video
-                        key={index}
-                        className="h-full w-full bg-black object-contain"
-                        src={item.url}
-                        controls
-                        playsInline
-                        preload="metadata"
-                        aria-label={'Video by ' + (post.owner_full_name || post.username)}
-                      />
-                    ) : (
-                      <img
-                        key={index}
-                        className="h-full w-full object-cover"
-                        src={item.url}
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        alt={'Published image ' + (index + 1) + ' by ' + (post.owner_full_name || post.username)}
-                      />
-                    ),
-                  )}
-                </div>
-              )}
-              {post.body && (
-                <p className="mt-3 line-clamp-2 break-words px-4 text-[13px] leading-relaxed text-[#374151]">
-                  {post.body}
-                </p>
-              )}
-              <p className="px-4 pb-3 pt-2.5 text-[11px] font-medium tabular-nums text-[#4B5563]">
-                {post.likes ?? 0} likes · {post.comments ?? 0} comments
-              </p>
-            </article>
-          )
-        })
-      ) : (
-        <div className="grid h-full place-items-center rounded-[14px] border border-black/10 bg-white p-6 text-center text-[13px] text-[#4B5563]">
-          Public Talent updates will appear here when shared.
-        </div>
-      )}
-    </div>
-  )
-}
+const TRUST_FEATURES = [
+  {
+    number: '04',
+    title: 'Milestone Escrow',
+    description:
+      'Agreed deal amounts are secured in wallet escrow ahead of work. Funds release only at verified start and completion checkpoints, backed by structured dispute review when needed.',
+    meta: 'Funded upfront · Checkpoint release · Dispute protection',
+    surface: 'bg-[#F5F3EF]',
+    span: 'lg:col-span-6',
+  },
+  {
+    number: '05',
+    title: 'Verified Niche Pass',
+    description:
+      'Every completed engagement, credential, and peer endorsement builds portable, verifiable proof of talent credibility that travels directly with your profile.',
+    meta: 'Completed history · Peer endorsements · Verifiable proof',
+    surface: 'bg-white',
+    span: 'lg:col-span-6',
+  },
+]
 
 export default function Landing() {
-  const [active, setActive] = useState(0)
-  const [previous, setPrevious] = useState(null)
-  const [paused, setPaused] = useState(false)
-  const [loading, setLoading] = useState(true)
-  const [data, setData] = useState({ showroom: [], bento: [], vibes: [] })
-  const [gate, setGate] = useState(null)
-  const transition = useRef(null)
+  const [authModal, setAuthModal] = useState(null) // null | 'signup' | 'login'
+  const lastTriggerRef = useRef(null)
+  const overlayRef = useRef(null)
 
-  const move = useCallback((next) => {
-    setActive((now) => {
-      const target = (next + MODES.length) % MODES.length
-      if (now === target) return now
-      setPrevious(now)
-      return target
+  const openAuth = useCallback((mode) => {
+    lastTriggerRef.current = document.activeElement
+    setAuthModal(mode)
+  }, [])
+
+  const closeAuth = useCallback(() => {
+    setAuthModal(null)
+    requestAnimationFrame(() => {
+      if (lastTriggerRef.current && typeof lastTriggerRef.current.focus === 'function') {
+        lastTriggerRef.current.focus()
+      }
     })
   }, [])
 
-  useEffect(() => {
-    if (previous === null) return undefined
-    clearTimeout(transition.current)
-    transition.current = setTimeout(() => setPrevious(null), 550)
-    return () => clearTimeout(transition.current)
-  }, [previous, active])
+  const scrollToLearnMore = useCallback(() => {
+    const el = document.getElementById('learn-more')
+    if (!el) return
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' })
+  }, [])
 
   useEffect(() => {
-    if (paused) return undefined
-    const timer = setInterval(() => move(active + 1), 6000)
-    return () => clearInterval(timer)
-  }, [active, paused, move])
+    if (!authModal) return undefined
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
 
-  useEffect(() => {
-    let cancelled = false
-    Promise.allSettled(MODES.map((mode) => api.getGuestDiscovery({ mode }))).then((results) => {
-      if (cancelled) return
-      const values = {}
-      MODES.forEach((mode, i) => {
-        values[mode] =
-          results[i].status === 'fulfilled'
-            ? mode === 'vibes'
-              ? results[i].value.posts || []
-              : results[i].value.hats || []
-            : []
-      })
-      setData(values)
-      setLoading(false)
-    })
-    return () => {
-      cancelled = true
-      clearTimeout(transition.current)
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        closeAuth()
+      }
     }
-  }, [])
+    window.addEventListener('keydown', onKeyDown)
+    requestAnimationFrame(() => {
+      overlayRef.current?.focus({ preventScroll: true })
+    })
+
+    return () => {
+      document.body.style.overflow = prevOverflow
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [authModal, closeAuth])
 
   return (
     <div className="ct-landing min-h-screen">
-      {/* Top Bar: 3 zones — Wordmark | 4 single-line links | 1 action */}
-      <header className="ct-landing-topbar sticky top-0 z-30">
-        <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-8 px-4 sm:px-6">
+      {/* Top Bar: stays z-40 and fully unblocked even while the auth popup is open */}
+      <header className="ct-landing-topbar sticky top-0 z-40 h-16">
+        <div className="mx-auto flex h-full max-w-[1200px] items-center justify-between gap-8 px-4 sm:px-6">
           <Link to="/" aria-label="ChombuTar home" className="flex shrink-0 items-center gap-2.5 whitespace-nowrap">
             <img
               src="/logo.png"
@@ -340,7 +135,7 @@ export default function Landing() {
               to="/bento"
               className="shrink-0 whitespace-nowrap text-[14px] font-medium text-[#374151] underline-offset-4 transition-colors hover:text-[#0A13E6] hover:underline"
             >
-              Bento Feed
+              Bentofield
             </Link>
             <Link
               to="/vibes"
@@ -348,244 +143,170 @@ export default function Landing() {
             >
               Hits &amp; Vibes
             </Link>
-            <a
-              href="#how-it-works"
+            <button
+              type="button"
+              onClick={scrollToLearnMore}
               className="shrink-0 whitespace-nowrap text-[14px] font-medium text-[#374151] underline-offset-4 transition-colors hover:text-[#0A13E6] hover:underline"
             >
-              How It Works
-            </a>
+              Learn more
+            </button>
           </nav>
 
           <div className="flex shrink-0 items-center">
-            <Link
-              to="/auth"
+            <button
+              type="button"
+              onClick={() => openAuth('login')}
               className="inline-flex min-h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-full border border-[#0A13E6]/25 bg-white px-5 py-2 text-[13px] font-bold text-[#0A13E6] transition-colors hover:border-[#0A13E6] hover:bg-[#0A13E6] hover:text-white"
             >
-              Sign In
-            </Link>
+              Sign in
+            </button>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1200px] px-4 pb-20 pt-10 sm:px-6 lg:pt-14">
-        {/* Hero Split: Proposition on Left + Live Database Discovery Stage on Right */}
+      <main className="mx-auto max-w-[1200px] px-4 sm:px-6">
+        {/* Centered Single-Column Welcome Hero */}
         <section
-          aria-label="What Chombotar is"
-          className="grid grid-cols-1 items-stretch gap-8 lg:grid-cols-12 lg:gap-10"
+          aria-label="Welcome to Chombutar"
+          className="flex min-h-[calc(100svh-4rem)] flex-col items-center justify-center py-16 text-center sm:py-24"
         >
-          <div className="flex flex-col justify-center lg:col-span-5">
-            <p className="ct-hero-eyebrow">Across Nigeria · Talent &amp; Escrow Marketplace</p>
-            <h1 className="ct-hero-title mt-3">
-              What is <span>Chombotar?</span>
+          <div className="mx-auto max-w-[780px] space-y-6">
+            <h1 className="ct-welcome-headline">
+              Welcome to Chombutar - a platform where talents meet opportunities, potentials become reality, and endless possibilities come to life.
             </h1>
-            <p className="ct-hero-copy mt-5 max-w-[46ch]">
-              A platform where Talents are showcased, discovered, kept up with, sponsored, hired and collaborated with — backed by milestone escrow protection and verified Work Pass records.
-            </p>
-
-            <div className="mt-8 flex flex-wrap items-center gap-4">
-              <Link
-                to="/showroom"
-                className="ct-enter-button inline-flex min-h-[52px] shrink-0 items-center justify-center gap-2.5 whitespace-nowrap rounded-full px-7 text-[15px] font-bold"
-              >
-                Enter Showroom <ArrowRight size={18} aria-hidden="true" />
-              </Link>
-              <Link
-                to="/auth?mode=signup"
-                className="ct-auth-link inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap px-2 text-[14px] font-bold underline"
-              >
-                Sign Up / Log In
-              </Link>
-            </div>
-
-            <p className="mt-6 text-[13px] font-medium text-[#4B5563]">
-              Public moderated previews
-              <span aria-hidden="true"> · </span>
-              Two-stage QR escrow
-              <span aria-hidden="true"> · </span>
-              Verified Work Pass
+            <p className="ct-hero-copy mx-auto max-w-[66ch]">
+              You can showcase, discover, sponsor, and hire exceptional talents and skills across every field. Connect with opportunities, unlock potentials, and turn abilities into value and lots more—all within a trusted ecosystem secured by milestone-based escrow protection and Verified Niche Pass.
             </p>
           </div>
 
-          {/* Live Database Stage */}
-          <div className="lg:col-span-7">
-            <div className="ct-landing-stage-shell flex h-full flex-col overflow-hidden rounded-[24px] p-4 sm:p-5">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                <div
-                  role="tablist"
-                  aria-label="Discovery feed modes"
-                  className="inline-flex items-center gap-1 rounded-full border border-black/10 bg-[#F5F3EF] p-1"
-                >
-                  {MODES.map((mode, i) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      aria-label={'Show ' + PANEL_NAMES[i]}
-                      aria-pressed={active === i}
-                      onClick={() => move(i)}
-                      className={
-                        'min-h-9 shrink-0 whitespace-nowrap rounded-full px-3 text-[12px] font-bold transition-colors ' +
-                        (active === i
-                          ? 'bg-[#0A13E6] text-white'
-                          : 'text-[#374151] hover:text-[#111827]')
-                      }
-                    >
-                      {PANEL_NAMES[i]}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <span className="ct-stage-index mr-1.5">0{active + 1} / 03</span>
-                  <button
-                    type="button"
-                    aria-label="Previous panel"
-                    className="ct-guest-stage-control"
-                    onClick={() => move(active - 1)}
-                  >
-                    <ArrowLeft size={16} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={paused ? 'Play panels' : 'Pause panels'}
-                    aria-pressed={paused}
-                    className="ct-guest-stage-control"
-                    onClick={() => setPaused((p) => !p)}
-                  >
-                    {paused ? <Play size={15} aria-hidden="true" /> : <Pause size={15} aria-hidden="true" />}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Next panel"
-                    className="ct-guest-stage-control"
-                    onClick={() => move(active + 1)}
-                  >
-                    <ArrowRight size={16} aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="ct-guest-stage relative h-[410px] overflow-hidden p-3 sm:h-[440px] sm:p-4" aria-live="off">
-                {previous !== null && (
-                  <div key={'old-' + previous} aria-hidden="true" className="ct-guest-slide ct-guest-slide-out p-3 sm:p-4">
-                    <LandingPanel mode={MODES[previous]} data={data} loading={loading} onKeepUp={setGate} />
-                  </div>
-                )}
-                <div key={'new-' + active} className={'ct-guest-slide p-3 sm:p-4 ' + (previous !== null ? 'ct-guest-slide-in' : '')}>
-                  <LandingPanel mode={MODES[active]} data={data} loading={loading} onKeepUp={setGate} />
-                </div>
-              </div>
-
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1">
-                <p className="ct-panel-caption text-[12px] font-medium">{CAPTIONS[active]}</p>
-                <Link
-                  to={active === 0 ? '/showroom' : active === 1 ? '/bento' : '/vibes'}
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[12px] font-bold text-[#0A13E6] hover:underline"
-                >
-                  Open full view <ArrowUpRight size={14} aria-hidden="true" />
-                </Link>
-              </div>
-            </div>
+          <div className="mt-10 flex w-full max-w-[720px] flex-col items-stretch justify-center gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-3.5">
+            <button
+              type="button"
+              onClick={() => openAuth('signup')}
+              className="ct-enter-button inline-flex min-h-[50px] shrink-0 items-center justify-center whitespace-nowrap rounded-full px-8 text-[15px] font-bold"
+            >
+              Sign up
+            </button>
+            <button
+              type="button"
+              onClick={() => openAuth('login')}
+              className="inline-flex min-h-[50px] shrink-0 items-center justify-center whitespace-nowrap rounded-full border border-black/20 bg-white px-8 text-[15px] font-bold text-[#111827] transition-colors hover:border-[#0A13E6] hover:text-[#0A13E6]"
+            >
+              Sign in
+            </button>
+            <Link
+              to="/showroom"
+              className="inline-flex min-h-[50px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-[#111827] px-7 text-[15px] font-bold text-white transition-colors hover:bg-[#0A13E6]"
+            >
+              Explore as a guest
+              <ArrowRight size={17} aria-hidden="true" />
+            </Link>
           </div>
+
+          <button
+            type="button"
+            onClick={scrollToLearnMore}
+            className="mt-6 inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap px-3 text-[14px] font-semibold text-[#0A13E6] underline underline-offset-4 transition-colors hover:text-[#080fb8]"
+          >
+            Learn more
+            <ArrowDown size={15} aria-hidden="true" />
+          </button>
         </section>
 
-        {/* Asymmetric Capabilities Bento (No static/fake media) */}
-        <section id="how-it-works" aria-label="How ChombuTar works" className="mt-16 border-t border-black/10 pt-12 lg:mt-20 lg:pt-14">
-          <div className="max-w-[640px]">
-            <p className="text-[13px] font-semibold text-[#0A13E6]">Built for real work</p>
-            <h2 className="mt-2 text-[26px] font-extrabold tracking-tight text-[#111827] sm:text-[34px]" style={{ textWrap: 'balance' }}>
-              Discovery, escrow protection, and portable proof in one place
+        {/* Bottom Selected Platform Features (#learn-more) */}
+        <section
+          id="learn-more"
+          aria-label="Key platform features"
+          className="scroll-mt-20 border-t border-black/10 py-16 lg:py-20"
+        >
+          <div className="space-y-2">
+            <h2 className="text-[24px] font-extrabold tracking-tight text-[#111827] sm:text-[30px]" style={{ textWrap: 'balance' }}>
+              Core interfaces
             </h2>
+            <p className="max-w-[60ch] text-[15px] leading-relaxed text-[#4B5563]">
+              Three focused environments to discover work, compare talent, and stay connected with creators.
+            </p>
           </div>
 
           <div className="mt-8 grid grid-cols-1 gap-5 lg:grid-cols-12">
-            <article className="flex flex-col justify-between rounded-[20px] border border-black/10 bg-white p-6 sm:p-7 lg:col-span-7">
-              <div>
-                <h3 className="text-[19px] font-bold tracking-tight text-[#111827]">
-                  01. Showroom &amp; Bento Discovery
-                </h3>
-                <p className="mt-2.5 max-w-[54ch] text-[14px] leading-relaxed text-[#4B5563]">
-                  Talent publish Hats with verified portfolio media, availability days, and clear fixed or negotiable pricing. Clients browse Showroom and Bento rankings freely before creating an account.
-                </p>
-              </div>
-              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-black/10 pt-4">
-                <span className="text-[13px] font-medium text-[#4B5563]">Showroom reels · Bento cards · Category filters</span>
-                <Link
-                  to="/bento"
-                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[13px] font-bold text-[#0A13E6] hover:underline"
-                >
-                  Browse Bento cards <ArrowUpRight size={15} aria-hidden="true" />
-                </Link>
-              </div>
-            </article>
-
-            <article className="flex flex-col justify-between rounded-[20px] border border-black/10 bg-[#F5F3EF] p-6 sm:p-7 lg:col-span-5">
-              <div>
-                <h3 className="text-[19px] font-bold tracking-tight text-[#111827]">
-                  02. Two-Stage QR &amp; Milestone Escrow
-                </h3>
-                <p className="mt-2.5 text-[14px] leading-relaxed text-[#4B5563]">
-                  Agreed deal amounts are funded into an NGN wallet escrow before work begins. Releases follow verified start and delivery checkpoints, with structured dispute review when needed.
-                </p>
-              </div>
-              <p className="mt-6 border-t border-black/10 pt-4 text-[13px] font-medium text-[#111827]">
-                Negotiation thread · Deal agreement · Checkpoint release
-              </p>
-            </article>
-
-            <article className="flex flex-col justify-between rounded-[20px] border border-black/10 bg-[#F5F3EF] p-6 sm:p-7 lg:col-span-5">
-              <div>
-                <h3 className="text-[19px] font-bold tracking-tight text-[#111827]">
-                  03. Work Pass &amp; Orbit Reputation
-                </h3>
-                <p className="mt-2.5 text-[14px] leading-relaxed text-[#4B5563]">
-                  Every completed booking, salary confirmation, and peer endorsement strengthens a verifiable Work Pass and Orbit score that travels with your profile.
-                </p>
-              </div>
-              <p className="mt-6 border-t border-black/10 pt-4 text-[13px] font-medium text-[#111827]">
-                Verified credentials · Associate vouches · Printable QR pass
-              </p>
-            </article>
-
-            <article className="flex flex-col justify-between rounded-[20px] border border-black/10 bg-white p-6 sm:p-7 lg:col-span-7">
-              <div>
-                <h3 className="text-[19px] font-bold tracking-tight text-[#111827]">
-                  04. Hits, Vibes &amp; Live Stage
-                </h3>
-                <p className="mt-2.5 max-w-[54ch] text-[14px] leading-relaxed text-[#4B5563]">
-                  Share studio progress on Hits &amp; Vibes, build a following with KeepUp, and perform in Live Stage rooms and competitions with direct audience support.
-                </p>
-              </div>
-              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-black/10 pt-4">
-                <span className="text-[13px] font-medium text-[#4B5563]">KeepUp updates · Live Stage · Audience gifts</span>
-                <Link
-                  to="/vibes"
-                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[13px] font-bold text-[#0A13E6] hover:underline"
-                >
-                  Explore Hits &amp; Vibes <ArrowUpRight size={15} aria-hidden="true" />
-                </Link>
-              </div>
-            </article>
+            {DISCOVERY_FEATURES.map((item) => (
+              <article
+                key={item.title}
+                className={`flex flex-col justify-between rounded-[20px] border border-black/10 p-6 sm:p-7 ${item.surface} ${item.span}`}
+              >
+                <div>
+                  <h3 className="text-[19px] font-bold tracking-tight text-[#111827]">
+                    {item.number}. {item.title}
+                  </h3>
+                  <p className="mt-2.5 max-w-[60ch] text-[14.5px] leading-relaxed text-[#4B5563]">
+                    {item.description}
+                  </p>
+                </div>
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-black/10 pt-4">
+                  <span className="text-[13px] font-medium text-[#4B5563]">{item.meta}</span>
+                  <Link
+                    to={item.to}
+                    className="inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap text-[13.5px] font-bold text-[#0A13E6] hover:underline"
+                  >
+                    {item.linkLabel}
+                    <ArrowUpRight size={15} aria-hidden="true" />
+                  </Link>
+                </div>
+              </article>
+            ))}
           </div>
-        </section>
 
-        {/* Final Conversion Block */}
-        <section aria-label="Get started" className="mt-16 rounded-[24px] border border-[#0A13E6]/15 bg-white px-6 py-12 text-center sm:px-12 lg:mt-20">
-          <p className="text-[13px] font-semibold text-[#0A13E6]">Your next discovery starts here</p>
-          <h2 className="mx-auto mt-2 max-w-[20ch] text-[28px] font-extrabold tracking-tight text-[#111827] sm:text-[36px]" style={{ textWrap: 'balance' }}>
-            Explore freely. Sign up only when you are ready to connect.
-          </h2>
-          <div className="mt-7 flex flex-wrap items-center justify-center gap-4">
+          <div className="mt-14 space-y-2">
+            <h2 className="text-[24px] font-extrabold tracking-tight text-[#111827] sm:text-[30px]" style={{ textWrap: 'balance' }}>
+              Trust &amp; verification
+            </h2>
+            <p className="max-w-[60ch] text-[15px] leading-relaxed text-[#4B5563]">
+              Built-in safeguards protecting payments, agreed deliverables, and credible talent records.
+            </p>
+          </div>
+
+          <div className="mt-8 grid grid-cols-1 gap-5 lg:grid-cols-12">
+            {TRUST_FEATURES.map((item) => (
+              <article
+                key={item.title}
+                className={`flex flex-col justify-between rounded-[20px] border border-black/10 p-6 sm:p-7 ${item.surface} ${item.span}`}
+              >
+                <div>
+                  <h3 className="text-[19px] font-bold tracking-tight text-[#111827]">
+                    {item.number}. {item.title}
+                  </h3>
+                  <p className="mt-2.5 max-w-[58ch] text-[14.5px] leading-relaxed text-[#4B5563]">
+                    {item.description}
+                  </p>
+                </div>
+                <p className="mt-6 border-t border-black/10 pt-4 text-[13px] font-medium text-[#111827]">
+                  {item.meta}
+                </p>
+              </article>
+            ))}
+          </div>
+
+          <div className="mt-12 flex flex-wrap items-center justify-center gap-3 pt-4">
+            <button
+              type="button"
+              onClick={() => openAuth('signup')}
+              className="ct-enter-button inline-flex min-h-[48px] shrink-0 items-center justify-center whitespace-nowrap rounded-full px-7 text-[14.5px] font-bold"
+            >
+              Sign up
+            </button>
+            <button
+              type="button"
+              onClick={() => openAuth('login')}
+              className="inline-flex min-h-[48px] shrink-0 items-center justify-center whitespace-nowrap rounded-full border border-black/20 bg-white px-7 text-[14.5px] font-bold text-[#111827] transition-colors hover:border-[#0A13E6] hover:text-[#0A13E6]"
+            >
+              Sign in
+            </button>
             <Link
               to="/showroom"
-              className="ct-enter-button inline-flex min-h-[54px] shrink-0 items-center justify-center gap-2.5 whitespace-nowrap rounded-full px-8 text-[16px] font-bold"
+              className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-[#111827] px-6 text-[14.5px] font-bold text-white transition-colors hover:bg-[#0A13E6]"
             >
-              Browse Public Showroom <ArrowRight size={19} aria-hidden="true" />
-            </Link>
-            <Link
-              to="/auth?mode=signup"
-              className="ct-auth-link inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap px-3 text-[14px] font-bold underline"
-            >
-              Sign Up / Log In
+              Explore as a guest
+              <ArrowRight size={16} aria-hidden="true" />
             </Link>
           </div>
         </section>
@@ -599,23 +320,25 @@ export default function Landing() {
               Chombu<span className="text-[#0A13E6]">Tar</span>
             </Link>
             <p className="mt-2 text-[13px] leading-relaxed text-[#4B5563]">
-              Own your spotlight. Talent discovery, milestone escrow, and verifiable Work Pass records across Nigeria.
+              Own your spotlight. Talent discovery, milestone escrow, and Verified Niche Pass.
             </p>
           </div>
 
           <div className="flex flex-col gap-2 text-[13px] font-medium text-[#374151]">
             <span className="font-bold text-[#111827]">Explore</span>
             <Link to="/showroom" className="w-fit hover:text-[#0A13E6] hover:underline">Showroom</Link>
-            <Link to="/bento" className="w-fit hover:text-[#0A13E6] hover:underline">Bento Feed</Link>
+            <Link to="/bento" className="w-fit hover:text-[#0A13E6] hover:underline">Bentofield</Link>
             <Link to="/vibes" className="w-fit hover:text-[#0A13E6] hover:underline">Hits &amp; Vibes</Link>
-            <Link to="/auth?mode=signup" className="w-fit hover:text-[#0A13E6] hover:underline">Create Account</Link>
+            <button type="button" onClick={() => openAuth('signup')} className="w-fit text-left hover:text-[#0A13E6] hover:underline">
+              Create account
+            </button>
           </div>
 
           <div className="flex flex-col justify-between gap-3 text-[13px] text-[#4B5563]">
             <div>
               <span className="font-bold text-[#111827]">Marketplace Protection</span>
               <p className="mt-2 leading-relaxed">
-                Public previews never modify Orbit or move funds. Payments and bookings require an authenticated account.
+                Public previews remain read-only. Payments, bookings, and account actions require signing in.
               </p>
             </div>
             <p className="text-[12px] text-[#6B7280]">© 2026 ChombuTar</p>
@@ -623,7 +346,25 @@ export default function Landing() {
         </div>
       </footer>
 
-      <GuestActionGate intent={gate} onClose={() => setGate(null)} />
+      {/* In-Page Auth Overlay: covers & blocks everything strictly below the sticky top bar (top-16) */}
+      {authModal && (
+        <div
+          ref={overlayRef}
+          tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-label={authModal === 'signup' ? 'Sign up to ChombuTar' : 'Sign in to ChombuTar'}
+          onClick={closeAuth}
+          className="ct-auth-overlay fixed inset-x-0 bottom-0 top-16 z-30 flex items-start justify-center overflow-y-auto bg-black/50 p-4 backdrop-blur-[2px] sm:p-6"
+        >
+          <div
+            className="ct-auth-overlay-panel my-auto w-full max-w-[448px]"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <AuthFormCard embedded initialMode={authModal} onClose={closeAuth} />
+          </div>
+        </div>
+      )}
     </div>
   )
 }
