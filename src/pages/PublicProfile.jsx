@@ -15,6 +15,8 @@ export default function PublicProfile() {
   const [profile, setProfile] = useState(null)
   const [editing, setEditing] = useState(false)
 
+  const [reloadTick, setReloadTick] = useState(0)
+
   const isOwnUsername = !!user && user.username?.toLowerCase() === username?.toLowerCase()
 
   useEffect(() => {
@@ -40,7 +42,7 @@ export default function PublicProfile() {
     return () => {
       cancelled = true
     }
-  }, [username])
+  }, [username, reloadTick])
 
   if (status === 'ready' && isOwnUsername && editing) {
     return (
@@ -84,6 +86,8 @@ export default function PublicProfile() {
         performance={profile?.performance}
         employment={profile?.employment}
         homePosts={profile?.homePosts || []}
+        niches={profile?.niches || []}
+        onNichesUpdated={() => setReloadTick((t) => t + 1)}
         onEditClick={() => setEditing(true)}
       />
     </>

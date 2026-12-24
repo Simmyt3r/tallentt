@@ -18,8 +18,9 @@ export default function HomeMediaViewer({
   currentUserId = null,
   onDelete = null,
 }) {
+  const isSubscriberCard = Boolean(item && item.kind === 'subscriber_card')
   const isHomePost = Boolean(
-    item && (item.kind === 'home_post' || (Array.isArray(item.post_media) && item.post_media.length > 0)),
+    !isSubscriberCard && item && (item.kind === 'home_post' || (Array.isArray(item.post_media) && item.post_media.length > 0)),
   )
 
   const slides = useMemo(() => {
@@ -66,13 +67,21 @@ export default function HomeMediaViewer({
   const activeMedia = slides[Math.min(activeIndex, slides.length - 1)]
   const isVideo = activeMedia.type === 'video'
   const username = String(item.username || '').replace(/^[@^]+/, '')
+  const realName = item.display_name || item.real_name || ''
+  const profilePath = item.profile_path || (username ? `/profile/${encodeURIComponent(username)}` : '')
   const imageSrc = cldImage(activeMedia.url, { w: 1400, h: 1400, crop: 'limit' }) || activeMedia.url
   const videoSrc = cldVideo(activeMedia.url) || activeMedia.url
-  const posterSrc = isVideo ? cldVideoPoster(activeMedia.url) : undefined
-  const nicheHeading = item.display_niche_title || (isHomePost ? item.title : '')
+  const posterSrc = isVideo ? (activeMedia.poster_url || cldVideoPoster(activeMedia.url)) : undefined
+  const nicheHeading = isSubscriberCard
+    ? (item.identity === 'talent' ? item.trending_niche?.display_title || '' : '')
+    : (item.display_niche_title || (isHomePost ? item.title : ''))
+  const identityLabel = isSubscriberCard
+    ? (item.identity === 'client' ? 'Client' : item.identity === 'guest' ? 'Guest' : '')
+    : ''
   const canDelete = Boolean(isHomePost && onDelete && currentUserId && item.user_id === currentUserId)
-  const captionText = isHomePost ? item.caption || '' : item.title || item.body || ''
-  const showOpenPostLink = Boolean(!isHomePost && item.detail_path)
+  const captionText = isSubscriberCard ? '' : (isHomePost ? item.caption || '' : item.title || item.body || '')
+  const showOpenPostLink = Boolean(!isHomePost && !isSubscriberCard && item.detail_path)
+  const showViewProfileLink = Boolean(isSubscriberCard && profilePath)
 
   const handleDelete = async () => {
     if (!canDelete || deleting) return
@@ -92,7 +101,7 @@ export default function HomeMediaViewer({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={nicheHeading ? `${nicheHeading} by ${item.real_name}` : isVideo ? `Video by ${item.real_name}` : `Photo by ${item.real_name}`}
+      aria-label={nicheHeading ? `${nicheHeading} by ${realName}` : isVideo ? `Video by ${realName}` : `Photo by ${realName}`}
       className="fixed inset-0 z-[80] flex flex-col bg-black/95 text-white"
       onClick={onClose}
     >
@@ -108,15 +117,20 @@ export default function HomeMediaViewer({
               {nicheHeading}
             </p>
           )}
+          {identityLabel && (
+            <p className="truncate text-[11px] font-semibold tracking-wide text-white/65">
+              {identityLabel}
+            </p>
+          )}
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <p className="truncate text-[14px] font-bold not-italic leading-tight text-white">
-              {item.real_name}
+              {realName}
             </p>
             {username && (
               <Link
-                to={`/profile/${encodeURIComponent(username)}`}
+                to={profilePath || `/profile/${encodeURIComponent(username)}`}
                 onClick={() => {
-                  onNavigateProfile?.()
+                  onNavigateProfile?.(item)
                   onClose?.()
                 }}
                 className="inline-block truncate text-[12px] italic text-white/80 hover:text-white hover:underline"
@@ -258,7 +272,7 @@ export default function HomeMediaViewer({
                 {captionText}
               </p>
             )}
-            {!isHomePost && item.engagement_type && (
+            {!isHomePost && !isSubscriberCard && item.engagement_type && (
               <p className="mt-0.5 text-[11px] font-medium text-white/60">
                 {item.engagement_type}
               </p>
@@ -268,12 +282,25 @@ export default function HomeMediaViewer({
             <Link
               to={item.detail_path}
               onClick={() => {
-                onNavigateProfile?.()
+                onNavigateProfile?.(item)
                 onClose?.()
               }}
               className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full bg-white px-4 text-[12px] font-bold text-black transition hover:bg-white/90"
             >
               <span>Open post</span>
+              <ArrowUpRight size={14} aria-hidden="true" />
+            </Link>
+          )}
+          {showViewProfileLink && (
+            <Link
+              to={profilePath}
+              onClick={() => {
+                onNavigateProfile?.(item)
+                onClose?.()
+              }}
+              className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full bg-white px-4 text-[12px] font-bold text-black transition hover:bg-white/90"
+            >
+              <span>View profile</span>
               <ArrowUpRight size={14} aria-hidden="true" />
             </Link>
           )}

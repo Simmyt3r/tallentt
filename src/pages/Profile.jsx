@@ -7,7 +7,7 @@ import ProfileView from '../components/profile/ProfileView.jsx'
 import EditProfileForm from '../components/profile/EditProfileForm.jsx'
 import CompactPageHeader from '../components/CompactPageHeader.jsx'
 
-const EMPTY_DATA = { portfolio: [], gallery: [], reputation: null, hats: { talent: [], client: [] }, isVerified: false, businessVerified:false, rating: 0, ratedHatsCount: 0, orbit: null, performance:null }
+const EMPTY_DATA = { portfolio: [], gallery: [], reputation: null, hats: { talent: [], client: [] }, niches: [], isVerified: false, businessVerified:false, rating: 0, ratedHatsCount: 0, orbit: null, performance:null }
 
 export default function Profile() {
   const { user } = useAuth()
@@ -38,6 +38,7 @@ export default function Profile() {
         orbit: res.orbit || null,
         performance: res.performance || null,
         employment: res.employment || null,
+        niches: res.niches || [],
       })
     } catch (err) {
       // Own profile should never genuinely 404 — degrade to an empty
@@ -88,6 +89,8 @@ export default function Profile() {
         orbit={data.orbit}
         performance={data.performance}
         employment={data.employment}
+        niches={data.niches}
+        onNichesUpdated={() => load(user.username)}
         onEditClick={() => setEditing(true)}
       />
     </>

@@ -18,6 +18,7 @@ import {reputationSummary} from '../_lib/reputation.js'
 import { query } from '../_lib/db.js'
 import {accountOrbit} from '../_lib/accountOrbit.js'
 import { listHomePosts } from '../_lib/homePosts.js'
+import { getPublicSubscriberNiches } from '../_lib/homeSubscriberGallery.js'
 import { json, methodNotAllowed } from '../_lib/http.js'
 
 // Only ever select/return public-safe columns here — never email, phone,
@@ -136,6 +137,7 @@ export default async function handler(req, res) {
       COUNT(*) FILTER (WHERE work_status='disputed')::int AS open_disputes
       FROM escrows WHERE talent_id=$1 OR client_id=$1`,[userRow.id])
     const homePosts = await listHomePosts({ authorId: userRow.id, limit: 30 }).catch(() => [])
+    const subscriberNichesData = await getPublicSubscriberNiches(userRow.username).catch(() => ({ niches: [], trendingNicheId: null }))
     return json(res, 200, {
       user: toPublicProfileUser(userRow),
       employment: await publicEmploymentSummary(userRow.id).catch(() => null),
@@ -149,6 +151,8 @@ export default async function handler(req, res) {
       portfolio,
       gallery,
       homePosts,
+      niches: subscriberNichesData.niches || [],
+      trendingNicheId: subscriberNichesData.trendingNicheId || null,
       hats: {
         talent: hats.filter((h) => h.role === 'talent').map((h) => ({ id: h.id, hat_title: h.hat_title, category: h.category, role: h.role })),
         client: hats.filter((h) => h.role === 'client').map((h) => ({ id: h.id, hat_title: h.hat_title, category: h.category, role: h.role })),

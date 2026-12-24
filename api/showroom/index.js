@@ -19,6 +19,17 @@ import {
   decodeShowroomCursor,
   encodeShowroomCursor,
 } from '../_lib/showroomEligibility.js'
+import {
+  deleteSubscriberNiche,
+  getHomeSubscriberGallery,
+  getMyHomeIdentitySettings,
+  getPublicSubscriberNiches,
+  recalculateTrendingNiches,
+  saveHomeCardMedia,
+  toggleClientIdentity,
+  trackNicheEvent,
+  upsertSubscriberNiche,
+} from '../_lib/homeSubscriberGallery.js'
 
 const VIEWS = new Set(['for_you', 'trending', 'new', 'near'])
 const PAGE_SIZE = 24
@@ -29,8 +40,16 @@ export default async function handler(req, res) {
   if (req.method === 'POST') {
     try {
       const session = getSessionUser(req)
-      if (!session?.sub) return json(res, 401, { error: 'Sign in to report a listing.' })
       const body = await readBody(req)
+      if (body?.action === 'niche_track_event') {
+        return json(res, 200, await trackNicheEvent(session?.sub || null, body))
+      }
+      if (!session?.sub) return json(res, 401, { error: 'Sign in to report a listing.' })
+      if (body?.action === 'home_cover_save') return json(res, 200, await saveHomeCardMedia(session.sub, body))
+      if (body?.action === 'home_identity_toggle_client') return json(res, 200, await toggleClientIdentity(session.sub, body))
+      if (body?.action === 'niche_upsert') return json(res, 200, await upsertSubscriberNiche(session.sub, body))
+      if (body?.action === 'niche_delete') return json(res, 200, await deleteSubscriberNiche(session.sub, body.niche_id || body.id))
+      if (body?.action === 'home_recalculate_trending') return json(res, 200, await recalculateTrendingNiches(session.sub))
       if (body?.action === 'home_post_create') return json(res, 201, await createHomePost(session.sub, body))
       if (body?.action === 'home_post_delete') return json(res, 200, await deleteHomePost(session.sub, body.post_id))
       if (body?.action === 'save_hat') return json(res,200,await saveTalentHat(session.sub,body))
@@ -79,6 +98,22 @@ export default async function handler(req, res) {
       // Deliberately public, read-only and field-allowlisted. Do not invoke
       // view recording or the verified Discovery reward engine here.
       return json(res,200,await guestDiscovery(Object.fromEntries(url.searchParams)))
+    }
+    if(url.searchParams.get('action')==='home_subscribers'){
+      return json(res,200,await getHomeSubscriberGallery({
+        userId: session?.sub || null,
+        identity: url.searchParams.get('identity') || 'all',
+        search: url.searchParams.get('search') || '',
+        cursor: url.searchParams.get('cursor') || null,
+        limit: url.searchParams.get('limit') || 24,
+      }))
+    }
+    if(url.searchParams.get('action')==='home_identity_me'){
+      if(!session?.sub) return json(res,401,{error:'Sign in to manage your Home gallery card.'})
+      return json(res,200,await getMyHomeIdentitySettings(session.sub))
+    }
+    if(url.searchParams.get('action')==='subscriber_niches'){
+      return json(res,200,await getPublicSubscriberNiches(url.searchParams.get('username') || ''))
     }
     if(url.searchParams.get('action')==='home_feed'){
       return json(res,200,await getHomeFeed({

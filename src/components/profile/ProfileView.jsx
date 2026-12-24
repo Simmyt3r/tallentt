@@ -17,9 +17,11 @@ import ProfileCompletenessCard from './ProfileCompletenessCard.jsx'
 import ProfileSkeleton from './ProfileSkeleton.jsx'
 import HomeVideoCover from '../HomeVideoCover.jsx'
 import HomeMediaViewer from '../HomeMediaViewer.jsx'
-import { Layers, Play } from 'lucide-react'
+import HomeCardManagerModal from '../HomeCardManagerModal.jsx'
+import { Layers, Play, SlidersHorizontal } from 'lucide-react'
 import { cldImage, cldVideo, cldVideoPoster } from '../../lib/cloudinary.js'
 import { HOME_VIDEO_PREVIEW_SECONDS } from '../../../shared/homePost.js'
+import { collapseEngagementTypes } from '../../../shared/homeSubscriber.js'
 
 const ABOUT_PREVIEW_LEN = 220
 
@@ -120,6 +122,8 @@ export default function ProfileView({
   performance = null,
   employment = null,
   homePosts = [],
+  niches = [],
+  onNichesUpdated,
   onEditClick,
 }) {
   const {user:viewer}=useAuth()
@@ -129,6 +133,8 @@ export default function ProfileView({
   const [shareStatus, setShareStatus] = useState('')
   const [profileHomePosts, setProfileHomePosts] = useState(homePosts)
   const [activeHomePost, setActiveHomePost] = useState(null)
+  const [cardManagerOpen, setCardManagerOpen] = useState(false)
+  const [expandedNicheEng, setExpandedNicheEng] = useState(() => new Set())
 
   useEffect(() => {
     setProfileHomePosts(Array.isArray(homePosts) ? homePosts : [])
@@ -249,6 +255,88 @@ export default function ProfileView({
       ))}
 
       <ProfileScore orbit={orbit} reputation={reputation} profileUser={profileUser} rankings={rankings}/>
+      {(niches?.length > 0 || isOwner) && (
+        <section aria-label="Registered niches and engagement opportunities" className="space-y-3 rounded-2xl border border-black/10 bg-white p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-[15px] font-black text-black">Niches &amp; Engagement Opportunities</h2>
+            {isOwner && (
+              <button
+                type="button"
+                onClick={() => setCardManagerOpen(true)}
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-black/15 bg-white px-3 text-[12px] font-bold text-black/80 transition hover:border-black/40 hover:text-black"
+              >
+                <SlidersHorizontal size={12} aria-hidden="true" />
+                Manage Home Card &amp; Niches
+              </button>
+            )}
+          </div>
+          {niches?.length > 0 ? (
+            <ul className="divide-y divide-black/10">
+              {niches.map((niche) => {
+                const isVideo = niche.media?.type === 'video'
+                const mediaUrl = niche.media?.url || ''
+                const thumb = mediaUrl
+                  ? isVideo
+                    ? niche.media?.poster_url || cldVideoPoster(mediaUrl, { w: 160, h: 160 })
+                    : cldImage(mediaUrl, { w: 160, h: 160, crop: 'fill' }) || mediaUrl
+                  : ''
+                const collapsed = collapseEngagementTypes(niche.engagement_types || [])
+                const expanded = expandedNicheEng.has(niche.id)
+                return (
+                  <li key={niche.id} className="flex items-start gap-3 py-3 first:pt-1 last:pb-1">
+                    <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-black/10 bg-[#14192A]">
+                      {thumb ? (
+                        <img src={thumb} alt={niche.display_title} referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                      ) : (
+                        <div className="grid h-full w-full place-items-center bg-[#0A13E6]/10 text-[13px] font-black text-[#0A13E6]">
+                          {(niche.niche_title || 'T').slice(0, 1).toUpperCase()}
+                        </div>
+                      )}
+                      {isVideo && (
+                        <span aria-hidden="true" className="absolute right-1 top-1 grid h-4 w-4 place-items-center rounded-full bg-black/60 text-white">
+                          <Play size={8} fill="currentColor" />
+                        </span>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] font-bold text-black">
+                        {niche.display_title}
+                        {niche.is_trending && (
+                          <span className="ml-2 text-[11px] font-semibold text-[#0A13E6]">Trending</span>
+                        )}
+                      </p>
+                      {collapsed.primary && (
+                        <p className="mt-0.5 text-[12px] text-black/60">
+                          {collapsed.primary}
+                          {collapsed.additionalCount > 0 && !expanded && (
+                            <>
+                              <span className="mx-1.5 text-black/30">·</span>
+                              <button
+                                type="button"
+                                onClick={() => setExpandedNicheEng((prev) => new Set(prev).add(niche.id))}
+                                className="font-semibold text-[#0A13E6] hover:underline"
+                              >
+                                +{collapsed.additionalCount} More
+                              </button>
+                            </>
+                          )}
+                          {collapsed.additionalCount > 0 && expanded && (
+                            <span> · {collapsed.additional.join(' · ')}</span>
+                          )}
+                        </p>
+                      )}
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          ) : (
+            <p className="text-[12px] text-black/55">
+              Choose a profile picture, cover photo, or cover video for your Home gallery card, and optionally add one or more niches.
+            </p>
+          )}
+        </section>
+      )}
       {performance&&<section aria-label="Platform performance" className="space-y-2 rounded-2xl border border-black/10 bg-white p-4">
         <h2 className="text-[15px] font-black">Performance records</h2>
         <div className="grid grid-cols-3 gap-2">
@@ -370,6 +458,13 @@ export default function ProfileView({
           currentUserId={viewer?.id || null}
           onDelete={isOwner ? handleDeleteHomePost : null}
           onClose={() => setActiveHomePost(null)}
+        />
+      )}
+
+      {cardManagerOpen && (
+        <HomeCardManagerModal
+          onClose={() => setCardManagerOpen(false)}
+          onSaved={() => onNichesUpdated?.()}
         />
       )}
 

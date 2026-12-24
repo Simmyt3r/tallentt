@@ -285,6 +285,50 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ action: 'home_post_delete', post_id }),
     }),
+  // Home Subscriber Discovery Gallery & Multiple Niches Management
+  getHomeSubscribers: (options = {}) => {
+    const params = new URLSearchParams({ action: 'home_subscribers' })
+    for (const key of ['identity', 'search', 'cursor', 'limit']) {
+      if (options[key] != null && options[key] !== '') {
+        params.set(key, String(options[key]))
+      }
+    }
+    return request(`/api/showroom?${params.toString()}`, { cache: 'no-store' })
+  },
+  getMyHomeIdentity: () =>
+    request('/api/showroom?action=home_identity_me', { cache: 'no-store' }),
+  getSubscriberNiches: (username) =>
+    request(`/api/showroom?action=subscriber_niches&username=${encodeURIComponent(String(username || '').replace(/^[@^]+/, ''))}`, { cache: 'no-store' }),
+  saveHomeCardMedia: (payload) =>
+    request('/api/showroom', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'home_cover_save', ...payload }),
+    }),
+  toggleClientIdentity: (payload) =>
+    request('/api/showroom', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'home_identity_toggle_client', ...payload }),
+    }),
+  upsertSubscriberNiche: (payload) =>
+    request('/api/showroom', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'niche_upsert', ...payload }),
+    }),
+  deleteSubscriberNiche: (niche_id) =>
+    request('/api/showroom', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'niche_delete', niche_id }),
+    }),
+  trackNicheEvent: (payload) =>
+    request('/api/showroom', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'niche_track_event', ...payload }),
+    }),
+  recalculateTrendingNiches: () =>
+    request('/api/showroom', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'home_recalculate_trending' }),
+    }),
   // Content Monetization & Product Commerce
   getMonetizationConfig: () =>
     request('/api/monetization?action=config', { cache: 'no-store' }),
