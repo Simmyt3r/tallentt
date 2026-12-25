@@ -18,9 +18,9 @@ export default function HomeMediaViewer({
   currentUserId = null,
   onDelete = null,
 }) {
-  const isSubscriberCard = Boolean(item && item.kind === 'subscriber_card')
+  const isHomeCard = Boolean(item && (item.kind === 'home_card' || item.kind === 'subscriber_card'))
   const isHomePost = Boolean(
-    !isSubscriberCard && item && (item.kind === 'home_post' || (Array.isArray(item.post_media) && item.post_media.length > 0)),
+    !isHomeCard && item && (item.kind === 'home_post' || (Array.isArray(item.post_media) && item.post_media.length > 0)),
   )
 
   const slides = useMemo(() => {
@@ -72,16 +72,19 @@ export default function HomeMediaViewer({
   const imageSrc = cldImage(activeMedia.url, { w: 1400, h: 1400, crop: 'limit' }) || activeMedia.url
   const videoSrc = cldVideo(activeMedia.url) || activeMedia.url
   const posterSrc = isVideo ? (activeMedia.poster_url || cldVideoPoster(activeMedia.url)) : undefined
-  const nicheHeading = isSubscriberCard
+  const nicheHeading = isHomeCard
     ? (item.identity === 'talent' ? item.trending_niche?.display_title || '' : '')
     : (item.display_niche_title || (isHomePost ? item.title : ''))
-  const identityLabel = isSubscriberCard
+  const trendingEngagement = isHomeCard && item.identity === 'talent'
+    ? (item.trending_engagement_type || item.trending_niche?.engagement_type || '')
+    : ''
+  const identityLabel = isHomeCard
     ? (item.identity === 'client' ? 'Client' : item.identity === 'guest' ? 'Guest' : '')
     : ''
   const canDelete = Boolean(isHomePost && onDelete && currentUserId && item.user_id === currentUserId)
-  const captionText = isSubscriberCard ? '' : (isHomePost ? item.caption || '' : item.title || item.body || '')
-  const showOpenPostLink = Boolean(!isHomePost && !isSubscriberCard && item.detail_path)
-  const showViewProfileLink = Boolean(isSubscriberCard && profilePath)
+  const captionText = isHomeCard ? '' : (isHomePost ? item.caption || '' : item.title || item.body || '')
+  const showOpenPostLink = Boolean(!isHomePost && !isHomeCard && item.detail_path)
+  const showViewProfileLink = Boolean(isHomeCard && profilePath)
 
   const handleDelete = async () => {
     if (!canDelete || deleting) return
@@ -272,7 +275,12 @@ export default function HomeMediaViewer({
                 {captionText}
               </p>
             )}
-            {!isHomePost && !isSubscriberCard && item.engagement_type && (
+            {isHomeCard && trendingEngagement && (
+              <p className="mt-0.5 text-[11px] font-medium text-white/75">
+                {trendingEngagement}
+              </p>
+            )}
+            {!isHomePost && !isHomeCard && item.engagement_type && (
               <p className="mt-0.5 text-[11px] font-medium text-white/60">
                 {item.engagement_type}
               </p>

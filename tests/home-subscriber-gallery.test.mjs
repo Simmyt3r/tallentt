@@ -1,11 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  HOME_SUBSCRIBER_FILTERS,
   classifyParticipationIdentities,
   collapseEngagementTypes,
   computeSubscriberCardRank,
   computeTrendingNiche,
+  normalizeSubscriberFilter,
   resolveCardMedia,
+  selectTrendingEngagementType,
 } from '../shared/homeSubscriber.js'
 import { query } from '../api/_lib/db.js'
 import {
@@ -17,6 +20,18 @@ import {
   trackNicheEvent,
   upsertSubscriberNiche,
 } from '../api/_lib/homeSubscriberGallery.js'
+
+test('Home filter labels are plural subscriber types (Talents, Clients, Guests)', () => {
+  assert.deepEqual(
+    HOME_SUBSCRIBER_FILTERS.map((f) => f.label),
+    ['All', 'Talents', 'Clients', 'Guests'],
+  )
+  assert.equal(normalizeSubscriberFilter('talents'), 'talent')
+  assert.equal(normalizeSubscriberFilter('clients'), 'client')
+  assert.equal(normalizeSubscriberFilter('guests'), 'guest')
+  assert.equal(normalizeSubscriberFilter('talent'), 'talent')
+  assert.equal(normalizeSubscriberFilter('invalid'), 'all')
+})
 
 test('classifyParticipationIdentities supports non-mutually-exclusive identities', () => {
   assert.deepEqual(classifyParticipationIdentities({ hasTalentNiche: false, hasClientActivity: false }), ['guest'])
@@ -46,10 +61,15 @@ test('resolveCardMedia strictly uses profile/cover media and never post media', 
   assert.equal(none, null)
 })
 
+test('selectTrendingEngagementType binds engagement type strictly to its niche', () => {
+  assert.equal(selectTrendingEngagementType({ engagement_types: ['Sponsorship', 'Hiring / Booking'] }), 'Sponsorship')
+  assert.equal(selectTrendingEngagementType({ engagement_types: [] }), null)
+  assert.equal(selectTrendingEngagementType(null), null)
+})
+
 test('computeTrendingNiche handles single niche, weighted switch, hysteresis, and low-evidence fallback', () => {
   const now = Date.parse('2026-12-24T12:00:00Z')
 
-  // Single niche auto-selected with Talented prefix
   const single = computeTrendingNiche(
     [{ id: 'n1', niche_title: 'Tailor', created_at: '2026-12-01T00:00:00Z' }],
     { nowMs: now },
@@ -57,7 +77,6 @@ test('computeTrendingNiche handles single niche, weighted switch, hysteresis, an
   assert.equal(single.trendingNiche.display_title, 'Talented Tailor')
   assert.equal(single.additionalCount, 0)
 
-  // Low evidence falls back to established primary niche
   const lowEv = computeTrendingNiche(
     [
       { id: 'n1', niche_title: 'Baker', is_primary: true, created_at: '2026-11-01T00:00:00Z' },
@@ -68,7 +87,6 @@ test('computeTrendingNiche handles single niche, weighted switch, hysteresis, an
   assert.equal(lowEv.trendingNiche.id, 'n1')
   assert.equal(lowEv.additionalCount, 1)
 
-  // Newer niche with stronger rate & growth overtakes older primary niche
   const switched = computeTrendingNiche(
     [
       {
@@ -102,7 +120,6 @@ test('computeTrendingNiche handles single niche, weighted switch, hysteresis, an
   assert.equal(switched.trendingNiche.display_title, 'Talented Cinematographer')
   assert.equal(switched.additionalCount, 1)
 
-  // Hysteresis prevents switching on a tiny lead (< 12%)
   const held = computeTrendingNiche(
     [
       {
@@ -135,7 +152,7 @@ test('computeTrendingNiche handles single niche, weighted switch, hysteresis, an
   assert.equal(held.trendingNiche.id, 'n1')
 })
 
-test('computeSubscriberCardRank is strictly independent from trending niche scores', () => {
+test('computeSubscriberCardRank preserves existing formula and stays independent of trending niche score', () => {
   const now = Date.parse('2026-12-24T12:00:00Z')
   const baseCard = {
     orbit_score: 50,
@@ -156,8 +173,7 @@ test('collapseEngagementTypes keeps primary prominent and collapses extras', () 
   assert.equal(res.additionalCount, 2)
 })
 
-test('Home subscriber gallery PGlite integration: identities, covers, trending recalculation, filters', async () => {
-  // Seed minimal users directly in PGlite (Guest, Client, Dual Talent+Client)
+test('Home Card PGlite integration: auto-generation, niche-bound trending engagement type, independent ranking, plural filters', async () => {
   const suffix = Date.now().toString(36)
   const mkUser = async (name, handle, role = 'talent') => {
     const { rows } = await query(
@@ -172,8 +188,21 @@ test('Home subscriber gallery PGlite integration: identities, covers, trending r
   const guest = await mkUser('Chidi Guest', `chidi_${suffix}`, 'talent')
   const viewer = await mkUser('Ada Viewer', `ada_${suffix}`, 'talent')
   const dual = await mkUser('Bisi Dual', `bisi_${suffix}`, 'talent')
+  const rivalClient = await mkUser('Kemi Client', `kemi_${suffix}`, 'client')
 
-  // Configure dual subscriber as both Client + Talent with 2 niches & distinct covers
+  // Give dual user a high-Orbit Talent Hat (150) and NO client Hat Orbit,
+  // while rivalClient gets a Client Hat with Orbit 80 to prove independent Home Card ranking.
+  await query(
+    `INSERT INTO hats (user_id, username, role, hat_name, hat_title, category, active, orbit_score)
+     VALUES ($1, $2, 'talent', 'Cinema Crew', 'Cinematographer', 'Film', TRUE, 150)`,
+    [dual.id, dual.username],
+  )
+  await query(
+    `INSERT INTO hats (user_id, username, role, hat_name, hat_title, category, active, orbit_score)
+     VALUES ($1, $2, 'client', 'Event House', 'Event Producer', 'Events', TRUE, 80)`,
+    [rivalClient.id, rivalClient.username],
+  )
+
   await toggleClientIdentity(dual.id, { enabled: true, client_display_name: 'Bisi Productions' })
   await saveHomeCardMedia(dual.id, {
     target: 'client',
@@ -201,7 +230,7 @@ test('Home subscriber gallery PGlite integration: identities, covers, trending r
   const selfTrack = await trackNicheEvent(dual.id, { niche_id: filmNiche.id, event_type: 'view' })
   assert.equal(selfTrack.recorded, false)
 
-  // External viewer boosts Filmmaker niche strongly
+  // Boost Filmmaker niche so trending niche switches AND trending_engagement_type updates to Sponsorship
   for (let i = 0; i < 6; i++) {
     await trackNicheEvent(viewer.id, { niche_id: filmNiche.id, event_type: 'view' })
   }
@@ -210,43 +239,55 @@ test('Home subscriber gallery PGlite integration: identities, covers, trending r
   await recalculateTrendingNiches(dual.id)
 
   const galleryAll = await getHomeSubscriberGallery({ identity: 'all', search: suffix, limit: 24 })
-  const dualTalent = galleryAll.cards.find((c) => c.card_id === `sub:${dual.id}:talent`)
-  const dualClient = galleryAll.cards.find((c) => c.card_id === `sub:${dual.id}:client`)
-  const guestCard = galleryAll.cards.find((c) => c.card_id === `sub:${guest.id}:guest`)
+  const list = galleryAll.homeCards
+  const dualTalent = list.find((c) => c.card_id === `sub:${dual.id}:talent`)
+  const dualClient = list.find((c) => c.card_id === `sub:${dual.id}:client`)
+  const rivalClientCard = list.find((c) => c.card_id === `sub:${rivalClient.id}:client`)
+  const guestCard = list.find((c) => c.card_id === `sub:${guest.id}:guest`)
 
-  assert.ok(dualTalent, 'Dual subscriber gets a Talent card')
-  assert.ok(dualClient, 'Dual subscriber gets a separate Client card')
-  assert.equal(dualTalent.profile_path, dualClient.profile_path, 'Both cards link to the same unified profile')
+  assert.ok(dualTalent, 'Dual subscriber gets a Talent Home Card')
+  assert.ok(dualClient, 'Dual subscriber gets a separate Client Home Card')
+  assert.equal(dualTalent.card_type, 'home_card')
+  assert.equal(dualTalent.profile_path, dualClient.profile_path, 'Both Home Cards link to one unified profile')
   assert.equal(dualTalent.trending_niche.display_title, 'Talented Filmmaker')
-  assert.equal(dualTalent.additional_niches_count, 1)
+  assert.equal(dualTalent.trending_engagement_type, 'Sponsorship', 'Trending engagement type matches trending niche')
+  assert.equal(dualTalent.trending_niche.engagement_type, 'Sponsorship')
+  assert.equal(dualTalent.additional_niches_count, 2, 'Includes legacy hat + Photographer niche behind +More')
   assert.equal(dualTalent.media.type, 'video', 'Trending niche cover video is displayed')
   assert.equal(dualClient.display_name, 'Bisi Productions')
+  assert.equal(dualClient.trending_engagement_type, null, 'Client Home Card has no niche engagement type')
   assert.equal(dualClient.media.url, 'https://example.com/bisi-client.jpg')
-  assert.ok(guestCard, 'Subscriber without niches or client activity appears as Guest')
+  assert.ok(guestCard, 'Registered Guest automatically receives a Home Card')
   assert.equal(guestCard.trending_niche, null)
+  assert.equal(guestCard.trending_engagement_type, null)
 
-  // Strictly NO engagement_type or engagement_types on any Home card
-  for (const card of galleryAll.cards) {
-    assert.equal('engagement_type' in card, false)
-    assert.equal('engagement_types' in card, false)
-  }
+  // Independent ranking check:
+  // dualTalent (orbit 150) > rivalClient (orbit 80) > dualClient (orbit 0 — must NOT inherit dualTalent's 150!)
+  assert.equal(dualTalent.orbit_score, 150)
+  assert.equal(dualClient.orbit_score, 0)
+  assert.equal(rivalClientCard.orbit_score, 80)
+  const idxDualTalent = list.findIndex((c) => c.card_id === dualTalent.card_id)
+  const idxRivalClient = list.findIndex((c) => c.card_id === rivalClientCard.card_id)
+  const idxDualClient = list.findIndex((c) => c.card_id === dualClient.card_id)
+  assert.ok(idxDualTalent < idxRivalClient, 'Higher-performing Talent Home Card ranks above rival Client Home Card')
+  assert.ok(idxRivalClient < idxDualClient, 'Rival Client Home Card ranks above dual user’s lower-performing Client Home Card')
 
-  // Identity filter synchronization
-  const clientOnly = await getHomeSubscriberGallery({ identity: 'client', search: suffix })
-  assert.ok(clientOnly.cards.length >= 1)
-  assert.ok(clientOnly.cards.every((c) => c.identity === 'client'))
+  // Plural filter synchronization
+  const clientOnly = await getHomeSubscriberGallery({ identity: 'clients', search: suffix })
+  assert.ok(clientOnly.homeCards.length >= 2)
+  assert.ok(clientOnly.homeCards.every((c) => c.identity === 'client'))
 
-  const guestOnly = await getHomeSubscriberGallery({ identity: 'guest', search: suffix })
-  assert.ok(guestOnly.cards.length >= 1)
-  assert.ok(guestOnly.cards.every((c) => c.identity === 'guest'))
+  const guestOnly = await getHomeSubscriberGallery({ identity: 'guests', search: suffix })
+  assert.ok(guestOnly.homeCards.length >= 1)
+  assert.ok(guestOnly.homeCards.every((c) => c.identity === 'guest'))
 
-  const talentOnly = await getHomeSubscriberGallery({ identity: 'talent', search: suffix })
-  assert.ok(talentOnly.cards.length >= 1)
-  assert.ok(talentOnly.cards.every((c) => c.identity === 'talent'))
+  const talentOnly = await getHomeSubscriberGallery({ identity: 'talents', search: suffix })
+  assert.ok(talentOnly.homeCards.length >= 1)
+  assert.ok(talentOnly.homeCards.every((c) => c.identity === 'talent'))
 
   // Public niches endpoint exposes all niches & engagement opportunities for profile/modal
   const pubNiches = await getPublicSubscriberNiches(dual.username)
-  assert.equal(pubNiches.niches.length, 2)
+  assert.ok(pubNiches.niches.length >= 2)
   assert.equal(pubNiches.niches[0].display_title, 'Talented Filmmaker')
   assert.equal(pubNiches.niches[0].is_trending, true)
   assert.deepEqual(pubNiches.niches[0].engagement_types, ['Sponsorship'])

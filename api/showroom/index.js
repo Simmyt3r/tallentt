@@ -99,7 +99,7 @@ export default async function handler(req, res) {
       // view recording or the verified Discovery reward engine here.
       return json(res,200,await guestDiscovery(Object.fromEntries(url.searchParams)))
     }
-    if(url.searchParams.get('action')==='home_subscribers'){
+    if(url.searchParams.get('action')==='home_cards' || url.searchParams.get('action')==='home_subscribers'){
       return json(res,200,await getHomeSubscriberGallery({
         userId: session?.sub || null,
         identity: url.searchParams.get('identity') || 'all',
@@ -109,7 +109,7 @@ export default async function handler(req, res) {
       }))
     }
     if(url.searchParams.get('action')==='home_identity_me'){
-      if(!session?.sub) return json(res,401,{error:'Sign in to manage your Home gallery card.'})
+      if(!session?.sub) return json(res,401,{error:'Sign in to manage your Home Card.'})
       return json(res,200,await getMyHomeIdentitySettings(session.sub))
     }
     if(url.searchParams.get('action')==='subscriber_niches'){

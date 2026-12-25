@@ -7,10 +7,12 @@
  *   niche fields during registration.
  * - NEVER extracts images/videos from Showroom, Bentofield, or Vibes posts to
  *   generate cover pictures.
- * - Emits separate Home cards for distinct Talent and Client activities while
- *   linking both cards to ONE unified account & `/profile/<username>`.
- * - Keeps trending-niche selection strictly independent from overall gallery ranking.
- * - Explicitly omits engagement types from Home gallery card payloads.
+ * - Emits separate Home Cards for distinct Talent and Client activities while
+ *   linking both Home Cards to ONE unified account & `/profile/<username>`.
+ * - Evaluates and ranks each Home Card independently using its own attributable
+ *   performance under the unchanged existing ranking criteria & weights.
+ * - Includes `trending_engagement_type` strictly bound to the Talent Home Card's
+ *   currently displayed trending niche (never account-wide).
  */
 
 import { query } from './db.js'
@@ -25,6 +27,7 @@ import {
   normalizeMediaKind,
   normalizeSubscriberFilter,
   resolveCardMedia,
+  selectTrendingEngagementType,
 } from '../../shared/homeSubscriber.js'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -362,18 +365,34 @@ export async function getHomeSubscriberGallery({
 
   const talentHatsByUser = new Map()
   const clientHatsByUser = new Map()
-  const maxOrbitByUser = new Map()
+  // Track attributable Orbit & recency strictly per Home Card identity so dual
+  // Talent and Client Home Cards compete independently under the existing ranking formula.
+  const talentOrbitByUser = new Map()
+  const clientOrbitByUser = new Map()
+  const talentLatestActivityByUser = new Map()
+  const clientLatestActivityByUser = new Map()
+  const recordLatest = (map, uid, ts) => {
+    const ms = Date.parse(ts || '') || 0
+    if (ms > (Date.parse(map.get(uid) || '') || 0)) map.set(uid, ts)
+  }
+
   for (const h of hatRes.rows || []) {
     const uid = String(h.user_id)
     const orbit = Number(h.orbit_score || 0)
-    if (orbit > (maxOrbitByUser.get(uid) || 0)) maxOrbitByUser.set(uid, orbit)
     if (h.role === 'talent') {
       if (!talentHatsByUser.has(uid)) talentHatsByUser.set(uid, [])
       talentHatsByUser.get(uid).push(h)
+      if (orbit > (talentOrbitByUser.get(uid) || 0)) talentOrbitByUser.set(uid, orbit)
+      recordLatest(talentLatestActivityByUser, uid, h.created_at)
     } else if (h.role === 'client') {
       if (!clientHatsByUser.has(uid)) clientHatsByUser.set(uid, [])
       clientHatsByUser.get(uid).push(h)
+      if (orbit > (clientOrbitByUser.get(uid) || 0)) clientOrbitByUser.set(uid, orbit)
+      recordLatest(clientLatestActivityByUser, uid, h.created_at)
     }
+  }
+  for (const n of nicheRows) {
+    recordLatest(talentLatestActivityByUser, String(n.user_id), n.updated_at || n.created_at)
   }
 
   const escrowClients = new Set((escrowClientRes.rows || []).map((r) => String(r.user_id)))
@@ -401,7 +420,6 @@ export async function getHomeSubscriberGallery({
         u.role === 'dual',
     )
     const identities = classifyParticipationIdentities({ hasTalentNiche, hasClientActivity })
-    const orbitScore = maxOrbitByUser.get(uid) || 0
     const paidVisibility = paidUsers.has(uid)
     const baseUpdated = u.profile_updated_at || u.created_at
 
@@ -412,7 +430,8 @@ export async function getHomeSubscriberGallery({
           config: TRENDING_NICHE_CONFIG,
           nowMs,
         })
-        // Trending niche cover overrides card cover if the subscriber uploaded a dedicated cover for that niche.
+        const trendingEngagementType = selectTrendingEngagementType(trendingNiche)
+        // Trending niche cover overrides Home Card cover if a dedicated cover exists for that niche.
         const media = resolveCardMedia({
           preferredKind: trendingNiche?.cover_video_url || trendingNiche?.cover_photo_url
             ? trendingNiche.preferred_media_kind
@@ -424,6 +443,7 @@ export async function getHomeSubscriberGallery({
         })
         cards.push({
           card_id: `sub:${uid}:talent`,
+          card_type: 'home_card',
           user_id: uid,
           identity: 'talent',
           display_name: realName,
@@ -435,18 +455,19 @@ export async function getHomeSubscriberGallery({
                 id: trendingNiche.id,
                 niche_title: trendingNiche.niche_title,
                 display_title: trendingNiche.display_title,
+                engagement_type: trendingEngagementType,
               }
             : null,
+          trending_engagement_type: trendingEngagementType,
           additional_niches_count: additionalCount,
           all_niche_titles: effectiveNiches.map((n) => n.display_title),
           lga: u.lga || '',
           country: u.country || '',
-          orbit_score: orbitScore,
+          orbit_score: talentOrbitByUser.get(uid) || 0,
           paid_visibility: paidVisibility,
           profile_path: `/profile/${encodeURIComponent(username)}`,
           created_at: u.created_at,
-          rank_updated_at: baseUpdated,
-          // Strictly NO engagement_type or engagement_types on Home cards.
+          rank_updated_at: talentLatestActivityByUser.get(uid) || baseUpdated,
         })
       } else if (identityType === 'client') {
         const clientName = String(
@@ -464,6 +485,7 @@ export async function getHomeSubscriberGallery({
         })
         cards.push({
           card_id: `sub:${uid}:client`,
+          card_type: 'home_card',
           user_id: uid,
           identity: 'client',
           display_name: clientName,
@@ -471,15 +493,16 @@ export async function getHomeSubscriberGallery({
           avatar_url: u.avatar_url || null,
           media,
           trending_niche: null,
+          trending_engagement_type: null,
           additional_niches_count: 0,
           all_niche_titles: [],
           lga: u.lga || '',
           country: u.country || '',
-          orbit_score: orbitScore,
+          orbit_score: clientOrbitByUser.get(uid) || 0,
           paid_visibility: paidVisibility,
           profile_path: `/profile/${encodeURIComponent(username)}`,
           created_at: u.created_at,
-          rank_updated_at: baseUpdated,
+          rank_updated_at: clientLatestActivityByUser.get(uid) || baseUpdated,
         })
       } else {
         const media = resolveCardMedia({
@@ -491,6 +514,7 @@ export async function getHomeSubscriberGallery({
         })
         cards.push({
           card_id: `sub:${uid}:guest`,
+          card_type: 'home_card',
           user_id: uid,
           identity: 'guest',
           display_name: realName,
@@ -498,11 +522,12 @@ export async function getHomeSubscriberGallery({
           avatar_url: u.avatar_url || null,
           media,
           trending_niche: null,
+          trending_engagement_type: null,
           additional_niches_count: 0,
           all_niche_titles: [],
           lga: u.lga || '',
           country: u.country || '',
-          orbit_score: orbitScore,
+          orbit_score: 0,
           paid_visibility: paidVisibility,
           profile_path: `/profile/${encodeURIComponent(username)}`,
           created_at: u.created_at,
@@ -543,12 +568,12 @@ export async function getHomeSubscriberGallery({
       return String(b.card_id).localeCompare(String(a.card_id))
     })
 
-  // Strip internal ranking/search helper arrays from final card payload if desired;
-  // keep clean card shape without any engagement_type field.
+  // Strip internal search helper array while keeping rank_score out of public payload.
   const pageCards = ranked.slice(offset, offset + pageSize).map(({ all_niche_titles: _unused, rank_score: _score, ...clean }) => clean)
   const nextCursor = offset + pageCards.length < ranked.length ? String(offset + pageCards.length) : null
 
   return {
+    homeCards: pageCards,
     cards: pageCards,
     nextCursor,
     total: ranked.length,
@@ -557,7 +582,7 @@ export async function getHomeSubscriberGallery({
 }
 
 export async function getMyHomeIdentitySettings(userId) {
-  if (!UUID_RE.test(String(userId || ''))) throw bad(401, 'Sign in to manage your Home gallery card.')
+  if (!UUID_RE.test(String(userId || ''))) throw bad(401, 'Sign in to manage your Home Card.')
   await ensureHomeSubscriberSchema()
   const aux = await inspectAuxTables()
 
@@ -700,7 +725,7 @@ export async function getPublicSubscriberNiches(username) {
 }
 
 export async function saveHomeCardMedia(userId, payload = {}) {
-  if (!UUID_RE.test(String(userId || ''))) throw bad(401, 'Sign in to update your card media.')
+  if (!UUID_RE.test(String(userId || ''))) throw bad(401, 'Sign in to update your Home Card media.')
   await ensureHomeSubscriberSchema()
   const target = payload.target === 'client' ? 'client' : 'main'
   const preferred = normalizeMediaKind(payload.preferred_media_kind, 'avatar')

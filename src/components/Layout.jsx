@@ -8,7 +8,7 @@ import PageTour from './PageTour.jsx'
 import { useAuth } from '../context/AuthContext'
 import NotificationsMenu from './NotificationsMenu.jsx'
 import ProfileMenu from './ProfileMenu.jsx'
-import HomeCreateModal from './HomeCreateModal.jsx'
+import HomeCardManagerModal from './HomeCardManagerModal.jsx'
 import { resolveNavContext, canCreateInContext } from '../../shared/homePost.js'
 
 // Facebook-style quick actions without any role-based browsing switch.
@@ -41,11 +41,11 @@ export default function Layout({ children }) {
   },[location.pathname,navigationType,navigate])
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('chombutar_sidebar_collapsed') === '1')
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const [homeCreateOpen, setHomeCreateOpen] = useState(false)
+  const [homeCardManagerOpen, setHomeCardManagerOpen] = useState(false)
 
   const handleUniversalCreate = useCallback(() => {
     if (navContext === 'home') {
-      setHomeCreateOpen(true)
+      setHomeCardManagerOpen(true)
       return
     }
     if (navContext === 'showroom') {
@@ -58,14 +58,20 @@ export default function Layout({ children }) {
   }, [navContext, navigate])
 
   useEffect(() => {
+    const openManager = () => setHomeCardManagerOpen(true)
+    window.addEventListener('chombutar:open-home-card-manager', openManager)
+    return () => window.removeEventListener('chombutar:open-home-card-manager', openManager)
+  }, [])
+
+  useEffect(() => {
     localStorage.setItem('chombutar_sidebar_collapsed', collapsed ? '1' : '0')
   }, [collapsed])
 
-  // Close the mobile drawer and creation dialog automatically whenever the route changes
+  // Close the mobile drawer and Home Card manager automatically whenever the route changes
   // so no interface-specific fields or dialogs carry over across interfaces.
   useEffect(() => {
     setDrawerOpen(false)
-    setHomeCreateOpen(false)
+    setHomeCardManagerOpen(false)
   }, [location.pathname])
 
   // Prevent background scroll while the drawer is open (mirrors the
@@ -174,13 +180,11 @@ export default function Layout({ children }) {
         </div>
       </header>
 
-      {user?.id && (
-        <HomeCreateModal
-          open={homeCreateOpen}
-          onClose={() => setHomeCreateOpen(false)}
-          onCreated={(post) => {
-            setHomeCreateOpen(false)
-            window.dispatchEvent(new CustomEvent('chombutar:home-post-created', { detail: post }))
+      {user?.id && homeCardManagerOpen && (
+        <HomeCardManagerModal
+          onClose={() => setHomeCardManagerOpen(false)}
+          onSaved={(updated) => {
+            window.dispatchEvent(new CustomEvent('chombutar:home-cards-updated', { detail: updated }))
           }}
         />
       )}

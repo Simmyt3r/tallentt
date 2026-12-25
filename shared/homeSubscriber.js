@@ -3,22 +3,22 @@
  *
  * Key guarantees:
  * 1. Participation identities (Talent, Client, Guest) are NOT mutually exclusive.
- *    A subscriber may simultaneously be Talent and Client with separate Home cards
+ *    A subscriber may simultaneously be Talent and Client with separate Home Cards
  *    pointing to ONE unified account, username, wallet, and profile.
- * 2. Trending niche determination is strictly SEPARATE from overall Home gallery ranking.
- * 3. Card covers come ONLY from subscriber-selected profile/cover media — never extracted
- *    from Showroom, Bentofield, or Vibes posts.
- * 4. Engagement types are NEVER displayed on Home gallery cards. They belong on
- *    Showroom & Bentofield posts/opportunities and the full subscriber profile.
+ * 2. Trending niche determination is strictly SEPARATE from overall Home Card ranking.
+ * 3. Home Card covers come ONLY from subscriber-selected profile/cover media — never
+ *    extracted from Showroom, Bentofield, or Vibes posts.
+ * 4. Trending engagement type on a Talent Home Card is strictly bound to its displayed
+ *    trending niche (never assigned account-wide and never converted into Home filters).
  */
 
 import { formatTalentedNiche, normalizeNicheInput } from './homePost.js'
 
 export const HOME_SUBSCRIBER_FILTERS = Object.freeze([
   { id: 'all', label: 'All' },
-  { id: 'talent', label: 'Talent' },
-  { id: 'client', label: 'Client' },
-  { id: 'guest', label: 'Guest' },
+  { id: 'talent', label: 'Talents' },
+  { id: 'client', label: 'Clients' },
+  { id: 'guest', label: 'Guests' },
 ])
 
 export const ALLOWED_MEDIA_KINDS = new Set(['avatar', 'cover_photo', 'cover_video'])
@@ -62,7 +62,9 @@ export function normalizeMediaKind(raw, fallback = 'avatar') {
 
 export function normalizeSubscriberFilter(raw) {
   const value = String(raw || '').trim().toLowerCase()
-  if (value === 'talent' || value === 'client' || value === 'guest') return value
+  if (value === 'talent' || value === 'talents') return 'talent'
+  if (value === 'client' || value === 'clients') return 'client'
+  if (value === 'guest' || value === 'guests') return 'guest'
   return 'all'
 }
 
@@ -324,4 +326,16 @@ export function collapseEngagementTypes(types = [], preferredPrimary = '') {
   const primary = preferred && list.includes(preferred) ? preferred : list[0]
   const additional = list.filter((t) => t !== primary)
   return { primary, additional, additionalCount: additional.length }
+}
+
+/**
+ * Select the trending engagement type strictly associated with a Talent Home Card's
+ * currently displayed trending niche. Returns null when the niche has no engagement type.
+ */
+export function selectTrendingEngagementType(niche) {
+  if (!niche || !Array.isArray(niche.engagement_types) || niche.engagement_types.length === 0) {
+    return null
+  }
+  const primary = String(niche.engagement_types[0] || '').trim()
+  return primary || null
 }

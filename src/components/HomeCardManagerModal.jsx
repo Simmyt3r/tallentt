@@ -65,8 +65,8 @@ function MediaPickerRow({
 
 /**
  * Self-service manager for:
- * 1. Main Home gallery card visual (profile picture / cover picture / cover video)
- * 2. Client identity toggle, organisation/display name, and separate Client card media
+ * 1. Main Home Card visual (profile picture / cover picture / cover video)
+ * 2. Client identity toggle, organisation/display name, and separate Client Home Card media
  * 3. Multiple niches management (auto "Talented " prefix, independent cover media per niche,
  *    optional engagement types, primary fallback, and trending recalculation)
  *
@@ -127,7 +127,7 @@ export default function HomeCardManagerModal({ onClose, onSaved }) {
         if (active) applySettings(res)
       })
       .catch((err) => {
-        if (active) setError(err?.message || 'Could not load your Home card settings.')
+        if (active) setError(err?.message || 'Could not load your Home Card settings.')
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -184,10 +184,10 @@ export default function HomeCardManagerModal({ onClose, onSaved }) {
         clear_cover_video: !coverVideoUrl.trim(),
       })
       applySettings(res)
-      setStatusMsg('Home card saved.')
+      setStatusMsg('Home Card saved.')
       onSaved?.(res)
     } catch (err) {
-      setError(err?.message || 'Could not save Home card.')
+      setError(err?.message || 'Could not save Home Card.')
     } finally {
       setSaving(false)
     }
@@ -211,7 +211,7 @@ export default function HomeCardManagerModal({ onClose, onSaved }) {
         clear_cover_video: !clientVideoUrl.trim(),
       })
       applySettings(res)
-      setStatusMsg('Client card settings saved.')
+      setStatusMsg('Client Home Card settings saved.')
       onSaved?.(res)
     } catch (err) {
       setError(err?.message || 'Could not save Client identity settings.')
@@ -335,16 +335,16 @@ export default function HomeCardManagerModal({ onClose, onSaved }) {
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-black/10 bg-white px-5 py-4">
           <div className="min-w-0">
             <h2 id="home-card-manager-title" className="text-[16px] font-black text-black">
-              My Home Card &amp; Niches
+              Manage Home Card &amp; Niches
             </h2>
             <p className="mt-0.5 text-[12px] text-black/55">
-              Choose your own card visuals. Images are never extracted from posts.
+              Your Home Card is generated automatically on signup. Customise its media and niches here.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close card manager"
+            aria-label="Close Home Card manager"
             className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-black/10 text-black/70 transition hover:bg-black/5"
           >
             <X size={18} aria-hidden="true" />
@@ -354,8 +354,8 @@ export default function HomeCardManagerModal({ onClose, onSaved }) {
         {/* Tabs */}
         <div className="flex shrink-0 gap-5 border-b border-black/10 bg-white px-5" role="tablist">
           {[
-            { id: 'card', label: 'Card Visual' },
-            { id: 'client', label: 'Client Card' },
+            { id: 'card', label: 'Home Card' },
+            { id: 'client', label: 'Client Home Card' },
             { id: 'niches', label: 'Niches' },
           ].map((item) => (
             <button
@@ -410,7 +410,7 @@ export default function HomeCardManagerModal({ onClose, onSaved }) {
 
               <fieldset className="space-y-2">
                 <legend className="text-[12px] font-bold text-black/75">
-                  Display on Home card
+                  Display on Home Card
                 </legend>
                 <div className="flex flex-wrap gap-2">
                   {MEDIA_OPTIONS.map((opt) => (
@@ -472,7 +472,7 @@ export default function HomeCardManagerModal({ onClose, onSaved }) {
                   className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[#0A13E6] px-5 text-[13px] font-bold text-white transition hover:opacity-95 disabled:opacity-50"
                 >
                   {saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
-                  Save card visual
+                  Save Home Card
                 </button>
               </div>
             </div>
@@ -486,7 +486,7 @@ export default function HomeCardManagerModal({ onClose, onSaved }) {
                   className="mt-0.5 h-4 w-4 accent-[#0A13E6]"
                 />
                 <span className="text-[13px] leading-snug text-black/85">
-                  <strong className="block text-black">Show a Client card in Home</strong>
+                  <strong className="block text-black">Show a Client Home Card in Home</strong>
                   If you also have Talent niches, both cards appear separately and link to your single profile.
                 </span>
               </label>
@@ -508,7 +508,7 @@ export default function HomeCardManagerModal({ onClose, onSaved }) {
 
               <fieldset className="space-y-2">
                 <legend className="text-[12px] font-bold text-black/75">
-                  Client card visual
+                  Client Home Card visual
                 </legend>
                 <div className="flex flex-wrap gap-2">
                   {MEDIA_OPTIONS.map((opt) => (
@@ -559,7 +559,7 @@ export default function HomeCardManagerModal({ onClose, onSaved }) {
                   className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[#0A13E6] px-5 text-[13px] font-bold text-white transition hover:opacity-95 disabled:opacity-50"
                 >
                   {saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
-                  Save client card
+                  Save Client Home Card
                 </button>
               </div>
             </div>
@@ -711,7 +711,7 @@ export default function HomeCardManagerModal({ onClose, onSaved }) {
 
                 <div className="space-y-1.5">
                   <span className="text-[12px] font-bold text-black/75">
-                    Engagement opportunities (shown on Profile &amp; Showroom, not on Home cards)
+                    Engagement opportunities (first type displays with this niche on your Home Card when trending)
                   </span>
                   <div className="flex flex-wrap gap-1.5">
                     {ENGAGEMENT_TYPES.map((type) => {

@@ -285,9 +285,18 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ action: 'home_post_delete', post_id }),
     }),
-  // Home Subscriber Discovery Gallery & Multiple Niches Management
+  // Home Card Discovery Gallery & Multiple Niches Management
+  getHomeCards: (options = {}) => {
+    const params = new URLSearchParams({ action: 'home_cards' })
+    for (const key of ['identity', 'search', 'cursor', 'limit']) {
+      if (options[key] != null && options[key] !== '') {
+        params.set(key, String(options[key]))
+      }
+    }
+    return request(`/api/showroom?${params.toString()}`, { cache: 'no-store' })
+  },
   getHomeSubscribers: (options = {}) => {
-    const params = new URLSearchParams({ action: 'home_subscribers' })
+    const params = new URLSearchParams({ action: 'home_cards' })
     for (const key of ['identity', 'search', 'cursor', 'limit']) {
       if (options[key] != null && options[key] !== '') {
         params.set(key, String(options[key]))

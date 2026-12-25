@@ -17,7 +17,6 @@ import ProfileCompletenessCard from './ProfileCompletenessCard.jsx'
 import ProfileSkeleton from './ProfileSkeleton.jsx'
 import HomeVideoCover from '../HomeVideoCover.jsx'
 import HomeMediaViewer from '../HomeMediaViewer.jsx'
-import HomeCardManagerModal from '../HomeCardManagerModal.jsx'
 import { Layers, Play, SlidersHorizontal } from 'lucide-react'
 import { cldImage, cldVideo, cldVideoPoster } from '../../lib/cloudinary.js'
 import { HOME_VIDEO_PREVIEW_SECONDS } from '../../../shared/homePost.js'
@@ -133,12 +132,18 @@ export default function ProfileView({
   const [shareStatus, setShareStatus] = useState('')
   const [profileHomePosts, setProfileHomePosts] = useState(homePosts)
   const [activeHomePost, setActiveHomePost] = useState(null)
-  const [cardManagerOpen, setCardManagerOpen] = useState(false)
   const [expandedNicheEng, setExpandedNicheEng] = useState(() => new Set())
 
   useEffect(() => {
     setProfileHomePosts(Array.isArray(homePosts) ? homePosts : [])
   }, [homePosts])
+
+  useEffect(() => {
+    if (!isOwner) return undefined
+    const onUpdated = () => onNichesUpdated?.()
+    window.addEventListener('chombutar:home-cards-updated', onUpdated)
+    return () => window.removeEventListener('chombutar:home-cards-updated', onUpdated)
+  }, [isOwner, onNichesUpdated])
 
   const handleDeleteHomePost = async (post) => {
     const rawId = post.raw_id || String(post.id || '').replace(/^home:/, '')
@@ -262,7 +267,7 @@ export default function ProfileView({
             {isOwner && (
               <button
                 type="button"
-                onClick={() => setCardManagerOpen(true)}
+                onClick={() => window.dispatchEvent(new CustomEvent('chombutar:open-home-card-manager'))}
                 className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-black/15 bg-white px-3 text-[12px] font-bold text-black/80 transition hover:border-black/40 hover:text-black"
               >
                 <SlidersHorizontal size={12} aria-hidden="true" />
@@ -332,7 +337,7 @@ export default function ProfileView({
             </ul>
           ) : (
             <p className="text-[12px] text-black/55">
-              Choose a profile picture, cover photo, or cover video for your Home gallery card, and optionally add one or more niches.
+              Choose a profile picture, cover photo, or cover video for your automatically generated Home Card, and optionally add one or more niches via Create.
             </p>
           )}
         </section>
@@ -458,13 +463,6 @@ export default function ProfileView({
           currentUserId={viewer?.id || null}
           onDelete={isOwner ? handleDeleteHomePost : null}
           onClose={() => setActiveHomePost(null)}
-        />
-      )}
-
-      {cardManagerOpen && (
-        <HomeCardManagerModal
-          onClose={() => setCardManagerOpen(false)}
-          onSaved={() => onNichesUpdated?.()}
         />
       )}
 
