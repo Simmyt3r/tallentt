@@ -8,6 +8,7 @@ import VibesShareDialog from '../components/VibesShareDialog.jsx'
 import VibesReportDialog from '../components/VibesReportDialog.jsx'
 import CompactPageHeader from '../components/CompactPageHeader.jsx'
 import PremiumDiscoveryStrip from '../components/PremiumDiscoveryStrip.jsx'
+import ContextualMatchesRail from '../components/ContextualMatchesRail.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { api, uploadVibePhoto } from '../lib/api.js'
 import { compressImageFile } from '../lib/media.js'
@@ -454,6 +455,7 @@ export default function Vibes() {
         <button key={mode} type="button" className="ct-filter-tab min-h-10"
           aria-pressed={feedMode===mode} onClick={()=>chooseFeed(mode)}>{label}</button>)}
     </nav>}
+    <ContextualMatchesRail surface="vibes" />
     <form onSubmit={publish} aria-label="Create a Vibe" className="-mx-4 sm:mx-0 rounded-none sm:rounded-2xl border-y border-x-0 sm:border border-black/10 bg-white px-4 py-3.5 sm:p-4 shadow-none sm:shadow-sm">
       <div className="flex gap-3">
         <Avatar user={user}/>

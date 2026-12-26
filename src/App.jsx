@@ -42,6 +42,10 @@ import StageCompetitions from './pages/Live/StageCompetitions.jsx'
 import StageCompetitionRoom from './pages/Live/StageCompetitionRoom.jsx'
 import StageGames from './pages/Live/StageGames.jsx'
 import VaultRoom from './pages/VaultRoom.jsx'
+import HallOfFame from './pages/HallOfFame.jsx'
+import MyMatches from './pages/MyMatches.jsx'
+import Opportunities from './pages/Opportunities.jsx'
+import GlobalCalendar from './pages/GlobalCalendar.jsx'
 import Help from './pages/Help.jsx'
 import { decideLanding } from './lib/landing.js'
 import { safeVibeReturnPath } from './lib/vibeSharing.js'
@@ -152,6 +156,10 @@ export default function App() {
     <Route path="/stage/games/:matchId" element={<ProtectedRoute><StageGames /></ProtectedRoute>} />
     <Route path="/vault" element={<ProtectedRoute><VaultRoom /></ProtectedRoute>} />
     <Route path="/vault/:username" element={<ProtectedRoute><VaultRoom /></ProtectedRoute>} />
+    <Route path="/hall-of-fame" element={<GuestOrMemberRoute guest={<HallOfFame />}><HallOfFame /></GuestOrMemberRoute>} />
+    <Route path="/matches" element={<ProtectedRoute><MyMatches /></ProtectedRoute>} />
+    <Route path="/opportunities" element={<GuestOrMemberRoute guest={<Opportunities />}><Opportunities /></GuestOrMemberRoute>} />
+    <Route path="/calendar" element={<GuestOrMemberRoute guest={<GlobalCalendar />}><GlobalCalendar /></GuestOrMemberRoute>} />
     <Route path="/live/stage" element={<Navigate to="/live" replace />} />
     <Route path="/live/arena/:id?" element={<Navigate to="/live" replace />} />
     <Route path="/guest-resume" element={<ProtectedRoute><GuestResume/></ProtectedRoute>} />

@@ -897,3 +897,99 @@ export function maskLeaks(text) {
   return text.replace(/\b(whatsapp|telegram|tg\b|call me|my number|hmu|dm me)\b/gi, '••••')
 }
 
+export const ecosystemApi = {
+  // Stage 1: EOMS, Roles & External Organisers
+  listOpportunities: (params = {}) =>
+    request(`/api/ecosystem?${new URLSearchParams({ action: 'opportunities', ...Object.fromEntries(Object.entries(params).filter(([, v]) => v != null && v !== '')) })}`, { cache: 'no-store' }),
+  getOpportunityDetail: (id) =>
+    request(`/api/ecosystem?action=opportunity_detail&id=${encodeURIComponent(id)}`, { cache: 'no-store' }),
+  createOpportunity: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'opportunity_create', ...body }) }),
+  updateOpportunityStatus: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'opportunity_status', ...body }) }),
+  editOpportunity: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'opportunity_edit', ...body }) }),
+  participationAction: (action, body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action, ...body }) }),
+  manageParticipant: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'participant_manage', ...body }) }),
+  reportOpportunity: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'opportunity_report', ...body }) }),
+  getMyRoles: () => request('/api/ecosystem?action=my_roles', { cache: 'no-store' }),
+  getMyOrganisers: () => request('/api/ecosystem?action=my_organisers', { cache: 'no-store' }),
+  createOrganiser: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'organiser_create', ...body }) }),
+  adminListOrganisers: () => request('/api/ecosystem?action=admin_organisers', { cache: 'no-store' }),
+  adminUpdateOrganiser: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'admin_organiser_update', ...body }) }),
+  adminAssignOrganiserPermission: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'admin_organiser_permission', ...body }) }),
+  adminVerifyRole: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'admin_verify_role', ...body }) }),
+
+  // Stage 2: Programmes, Global Calendar, ODP & Paid Matching
+  listProgrammes: (params = {}) =>
+    request(`/api/ecosystem?${new URLSearchParams({ action: 'programmes', ...Object.fromEntries(Object.entries(params).filter(([, v]) => v != null && v !== '')) })}`, { cache: 'no-store' }),
+  createProgramme: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'programme_create', ...body }) }),
+  updateProgramme: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'programme_update', ...body }) }),
+  listCalendar: (params = {}) =>
+    request(`/api/ecosystem?${new URLSearchParams({ action: 'calendar', ...Object.fromEntries(Object.entries(params).filter(([, v]) => v != null && v !== '')) })}`, { cache: 'no-store' }),
+  addExternalCalendarEvent: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'calendar_add_external', ...body }) }),
+  listOdp: () => request('/api/ecosystem?action=odp_initiatives', { cache: 'no-store' }),
+  createOdp: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'odp_create', ...body }) }),
+  listPaidMatching: () => request('/api/ecosystem?action=paid_matching_requests', { cache: 'no-store' }),
+  createPaidMatching: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'paid_matching_request', ...body }) }),
+
+  // Stage 3: 11-Type Ratings & Appeals
+  getRatingsSummary: (userId = '') =>
+    request(`/api/ecosystem?action=ratings_summary${userId ? `&user_id=${encodeURIComponent(userId)}` : ''}`, { cache: 'no-store' }),
+  submitRating: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'rating_submit', ...body }) }),
+  submitRatingAppeal: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'rating_appeal_submit', ...body }) }),
+  adminResolveRatingAppeal: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'admin_rating_appeal_resolve', ...body }) }),
+
+  // Stage 4: ODMS, My Matches, Contextual Rails & Unified Notifications
+  getMyMatches: (params = {}) =>
+    request(`/api/ecosystem?${new URLSearchParams({ action: 'my_matches', ...Object.fromEntries(Object.entries(params).filter(([, v]) => v != null && v !== '')) })}`, { cache: 'no-store' }),
+  refreshMatches: () =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'matching_refresh' }) }),
+  getContextualMatches: (surface) =>
+    request(`/api/ecosystem?action=contextual_matches&surface=${encodeURIComponent(surface)}`, { cache: 'no-store' }),
+  getMatchingPreferences: () => request('/api/ecosystem?action=matching_preferences', { cache: 'no-store' }),
+  saveMatchingPreferences: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'matching_preferences_save', ...body }) }),
+  sendMatchFeedback: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'match_feedback', ...body }) }),
+  getNotificationSettings: () => request('/api/ecosystem?action=notification_settings', { cache: 'no-store' }),
+  saveNotificationSettings: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'notification_settings_save', ...body }) }),
+
+  // Stage 5: Hall of Fame, Governance, Appeals & Data Intelligence
+  getHallOfFameByCategories: (category = '') =>
+    request(`/api/ecosystem?action=hall_of_fame${category ? `&category=${encodeURIComponent(category)}` : ''}`, { cache: 'no-store' }),
+  adminIssueHofAward: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'admin_hof_award', ...body }) }),
+  getGovernanceOverview: () => request('/api/ecosystem?action=governance_overview', { cache: 'no-store' }),
+  createGovernanceCase: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'governance_case_create', ...body }) }),
+  secondOfficerReview: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'governance_case_second_review', ...body }) }),
+  submitGovernanceAppeal: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'governance_appeal_submit', ...body }) }),
+  decideGovernanceAppeal: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'governance_appeal_decide', ...body }) }),
+  getConfigVersions: () => request('/api/ecosystem?action=config_versions', { cache: 'no-store' }),
+  saveConfigVersion: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'config_version_save', ...body }) }),
+  getIntelligence: (scope = 'personal') =>
+    request(`/api/ecosystem?action=intelligence&scope=${encodeURIComponent(scope)}`, { cache: 'no-store' }),
+}
+
+

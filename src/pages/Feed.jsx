@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom'
 import BentoCard from '../components/BentoCard'
 import { bookHat, submitApplication } from '../lib/hatActions'
 import { normalizeUsername } from '../lib/profile.js'
+import ContextualMatchesRail from '../components/ContextualMatchesRail.jsx'
 
 const PAGE_SIZE = 12
 
@@ -169,6 +170,7 @@ export default function Feed() {
         fixed
         innerClassName="mx-auto max-w-[660px]"
       />
+      <ContextualMatchesRail surface="bentofield" />
 
       {loading ? (
         <p role="status" className="py-16 text-center text-[13px] font-medium text-black/45">

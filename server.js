@@ -195,6 +195,10 @@ async function routeApi(req, res, pathname, url) {
     const monetizationHandler = await loadHandler('monetization', () => import('./api/monetization/index.js'))
     return monetizationHandler(req, res)
   }
+  if (pathname === '/api/ecosystem') {
+    const ecosystemHandler = await loadHandler('ecosystem', () => import('./api/ecosystem/index.js'))
+    return ecosystemHandler(req, res)
+  }
 
   res.statusCode = 404
   res.setHeader('Content-Type', 'application/json; charset=utf-8')

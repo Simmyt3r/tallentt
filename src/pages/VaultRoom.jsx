@@ -9,7 +9,6 @@ import { api } from '../lib/api.js'
 export default function VaultRoom() {
   const { username } = useParams()
   const [vault, setVault] = useState(null)
-  const [hof, setHof] = useState(null)
   const [selectedAward, setSelectedAward] = useState(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -18,22 +17,12 @@ export default function VaultRoom() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [vaultData, hofData] = await Promise.all([
-        api.getStageVault(username || ''),
-        api.getHallOfFame(),
-      ])
+      const vaultData = await api.getStageVault(username || '')
       setVault(vaultData)
-      setHof(hofData)
       setSelectedAward((prev) => prev || vaultData.achievements?.[0] || null)
       setError('')
     } catch (err) {
       setError(err.message || 'Could not load Vault.')
-      try {
-        const hofData = await api.getHallOfFame()
-        setHof(hofData)
-      } catch {
-        // Ignore secondary failure when access denied
-      }
     } finally {
       setLoading(false)
     }
@@ -68,12 +57,15 @@ export default function VaultRoom() {
 
   return (
     <main className="mx-auto max-w-[1040px] space-y-5 pb-10">
-      <CompactPageHeader title="My Vault & Hall of Fame" icon={Crown} />
+      <CompactPageHeader title="My Vault" icon={Crown} />
       <div className="flex flex-wrap items-center justify-between gap-3 text-[12px] font-semibold">
-        <Link to="/live/competitions" className="text-[#0A13E6] hover:underline">
-          ← Stage Competitions
+        <Link to="/hall-of-fame" className="text-[#0A13E6] hover:underline">
+          View public Hall of Fame →
         </Link>
         <div className="flex items-center gap-4">
+          <Link to="/live/competitions" className="text-[#0A13E6] hover:underline">
+            Stage Competitions
+          </Link>
           <Link to="/stage/games" className="text-[#0A13E6] hover:underline">
             Game Challenges
           </Link>
@@ -112,19 +104,19 @@ export default function VaultRoom() {
                 <div className="space-y-3 rounded-2xl border border-black/10 bg-white p-4">
                   <h2 className="flex items-center gap-1.5 text-[14px] font-black text-[#111837]">
                     <Lock size={14} className="text-[#0A13E6]" />
-                    Private-by-control access
+                    Visibility (open by default)
                   </h2>
                   <label className="block text-[12px] font-bold">
-                    Who can enter this Vault
+                    Who can view this Vault
                     <select
                       disabled={saving}
                       value={vault.privacy.visibility}
                       onChange={(e) => savePrivacy({ visibility: e.target.value })}
                       className="mt-1 h-10 w-full rounded-xl border border-black/20 bg-white px-3 text-[12px]"
                     >
+                      <option value="public">Open (default — view-only)</option>
+                      <option value="associates">Accepted Associates only</option>
                       <option value="private">Private (Owner only)</option>
-                      <option value="associates">Accepted Associates</option>
-                      <option value="public">Public showcase</option>
                     </select>
                   </label>
                   <label className="block text-[12px] font-bold">
@@ -233,62 +225,15 @@ export default function VaultRoom() {
         </>
       )}
 
-      {hof && (
-        <section className="space-y-3 rounded-2xl border border-black/10 bg-white p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-[15px] font-black text-[#111837]">
-              <Trophy size={16} className="text-[#0A13E6]" />
-              Stage Hall of Fame Ranking
-            </h2>
-            <span className="text-[11px] font-semibold text-black/55">
-              Active within 90 days · {hof.inactive_removed_count} inactive removed
-            </span>
-          </div>
-          {hof.my_status && !hof.my_status.in_hall_of_fame && (
-            <p className="rounded-xl bg-amber-50 p-3 text-[12px] font-semibold text-amber-900">
-              Your Hall of Fame spot paused after 90 days without Stage activity. All lifetime Niche Card achievements remain permanent in your Vault — play or host on Stage to return to ranking.
-            </p>
-          )}
-          {hof.rankings.length === 0 ? (
-            <p className="text-[12px] text-black/55">No active ranked participants in the last 90 days yet.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-[12px]">
-                <thead>
-                  <tr className="border-b border-black/10 text-black/55">
-                    <th className="py-2 pr-3 font-bold">Rank</th>
-                    <th className="py-2 pr-3 font-bold">Participant</th>
-                    <th className="py-2 pr-3 font-bold">Points</th>
-                    <th className="py-2 pr-3 font-bold">Wins</th>
-                    <th className="py-2 pr-3 font-bold">Awards</th>
-                    <th className="py-2 font-bold">Vault</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-black/5 tabular-nums">
-                  {hof.rankings.map((row) => (
-                    <tr key={row.user_id}>
-                      <td className="py-2.5 pr-3 font-black text-[#0A13E6]">#{row.rank}</td>
-                      <td className="py-2.5 pr-3 font-bold text-[#111837]">@{row.username}</td>
-                      <td className="py-2.5 pr-3 font-bold">{row.total_points}</td>
-                      <td className="py-2.5 pr-3">{row.wins_count}</td>
-                      <td className="py-2.5 pr-3">{row.achievements_count}</td>
-                      <td className="py-2.5">
-                        {row.vault_accessible ? (
-                          <Link to={`/vault/${encodeURIComponent(row.username)}`} className="font-bold text-[#0A13E6] hover:underline">
-                            Enter 3D Vault
-                          </Link>
-                        ) : (
-                          <span className="text-black/45">Private</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      )}
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/10 bg-[#FAFAF8] p-4 text-[12px]">
+        <div className="flex items-center gap-2 font-semibold text-black/75">
+          <Trophy size={16} className="text-[#7A5200]" />
+          <span>My Vault is your personal trophy room. Hall of Fame is a separate public destination under Explore.</span>
+        </div>
+        <Link to="/hall-of-fame" className="rounded-full bg-[#7A5200] px-4 py-2 text-[11.5px] font-bold text-white">
+          Open Hall of Fame
+        </Link>
+      </section>
     </main>
   )
 }

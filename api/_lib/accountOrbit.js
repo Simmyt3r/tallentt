@@ -5,6 +5,7 @@ import {query,getClient} from './db.js'
 import {notifyUser} from './notifications.js'
 import {keepUpOrbitSummary} from './keepUpMilestones.js'
 import {milestoneOrbitSummary} from './verifiedMilestones.js'
+import {getOrbitQualityModifier} from './ecosystemRatings.js'
 
 export const ORBIT_DEFAULTS=Object.freeze({
   profile:15, verification:20, completed_work:25,
@@ -129,6 +130,8 @@ export async function accountOrbit(userId){
   orbit.byRole.talent.evidence.verified_work.points+=workTalent
   orbit.byRole.client.evidence.showcase_activity.points+=socialClient
   orbit.byRole.client.evidence.verified_work.points+=workClient
+  const qualityMod=await getOrbitQualityModifier(userId).catch(()=>({factor:1,revealed_count:0}))
+  orbit.rating_quality={factor:qualityMod.factor,revealed_count:qualityMod.revealed_count,note:'Quality modulates existing allocations only; never creates duplicate weight or publishing privileges.'}
   orbit.milestones={keep_up:keepUp,verified}
   return orbit
 }

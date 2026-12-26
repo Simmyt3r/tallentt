@@ -171,7 +171,7 @@ export async function getVaultRoom(viewerId, targetUsername = null) {
     [ownerRow.id],
   )
   const privacy = privRows[0] || {
-    visibility: 'private',
+    visibility: 'public',
     allow_3d_inspection: true,
     show_on_hall_of_fame: true,
     room_theme: 'obsidian',
@@ -247,7 +247,7 @@ export async function getVaultRoom(viewerId, targetUsername = null) {
 
 export async function updateVaultPrivacy(userId, body) {
   await assertVaultInstalled()
-  const visibility = String(body?.visibility || 'private').trim().toLowerCase()
+  const visibility = String(body?.visibility || 'public').trim().toLowerCase()
   if (!VALID_VISIBILITIES.has(visibility)) {
     throw bad(400, 'Vault visibility must be private, associates, or public.')
   }
@@ -283,7 +283,7 @@ export async function getHallOfFameRanking(viewerId = null) {
       `SELECT h.user_id, h.total_points, h.wins_count, h.matches_count, h.achievements_count,
               h.last_stage_activity_at,
               u.username, u.full_name, u.avatar_url,
-              COALESCE(vp.visibility, 'private') AS vault_visibility
+              COALESCE(vp.visibility, 'public') AS vault_visibility
        FROM hall_of_fame_participants h
        JOIN users u ON u.id = h.user_id
        LEFT JOIN vault_privacy_settings vp ON vp.user_id = h.user_id

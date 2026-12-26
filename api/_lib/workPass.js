@@ -8,6 +8,7 @@ import { workPassPrintEligibility } from './workPassPrint.js'
 import { signedHatMediaEnabled, verifyNewHatMedia, claimHatMediaPermits } from './hatMediaUpload.js'
 import { workPassTier, WORK_PASS_DISCLAIMER } from '../../shared/workPass.js'
 import { signingPublicKey, signWorkPassClaim } from './workPassSigning.js'
+import { getUserRatingSummary } from './ecosystemRatings.js'
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
 const invalid = (code, message) => Object.assign(new Error(message), { status: code })
@@ -80,9 +81,12 @@ export async function getWorkPass(username, viewerId=null) {
   // Claims can be decoded by anyone who scans the QR. Never sign private breakdowns.
   claim.roleOrbit=publicRoleOrbit(roleOrbit)
   const {token,keyId}=await signWorkPassClaim(claim)
+  const ratingSummary = await getUserRatingSummary(user.id, viewerId).catch(() => ({ by_type: [] }))
+  const totalRevealedRatings = (ratingSummary.by_type || []).reduce((n, t) => n + Number(t.count || 0), 0)
   return {user:{username:user.username,name:user.full_name,role:user.role,avatarUrl:user.avatar_url,
       skills:user.skills||[],industry:user.industry||[],headline:user.headline},
-    tier,roleTiers,orbit,roleOrbit:viewerId===user.id?roleOrbit:claim.roleOrbit,paidTrackingMonths,completedJobs,successfulHires,rating:null,ratingCount:0,
+    tier,roleTiers,orbit,roleOrbit:viewerId===user.id?roleOrbit:claim.roleOrbit,paidTrackingMonths,completedJobs,successfulHires,
+    rating:null,ratingCount:totalRevealedRatings,ratingsByType:ratingSummary.by_type||[],
     ...(viewerId===user.id?{printEligibility}:{}),
     claim,token,keyId,
     signatureStatus:token?'signed':'not_configured',disclaimer:WORK_PASS_DISCLAIMER,

@@ -40,11 +40,13 @@ import AdminShowroomConfig from '../components/AdminShowroomConfig.jsx'
 import AdminLiveModeration from '../components/AdminLiveModeration.jsx'
 import AdminAttendance from '../components/AdminAttendance.jsx'
 import AdminMonetization from '../components/AdminMonetization.jsx'
+import AdminEcosystemIntelligence from '../components/AdminEcosystemIntelligence.jsx'
 import UserIdentity from '../components/UserIdentity'
 import { identityFromHat, identityFromRow, resolveIdentity } from '../lib/profile.js'
 
 const SECTIONS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'intelligence', label: 'Intelligence & Governance', icon: Activity },
   { id: 'users', label: 'Users', icon: Users },
   { id: 'deals', label: 'Deals & Escrow', icon: Handshake },
   { id: 'finance', label: 'Finance', icon: Wallet },
@@ -323,6 +325,7 @@ export default function Admin() {
               {tab === 'push' && <PushSetupPanel />}
               {tab === 'migrations' && <AdminMigrations /> }
               {tab === 'work-pass' && <AdminWorkPassSigning /> }
+              {tab === 'intelligence' && <AdminEcosystemIntelligence /> }
               {tab === 'audit' && <AuditTable rows={filtered} />}
             </section>
           )}
