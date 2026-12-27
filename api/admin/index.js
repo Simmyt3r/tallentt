@@ -55,6 +55,13 @@ import {
   getAdminVapidStatus,
   updateAdminVapidSubject,
 } from '../_lib/pushNotifications.js'
+import {
+  getAdminEmailOverview,
+  sendOnboardingEmail,
+  sendPlatformUpdateBroadcast,
+  sendTestEmail,
+  verifySmtpConnection,
+} from '../_lib/emailService.js'
 
 const DASHBOARD_LIMIT = 50
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -104,6 +111,7 @@ export default async function handler(req, res) {
       if (params.get('action') === 'db_migrations') return json(res, 200, await adminMigrationStatus())
       if (params.get('action') === 'work_pass_signing') return json(res,200,await adminSigningStatus())
       if (params.get('action') === 'push_config') return json(res, 200, await getAdminVapidStatus())
+      if (params.get('action') === 'email_config') return json(res, 200, await getAdminEmailOverview())
       if (params.get('action') === 'gallery_review') return json(res,200,await adminGalleryQueue())
       if (params.get('action') === 'showroom_reports') return json(res, 200, await getShowroomReviewQueue())
       if (params.get('action') === 'showroom_appeals') return json(res, 200, await showroomAppealsQueue())
@@ -402,6 +410,67 @@ async function handleAdminAction(admin, body) {
        VALUES ($1, 'update_vapid_subject', 'push_config', $2::jsonb)`,
       [admin.id, JSON.stringify({ subject: result.subject })],
     )
+    return result
+  }
+
+  if (action === 'verify_smtp') {
+    const result = await verifySmtpConnection()
+    await query(
+      `INSERT INTO admin_audit_logs (admin_id, action, target_type, metadata)
+       VALUES ($1, 'verify_smtp', 'email_config', $2::jsonb)`,
+      [admin.id, JSON.stringify({ ok: result.ok, host: result.status?.host || null })],
+    ).catch(() => {})
+    return result
+  }
+
+  if (action === 'send_test_email') {
+    const destination = String(body?.to || admin.email || '').trim()
+    const result = await sendTestEmail({ to: destination, requestedBy: admin.id })
+    await query(
+      `INSERT INTO admin_audit_logs (admin_id, action, target_type, metadata)
+       VALUES ($1, 'send_test_email', 'email_config', $2::jsonb)`,
+      [admin.id, JSON.stringify({ ok: result.ok })],
+    ).catch(() => {})
+    return result
+  }
+
+  if (action === 'send_onboarding_test_email') {
+    const destination = String(body?.to || admin.email || '').trim()
+    const result = await sendOnboardingEmail({
+      to: destination,
+      fullName: body?.fullName || admin.username || '',
+      username: admin.username || '',
+      role: body?.role || 'talent',
+      isTest: true,
+      requestedBy: admin.id,
+    })
+    await query(
+      `INSERT INTO admin_audit_logs (admin_id, action, target_type, metadata)
+       VALUES ($1, 'send_onboarding_test_email', 'email_config', $2::jsonb)`,
+      [admin.id, JSON.stringify({ ok: result.ok, role: result.role })],
+    ).catch(() => {})
+    return result
+  }
+
+  if (action === 'send_email_update') {
+    const result = await sendPlatformUpdateBroadcast({
+      adminId: admin.id,
+      subject: body?.subject,
+      headline: body?.headline,
+      body: body?.body,
+      linkUrl: body?.linkUrl,
+      audience: body?.audience,
+    })
+    await query(
+      `INSERT INTO admin_audit_logs (admin_id, action, target_type, metadata)
+       VALUES ($1, 'send_email_update', 'email_broadcast', $2::jsonb)`,
+      [admin.id, JSON.stringify({
+        audience: result.broadcast?.audience,
+        recipients: result.recipientsCount,
+        sent: result.sentCount,
+        failed: result.failedCount,
+      })],
+    ).catch(() => {})
     return result
   }
 

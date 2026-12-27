@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import jwt from 'jsonwebtoken'
 import { query } from './db.js'
 import { hashPassword, toPublicUser } from './auth.js'
+import { sendOnboardingEmail } from './emailService.js'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const USERNAME_RE = /^[A-Za-z0-9._-]{3,30}$/
@@ -277,7 +278,15 @@ export async function authenticateWithGoogle(body = {}) {
        RETURNING ${USER_SELECT_COLUMNS}`,
       [fullName, cleanUsername, claims.email, passwordHash, body.role, safeCountry, safeLga, claims.picture],
     )
-    return { created: true, user: toPublicUser(inserted.rows[0]) }
+    const createdUser = toPublicUser(inserted.rows[0])
+    void sendOnboardingEmail({
+      userId: createdUser.id,
+      to: createdUser.email,
+      fullName: createdUser.full_name,
+      username: createdUser.username,
+      role: createdUser.role,
+    }).catch((err) => console.error('google onboarding email failed:', err?.message || err))
+    return { created: true, user: createdUser }
   } catch (err) {
     if (err.code === '23505') {
       const field = err.constraint?.includes('username') ? 'Username' : 'Email'

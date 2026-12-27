@@ -1,5 +1,6 @@
 import { query } from './db.js'
 import { dispatchStoredNotification } from './pushNotifications.js'
+import { sendNotificationEmail } from './emailService.js'
 import { NOTIFICATION_LANES, notificationLaneSql, isNoisyNotification } from './notificationPriority.js'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -184,7 +185,12 @@ export async function notifyUserWithQuery(
 export async function notifyUser(payload) {
   try {
     const notification = await notifyUserWithQuery(query, payload)
-    if (notification) await dispatchStoredNotification(notification)
+    if (notification) {
+      await Promise.allSettled([
+        dispatchStoredNotification(notification),
+        sendNotificationEmail(notification),
+      ])
+    }
     return notification
   } catch (err) {
     console.error('notification insert failed:', err)

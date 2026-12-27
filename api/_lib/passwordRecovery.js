@@ -1,6 +1,7 @@
 import { randomBytes, createHash } from 'node:crypto'
 import { query, getClient } from './db.js'
 import { hashPassword } from './auth.js'
+import { isSmtpConfigured, renderEmailTemplate, sendEmail } from './emailService.js'
 
 const emailPattern = /^[^ @]+@[^ @]+[.][^ @]+$/
 const digest = text => createHash('sha256').update(text).digest('hex')
@@ -9,13 +10,14 @@ const failure = (status, message) => Object.assign(new Error(message), { status 
 
 function configuration() {
   const base = process.env.APP_PUBLIC_URL || process.env.VITE_APP_URL
+  const useSmtp = isSmtpConfigured()
   const key = process.env.RESEND_API_KEY
   const from = process.env.PASSWORD_RESET_FROM
   let url
   try { url = new URL(base) } catch {}
-  if (!key || !from || !url || url.protocol !== 'https:' || !url.hostname)
+  if ((!useSmtp && (!key || !from)) || !url || (url.protocol !== 'https:' && process.env.NODE_ENV === 'production') || !url.hostname)
     throw failure(503, 'Password recovery is not configured. An administrator must configure email delivery and the public application URL.')
-  return { base: url.origin, key, from }
+  return { base: url.origin, useSmtp, key, from }
 }
 
 function ipFingerprint(req) {
@@ -54,17 +56,35 @@ export async function requestPasswordReset(req, email) {
     VALUES ($1,$2,NOW()+INTERVAL '30 minutes')`, [tokenHash,userId])
   const link = cfg.base + '/auth?reset=' + encodeURIComponent(token)
   try {
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + cfg.key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from: cfg.from, to: [normalized], subject: 'Reset your ChombuTar password',
-        text: 'A password reset was requested for your ChombuTar account.\n\nUse this single-use link within 30 minutes:\n' + link +
-          '\n\nIf you did not request this, ignore this message. Never share this link.',
-      }),
-      signal: AbortSignal.timeout(10000),
-    })
-    if (!response.ok) throw new Error('Email provider returned ' + response.status)
+    if (cfg.useSmtp) {
+      const { html, text } = renderEmailTemplate({
+        eyebrow: 'Account Security',
+        headline: 'Reset your ChombuTar password',
+        body: 'A password reset was requested for your ChombuTar account.\n\nUse the button below within 30 minutes. This link can only be used once.\n\nIf you did not request this, you can safely ignore this email and never share this link.',
+        ctaLabel: 'Reset Password',
+        ctaUrl: link,
+        footerNote: 'Security email sent to protect your ChombuTar account.',
+      })
+      const result = await sendEmail({
+        to: normalized,
+        subject: 'Reset your ChombuTar password',
+        text,
+        html,
+      })
+      if (!result.ok) throw new Error(result.error || 'SMTP delivery failed')
+    } else {
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + cfg.key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          from: cfg.from, to: [normalized], subject: 'Reset your ChombuTar password',
+          text: 'A password reset was requested for your ChombuTar account.\n\nUse this single-use link within 30 minutes:\n' + link +
+            '\n\nIf you did not request this, ignore this message. Never share this link.',
+        }),
+        signal: AbortSignal.timeout(10000),
+      })
+      if (!response.ok) throw new Error('Email provider returned ' + response.status)
+    }
   } catch (error) {
     console.error('Password recovery email failed:', error.message)
     await query('DELETE FROM password_reset_tokens WHERE token_hash=$1', [tokenHash]).catch(() => {})

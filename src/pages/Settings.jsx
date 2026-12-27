@@ -3,6 +3,7 @@ import {useNavigate} from 'react-router-dom'
 import {Bell,BookOpen,Eye,EyeOff,HardDriveDownload,LockKeyhole,Settings2,ShieldCheck,SlidersHorizontal,Wallet} from 'lucide-react'
 import {useAuth} from '../context/AuthContext.jsx'
 import PushNotificationSettings from '../components/PushNotificationSettings.jsx'
+import EmailNotificationSettings from '../components/EmailNotificationSettings.jsx'
 import EcosystemNotificationSettings from '../components/EcosystemNotificationSettings.jsx'
 import AdParticipationControls from '../components/AdParticipationControls.jsx'
 import {api} from '../lib/api.js'
@@ -134,6 +135,7 @@ export default function Settings(){
     </section>}
     {section==='notifications'&&<div aria-label="Notification preferences">
       <PushNotificationSettings/>
+      <EmailNotificationSettings/>
       <EcosystemNotificationSettings/>
     </div>}
     {section==='privacy'&&<section aria-label="Privacy preferences" className="space-y-5">

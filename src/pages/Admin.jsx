@@ -15,6 +15,7 @@ import {
   KeyRound,
   Database,
   LayoutDashboard,
+  Mail,
   RefreshCw,
   Save,
   ShieldCheck,
@@ -41,6 +42,7 @@ import AdminLiveModeration from '../components/AdminLiveModeration.jsx'
 import AdminAttendance from '../components/AdminAttendance.jsx'
 import AdminMonetization from '../components/AdminMonetization.jsx'
 import AdminEcosystemIntelligence from '../components/AdminEcosystemIntelligence.jsx'
+import AdminEmailSetup from '../components/AdminEmailSetup.jsx'
 import UserIdentity from '../components/UserIdentity'
 import { identityFromHat, identityFromRow, resolveIdentity } from '../lib/profile.js'
 
@@ -64,6 +66,7 @@ const SECTIONS = [
   { id: 'vibes-videos', label: 'Vibes Reports & Media', icon: ShieldCheck },
   { id: 'showroom-config', label: 'Showroom Settings', icon: ShieldCheck },
   { id: 'push', label: 'Push Setup', icon: BellRing },
+  { id: 'email', label: 'Email & Updates', icon: Mail },
   { id: 'migrations', label: 'Database Migrations', icon: Database },
   { id: 'work-pass', label: 'Work Pass Security', icon: KeyRound },
   { id: 'audit', label: 'Audit Log', icon: FileText },
@@ -323,6 +326,7 @@ export default function Admin() {
               {tab === 'orbit' && <AdminOrbitAndHatReview />}
               {tab === 'showroom-config' && <AdminShowroomConfig />}
               {tab === 'push' && <PushSetupPanel />}
+              {tab === 'email' && <AdminEmailSetup />}
               {tab === 'migrations' && <AdminMigrations /> }
               {tab === 'work-pass' && <AdminWorkPassSigning /> }
               {tab === 'intelligence' && <AdminEcosystemIntelligence /> }

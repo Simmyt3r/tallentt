@@ -129,6 +129,12 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ action: 'update_push_preferences', preferences }),
     }),
+  getEmailConfig: () => request('/api/auth?action=email-config', { cache: 'no-store' }),
+  updateEmailPreferences: (preferences) =>
+    request('/api/auth', {
+      method: 'PUT',
+      body: JSON.stringify({ action: 'update_email_preferences', preferences }),
+    }),
   markNotificationRead: (notificationId) =>
     request('/api/auth', {
       method: 'PUT',
@@ -590,6 +596,23 @@ export const api = {
   updateAdminVapidSubject: (subject) => request('/api/admin', {
     method: 'POST',
     body: JSON.stringify({ action: 'update_vapid_subject', subject }),
+  }),
+  getAdminEmailConfig: () => request('/api/admin?action=email_config', { cache: 'no-store' }),
+  verifyAdminSmtp: () => request('/api/admin', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'verify_smtp' }),
+  }),
+  sendAdminTestEmail: (to) => request('/api/admin', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'send_test_email', to }),
+  }),
+  sendAdminOnboardingTestEmail: (to, role = 'talent') => request('/api/admin', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'send_onboarding_test_email', to, role }),
+  }),
+  sendAdminEmailUpdate: (payload) => request('/api/admin', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'send_email_update', ...payload }),
   }),
   getDisputes: (status, before) => request(`/api/admin?action=disputes&status=${status}${before ? `&before=${encodeURIComponent(before)}` : ''}`),
   getDispute: (id, before, eventsBefore) => request(`/api/admin?action=dispute&escrow_id=${encodeURIComponent(id)}${before ? `&before=${encodeURIComponent(before)}` : ''}${eventsBefore ? `&events_before=${encodeURIComponent(eventsBefore)}` : ''}`),

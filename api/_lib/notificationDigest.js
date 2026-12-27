@@ -1,5 +1,6 @@
 import { query } from './db.js'
 import { ensurePushStorage,sendDigestPush } from './pushNotifications.js'
+import { dispatchDailyEmailDigest } from './emailService.js'
 
 // One daily production run. Only unread, consequential Fame activity is
 // included. Likes, views and generic prompts never enter this query.
@@ -51,5 +52,12 @@ export async function dispatchDailyFameDigests(){
       }
     }))
   }
-  return {processed:rows.length,claimed,delivered,failed,limited:rows.length===100||claimed<rows.length}
+  const email = await dispatchDailyEmailDigest().catch(() => ({
+    processed: 0,
+    claimed: 0,
+    delivered: 0,
+    failed: 0,
+    error: true,
+  }))
+  return {processed:rows.length,claimed,delivered,failed,limited:rows.length===100||claimed<rows.length,email}
 }

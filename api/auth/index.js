@@ -35,6 +35,12 @@ import {
   savePushSubscription,
   updatePushPreferences,
 } from '../_lib/pushNotifications.js'
+import {
+  getEmailPreferences,
+  isSmtpConfigured,
+  sendOnboardingEmail,
+  updateEmailPreferences,
+} from '../_lib/emailService.js'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const USERNAME_RE = /^[A-Za-z0-9._-]{3,30}$/
@@ -91,6 +97,7 @@ export default async function handler(req, res) {
     if (action === 'notifications') return handleNotifications(req, res, url)
     if (action === 'notification-count') return handleNotificationCount(req, res)
     if (action === 'push-config') return handlePushConfig(req, res)
+    if (action === 'email-config') return handleEmailConfig(req, res)
     return json(res, 400, { error: 'Unknown action.' })
   }
 
@@ -315,6 +322,13 @@ async function handleRegister(body, res) {
     const user = toPublicUser(result.rows[0])
     const token = signSession({ sub: user.id })
     setSessionCookie(res, token)
+    void sendOnboardingEmail({
+      userId: user.id,
+      to: user.email,
+      fullName: user.full_name,
+      username: user.username,
+      role: user.role,
+    }).catch((err) => console.error('onboarding email failed:', err?.message || err))
     return json(res, 201, { user })
   } catch (err) {
     if (err.code === '23505') {
@@ -387,6 +401,25 @@ async function handlePushConfig(req, res) {
   } catch (err) {
     console.error('push config error:', err)
     return json(res, 500, { error: 'Failed to load push notification settings.' })
+  }
+}
+
+async function handleEmailConfig(req, res) {
+  const session = getSessionUser(req)
+  if (!session?.sub) return json(res, 401, { error: 'Not signed in' })
+  try {
+    const [{ rows }, preferences] = await Promise.all([
+      query('SELECT email FROM users WHERE id = $1 LIMIT 1', [session.sub]),
+      getEmailPreferences(session.sub),
+    ])
+    return json(res, 200, {
+      configured: isSmtpConfigured(),
+      email: rows[0]?.email || null,
+      preferences,
+    })
+  } catch (err) {
+    console.error('email config error:', err)
+    return json(res, 500, { error: 'Failed to load email notification settings.' })
   }
 }
 
@@ -474,6 +507,16 @@ async function handleProfileUpdate(req, res) {
     } catch (err) {
       console.error('push preference update error:', err)
       return json(res, err.status || 500, { error: err.status ? err.message : 'Failed to update push preferences.' })
+    }
+  }
+
+  if (body?.action === 'update_email_preferences') {
+    try {
+      const preferences = await updateEmailPreferences(session.sub, body.preferences || {})
+      return json(res, 200, { preferences })
+    } catch (err) {
+      console.error('email preference update error:', err)
+      return json(res, err.status || 500, { error: err.status ? err.message : 'Failed to update email preferences.' })
     }
   }
 
