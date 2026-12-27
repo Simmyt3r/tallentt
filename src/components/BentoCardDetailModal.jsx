@@ -408,19 +408,21 @@ export default function BentoCardDetailModal({ hat, escrow, showMedia = true, on
                 activeMedia.type === 'video' ? (
                   <video
                     key={activeMedia.url}
-                    src={cldVideo(activeMedia.url, { w: 1080 })}
-                    poster={cldVideoPoster(activeMedia.url, { w: 1080, crop: 'limit' })}
+                    src={cldVideo(activeMedia.url, { w: 1080 }) || activeMedia.url}
+                    poster={activeMedia.poster_url || cldVideoPoster(activeMedia.url, { w: 1080, crop: 'limit' }) || undefined}
                     controls
+                    playsInline
                     preload="metadata"
-                    className="w-full h-full object-contain max-h-[70vh]"
+                    className="w-full h-full object-contain max-h-[70vh] bg-black"
                     aria-label={activeMedia.caption || `${displayName || 'Portfolio'} video`}
                     onError={() => markMediaBroken(safeMediaIndex)}
                   />
                 ) : (
                   <img
                     key={activeMedia.url}
-                    src={cldImage(activeMedia.url, { w: 1080, crop: 'limit' })}
+                    src={cldImage(activeMedia.url, { w: 1080, crop: 'limit' }) || activeMedia.url}
                     alt={activeMedia.caption || (displayName ? `${displayName}'s work` : 'Portfolio media')}
+                    referrerPolicy="no-referrer"
                     className="w-full h-full object-contain max-h-[70vh]"
                     onError={() => markMediaBroken(safeMediaIndex)}
                   />
@@ -441,6 +443,7 @@ export default function BentoCardDetailModal({ hat, escrow, showMedia = true, on
                 {mediaItems.map((m, idx) => {
                   const broken = brokenMedia.has(idx)
                   const selected = idx === safeMediaIndex
+                  const videoPoster = m.type === 'video' ? (m.poster_url || cldVideoPoster(m.url, { w: 112, h: 112 })) : ''
                   return (
                     <button
                       key={`${m.url}-${idx}`}
@@ -462,20 +465,24 @@ export default function BentoCardDetailModal({ hat, escrow, showMedia = true, on
                         </div>
                       ) : m.type === 'video' ? (
                         <div className="relative w-full h-full bg-black">
-                          <img
-                            src={cldVideoPoster(m.url, { w: 112, h: 112 })}
-                            alt=""
-                            loading="lazy"
-                            className="w-full h-full object-cover opacity-70"
-                            onError={() => markMediaBroken(idx)}
-                          />
-                          <Play size={12} className="absolute inset-0 m-auto text-white" fill="white" />
+                          {videoPoster ? (
+                            <img
+                              src={videoPoster}
+                              alt=""
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover opacity-75"
+                              onError={(e) => { e.currentTarget.style.display = 'none' }}
+                            />
+                          ) : null}
+                          <Play size={14} className="absolute inset-0 m-auto text-white drop-shadow" fill="white" />
                         </div>
                       ) : (
                         <img
-                          src={cldImage(m.url, { w: 112, h: 112 })}
+                          src={cldImage(m.url, { w: 112, h: 112 }) || m.url}
                           alt=""
                           loading="lazy"
+                          referrerPolicy="no-referrer"
                           className="w-full h-full object-cover"
                           onError={() => markMediaBroken(idx)}
                         />

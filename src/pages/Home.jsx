@@ -53,6 +53,10 @@ function HomeCard({
     : ''
   const previewVideoSrc = isVideo ? cldVideo(mediaUrl) || mediaUrl : ''
 
+  useEffect(() => {
+    setImgFailed(false)
+  }, [thumbSrc, mediaUrl])
+
   const handleSurfaceClick = () => {
     if (hasMedia && !imgFailed) {
       onOpenMedia(card)

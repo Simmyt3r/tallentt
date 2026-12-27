@@ -22,6 +22,7 @@ import { HOME_VIDEO_PREVIEW_SECONDS } from '../../shared/homePost.js'
 import { shareSignedWorkPassVideo } from '../lib/workPassVideoShare.js'
 import { canOfferShowroomAd, SHOWROOM_AD_POLICY } from '../../shared/showroomAdPolicy.js'
 import PremiumDiscoveryStrip from './PremiumDiscoveryStrip.jsx'
+import ContextualMatchesRail from './ContextualMatchesRail.jsx'
 
 const keyToId = (key) => {
   const idx = key.indexOf('~')
@@ -1095,7 +1096,10 @@ export default function Showroom() {
       )}
 
       {!isCascadeDirectory && !loading && view!=='top12' && (
-        <PremiumDiscoveryStrip surface="showroom" search={serverSearch} />
+        <>
+          <ContextualMatchesRail surface="showroom" />
+          <PremiumDiscoveryStrip surface="showroom" search={serverSearch} />
+        </>
       )}
 
       {!isCascadeDirectory && !loading && view!=='top12' && !category && homePosts.length > 0 && (
@@ -1142,9 +1146,15 @@ export default function Showroom() {
                         src={thumb}
                         alt={post.display_niche_title || post.real_name}
                         loading="lazy"
+                        referrerPolicy="no-referrer"
+                        onError={(e) => { e.currentTarget.style.display = 'none' }}
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                       />
-                    ) : null}
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center bg-[#182042] text-xs font-semibold text-white/60">
+                        Showcase
+                      </div>
+                    )}
                     {isVideo && (
                       <span className="pointer-events-none absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-full bg-black/55 text-white">
                         <Play size={12} fill="currentColor" className="translate-x-[1px]" />

@@ -88,10 +88,10 @@ function ShowroomPost({
       }
 
   const stageClass = !hasMedia
-    ? 'relative w-full h-[180px] overflow-hidden bg-[#F7F3EB]'
+    ? `relative w-full h-[180px] overflow-hidden ${isDark ? 'bg-[#0F1522]' : 'bg-[#F3EFE7]'}`
     : isAudio
       ? 'relative w-full h-[200px] sm:h-[220px] overflow-hidden bg-[#0b0b0b]'
-      : 'relative w-full overflow-hidden bg-[#F7F3EB]'
+      : `relative w-full overflow-hidden ${isDark ? 'bg-[#0F1522]' : 'bg-[#F3EFE7]'}`
 
   return (
     <article
@@ -166,7 +166,7 @@ function ShowroomPost({
 
       <div className={stageClass} style={stageStyle}>
         {hat.top12_rank && (
-          <span className="pointer-events-none absolute bottom-3 left-3 z-20 rounded-full border border-amber-400 bg-black/80 px-3 py-1.5 text-[11px] font-black text-amber-200">
+          <span className="pointer-events-none absolute top-3 left-3 z-20 rounded-full border border-amber-400 bg-black/80 px-3 py-1 text-[11px] font-black text-amber-200">
             #{hat.top12_rank} · {hat.work_pass_tier} Niche Card
           </span>
         )}
@@ -175,6 +175,7 @@ function ShowroomPost({
           alt={caption || postTitle || `${ownerName}'s Showroom ${isVideo ? 'video' : 'post'}`}
           playing={playing}
           muted={muted}
+          isDark={isDark}
           onMutedChange={onMutedChange}
           onOpen={() => onView(hat.id)}
           onDimensions={({ w, h }) => {
@@ -196,7 +197,7 @@ function ShowroomPost({
             className="absolute right-3 top-3 z-20 flex items-start justify-end focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             aria-label={`View details for ${ownerName}'s video`}
           >
-            <span className="inline-flex min-h-10 items-center rounded-full border border-white/20 bg-black/75 px-3 text-[11px] font-bold text-white">
+            <span className="inline-flex min-h-9 items-center rounded-full border border-white/25 bg-black/75 px-3 text-[11px] font-bold text-white backdrop-blur-sm">
               View details
             </span>
           </button>

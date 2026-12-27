@@ -18,7 +18,12 @@ function withTransform(url, transform) {
   const match = url.match(/\/(image|video)\/upload\//)
   if (!match) return url
   const at = match.index + match[0].length
-  return url.slice(0, at) + transform + '/' + url.slice(at)
+  const rest = url.slice(at)
+  // Avoid duplicating transforms when an already-transformed Cloudinary URL is passed back in.
+  if (!/^v\d+\//.test(rest) && /^[a-z0-9_,.-]+\//.test(rest) && /(f_|q_|w_|h_|c_|so_|g_)/.test(rest.split('/')[0])) {
+    return url
+  }
+  return url.slice(0, at) + transform + '/' + rest
 }
 
 // A right-sized, auto-format/auto-quality image — f_auto picks WebP/AVIF
@@ -29,7 +34,7 @@ function withTransform(url, transform) {
 // *displayed* at — callers should size up ~2x for retina, not send the
 // original dimensions.
 export function cldImage(url, { w, h, crop = 'fill' } = {}) {
-  if (!url) return url
+  if (!url) return ''
   const parts = ['f_auto', 'q_auto']
   if (w) parts.push(`w_${w}`)
   if (h) parts.push(`h_${h}`)
@@ -43,24 +48,20 @@ export function cldImage(url, { w, h, crop = 'fill' } = {}) {
   return withTransform(url, parts.join(','))
 }
 
-// A still JPG frame pulled from a *video* URL — for every place a video
-// is only ever shown as a static thumbnail (grid tiles, rails, thumbnail
-// strips) rather than actually played. This ships zero video bytes:
-// Cloudinary generates the frame from its stored copy and returns a
-// plain image. (Swapping the extension to .jpg on an otherwise-unchanged
-// /video/upload/ URL is the documented way to ask Cloudinary for a video
-// thumbnail — the resource stays "video", only the delivered format
-// changes.)
+// A still JPG frame pulled from a Cloudinary *video* URL — for every place a
+// video is shown as a static thumbnail (grid tiles, rails, thumbnail strips)
+// rather than actually played. Returns '' for non-Cloudinary video URLs so
+// callers never pass a raw .mp4/.webm URL into an <img> tag.
 export function cldVideoPoster(url, { w, h, crop = 'fill' } = {}) {
-  if (!url || typeof url !== 'string' || !/\/video\/upload\//.test(url)) return url
-  const parts = ['so_0', 'q_auto']
+  if (!url || typeof url !== 'string' || !/\/video\/upload\//.test(url)) return ''
+  const parts = ['so_0', 'f_jpg', 'q_auto']
   if (w) parts.push(`w_${w}`)
   if (h) parts.push(`h_${h}`)
   if (w || h) {
     parts.push(`c_${crop}`)
     if (crop === 'fill' || crop === 'thumb' || crop === 'crop') parts.push('g_auto')
   }
-  return withTransform(url, parts.join(',')).replace(/\.\w+(\?.*)?$/, '.jpg$1')
+  return withTransform(url, parts.join(',')).replace(/\.(mp4|mov|webm|m4v|avi|mkv|ogv)(\?.*)?$/i, '.jpg$2')
 }
 
 // Capped, re-encoded video for actual playback — f_auto lets Cloudinary
@@ -69,7 +70,7 @@ export function cldVideoPoster(url, { w, h, crop = 'fill' } = {}) {
 // source is never streamed pixel-for-pixel into a 480px-wide reel slide
 // or a phone screen. Never upscales anything smaller than `w`.
 export function cldVideo(url, { w } = {}) {
-  if (!url) return url
+  if (!url) return ''
   const parts = ['f_auto', 'q_auto']
   if (w) parts.push(`w_${w}`, 'c_limit')
   return withTransform(url, parts.join(','))

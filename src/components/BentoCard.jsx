@@ -1,7 +1,8 @@
 // Path: src/components/BentoCard.jsx
 import { useEffect, useRef, useState } from 'react'
-import { BookOpen, Send, Share2, SmilePlus } from 'lucide-react'
+import { BookOpen, ImageOff, Send, Share2, SmilePlus } from 'lucide-react'
 import { shareContent } from '../lib/shareContent.js'
+import { cldImage, cldVideo, cldVideoPoster } from '../lib/cloudinary.js'
 import { useAccountOrbit } from '../lib/useAccountOrbit.js'
 import BentoCardDetailModal from './BentoCardDetailModal'
 import UserIdentity from './UserIdentity'
@@ -42,6 +43,7 @@ export default function BentoCard({
   const [pickerOpen, setPickerOpen] = useState(false)
   const [popping, setPopping] = useState(false)
   const [transientStat, setTransientStat] = useState(null)
+  const [mediaFailed, setMediaFailed] = useState(false)
 
   const isTalent = hat.role === 'talent'
   const layout = getShowroomTemplate(hat.showroom_template)
@@ -82,6 +84,7 @@ export default function BentoCard({
       : null
   const activeMedia = flyer || featuredMedia || null
   const hasMedia = Boolean(activeMedia)
+  useEffect(() => { setMediaFailed(false) }, [activeMedia?.url])
   const mediaDividerColor = hasAccent
     ? accentColor
     : (isDark ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.18)')
@@ -260,22 +263,34 @@ export default function BentoCard({
                 className="h-[3px] w-full"
                 style={{ backgroundColor: mediaDividerColor }}
               />
-              <figure className="m-0 bg-black/[0.04]">
-                {activeMedia.type === 'video' ? (
+              <figure className={`m-0 overflow-hidden ${isDark ? 'bg-[#0F1522]' : 'bg-[#F3EFE7]'}`}>
+                {mediaFailed ? (
+                  <div className={`flex aspect-[16/9] w-full flex-col items-center justify-center gap-1.5 text-[12px] font-medium ${isDark ? 'text-white/50' : 'text-black/45'}`}>
+                    <ImageOff size={22} aria-hidden="true" />
+                    <span>Media unavailable</span>
+                  </div>
+                ) : activeMedia.type === 'video' ? (
                   <video
-                    src={activeMedia.url}
+                    src={cldVideo(activeMedia.url, { w: 960 }) || activeMedia.url}
+                    poster={activeMedia.poster_url || cldVideoPoster(activeMedia.url, { w: 960, crop: 'limit' }) || undefined}
                     controls
+                    playsInline
                     preload="metadata"
-                    className="aspect-[16/9] w-full object-cover"
+                    onError={() => setMediaFailed(true)}
+                    className="aspect-[16/9] w-full bg-black object-contain"
                   />
                 ) : (
                   <img
-                    src={activeMedia.url}
+                    src={flyer
+                      ? cldImage(activeMedia.url, { w: 960, crop: 'limit' }) || activeMedia.url
+                      : cldImage(activeMedia.url, { w: 960, h: 540, crop: 'fill' }) || activeMedia.url}
                     alt={activeMedia.caption || `${hat.hat_name || hat.hat_title} media`}
                     loading="lazy"
+                    referrerPolicy="no-referrer"
+                    onError={() => setMediaFailed(true)}
                     className={
                       flyer
-                        ? 'w-full h-[228px] object-contain bg-[#F7F3EB]'
+                        ? 'max-h-[340px] w-full object-contain'
                         : 'aspect-[16/9] w-full object-cover'
                     }
                   />

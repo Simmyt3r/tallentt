@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { X, ArrowUpRight, ChevronLeft, ChevronRight, Trash2 } from 'lucide-react'
+import { X, ArrowUpRight, ChevronLeft, ChevronRight, Trash2, ImageOff } from 'lucide-react'
 import { cldImage, cldVideo, cldVideoPoster } from '../lib/cloudinary.js'
 
 /**
@@ -33,14 +33,20 @@ export default function HomeMediaViewer({
   }, [item, isHomePost])
 
   const [activeIndex, setActiveIndex] = useState(0)
+  const [mediaFailed, setMediaFailed] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
 
   useEffect(() => {
     setActiveIndex(0)
+    setMediaFailed(false)
     setDeleteError('')
     setDeleting(false)
   }, [item?.id])
+
+  useEffect(() => {
+    setMediaFailed(false)
+  }, [activeIndex])
 
   useEffect(() => {
     if (!item) return undefined
@@ -185,14 +191,23 @@ export default function HomeMediaViewer({
           </button>
         )}
 
-        {isVideo ? (
+        {mediaFailed ? (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex flex-col items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 px-8 py-12 text-center text-white/65"
+          >
+            <ImageOff size={28} aria-hidden="true" />
+            <p className="text-[13px] font-semibold">This media couldn&rsquo;t be loaded.</p>
+          </div>
+        ) : isVideo ? (
           <video
             key={videoSrc}
             src={videoSrc}
-            poster={posterSrc}
+            poster={posterSrc || undefined}
             controls
             autoPlay
             playsInline
+            onError={() => setMediaFailed(true)}
             onClick={(e) => e.stopPropagation()}
             className="max-h-full max-w-full rounded-lg bg-black object-contain shadow-2xl"
           />
@@ -202,6 +217,7 @@ export default function HomeMediaViewer({
             src={imageSrc}
             alt={nicheHeading || item.title || activeMedia.caption || `Showcase by ${item.real_name}`}
             referrerPolicy="no-referrer"
+            onError={() => setMediaFailed(true)}
             onClick={(e) => e.stopPropagation()}
             className="max-h-full max-w-full rounded-lg object-contain shadow-2xl"
           />
@@ -255,7 +271,13 @@ export default function HomeMediaViewer({
                   }`}
                 >
                   {thumb ? (
-                    <img src={thumb} alt="" className="h-full w-full object-cover" />
+                    <img
+                      src={thumb}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      onError={(e) => { e.currentTarget.style.display = 'none' }}
+                      className="h-full w-full object-cover"
+                    />
                   ) : (
                     <span className="grid h-full w-full place-items-center bg-white/15 text-[10px] font-bold">
                       {index + 1}

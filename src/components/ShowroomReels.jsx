@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { craftHatPurpose } from '../../shared/hatPurpose.js'
 import { getPrimaryIdentity, identityFromHat } from '../lib/profile.js'
-import { cldImage } from '../lib/cloudinary.js'
+import { cldImage, cldVideo, cldVideoPoster } from '../lib/cloudinary.js'
 import { formatEngagementCount } from '../lib/engagementCount.js'
 
 function getPrimaryMedia(item) {
@@ -43,12 +43,17 @@ function ReelSlide({
 }) {
   const videoRef = useRef(null)
   const [pausedByUser, setPausedByUser] = useState(false)
+  const [mediaFailed, setMediaFailed] = useState(false)
   const [flashIcon, setFlashIcon] = useState(null)
   const flashTimer = useRef(0)
 
   const media = getPrimaryMedia(item)
   const isVideo = media?.type === 'video'
   const isAudio = media?.type === 'audio'
+  const videoSrc = isVideo ? cldVideo(media.url, { w: 1080 }) || media.url : ''
+  const videoPoster = isVideo ? (media?.poster_url || cldVideoPoster(media.url, { w: 1080, crop: 'limit' }) || undefined) : undefined
+  const imageSrc = !isVideo && !isAudio && media?.url ? cldImage(media.url, { w: 1200, crop: 'limit' }) || media.url : ''
+  useEffect(() => { setMediaFailed(false) }, [media?.url])
   const owner = identityFromHat(item)
   const ownerName = getPrimaryIdentity(owner)
   const handle = String(item.username || '').replace(/^[@^]+/, '')
@@ -142,32 +147,41 @@ function ReelSlide({
         tabIndex={isVideo ? -1 : undefined}
         aria-label={isVideo ? (pausedByUser ? 'Play reel video' : 'Pause reel video') : undefined}
       >
-        {isVideo ? (
+        {mediaFailed ? (
+          <div className="flex flex-col items-center gap-3 px-6 text-center text-white/60">
+            <Clapperboard size={36} aria-hidden="true" />
+            <p className="text-sm font-semibold">This media is currently unavailable.</p>
+          </div>
+        ) : isVideo ? (
           <video
             ref={videoRef}
-            src={media.url}
+            src={videoSrc}
+            poster={videoPoster}
             playsInline
             loop
             muted={muted}
             preload={active ? 'auto' : 'metadata'}
+            onError={() => setMediaFailed(true)}
             className="h-full w-full bg-black object-contain"
           />
         ) : isAudio ? (
           <div className="flex w-full max-w-md flex-col items-center gap-5 px-6 text-center">
             <div className="grid h-28 w-28 place-items-center overflow-hidden rounded-full border-2 border-white/20 bg-white/10 text-3xl font-black">
               {avatarUrl ? (
-                <img src={cldImage(avatarUrl, { w: 224, h: 224 })} alt="" className="h-full w-full object-cover" />
+                <img src={cldImage(avatarUrl, { w: 224, h: 224 })} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
               ) : (
                 String(ownerName || 'T').slice(0, 1).toUpperCase()
               )}
             </div>
             <p className="text-sm font-bold text-white/80">Audio talent showcase</p>
-            <audio src={media.url} controls preload="metadata" className="w-full" />
+            <audio src={cldVideo(media.url) || media.url} controls preload="metadata" className="w-full" />
           </div>
-        ) : media?.url ? (
+        ) : imageSrc ? (
           <img
-            src={media.url}
+            src={imageSrc}
             alt={title || `${ownerName}'s talent showcase`}
+            referrerPolicy="no-referrer"
+            onError={() => setMediaFailed(true)}
             className="h-full w-full bg-[#0B0C0F] object-contain"
             loading={active ? 'eager' : 'lazy'}
           />

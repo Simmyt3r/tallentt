@@ -53,6 +53,7 @@ function RelatedItem({ hat, onSelect }) {
               src={thumb}
               alt=""
               loading="lazy"
+              referrerPolicy="no-referrer"
               onError={() => setBroken(true)}
               className="absolute inset-0 w-full h-full object-cover"
             />
@@ -306,17 +307,23 @@ export default function ShowroomDetailModal({
                 </div>
                 {mediaItems.length>1 && <div role="group" aria-label="Showroom media selection"
                   className="flex max-w-full gap-2 overflow-x-auto border-b border-black/10 p-2">
-                  {mediaItems.map((asset,index)=><button key={asset.id||index} type="button"
-                    aria-label={'View media '+(index+1)+' of '+mediaItems.length}
-                    aria-pressed={index===mediaIndex}
-                    onClick={()=>selectMedia(index)}
-                    className={'h-14 w-16 shrink-0 overflow-hidden rounded-lg border-2 '+(index===mediaIndex?'border-[#0A13E6]':'border-transparent')}>
-                    {asset.type==='video'
-                      ? <img src={cldVideoPoster(asset.url,{w:112,h:96})} alt="" className="h-full w-full object-cover"/>
-                      : asset.type==='image'
-                        ? <img src={cldImage(asset.url,{w:112,h:96})} alt="" className="h-full w-full object-cover"/>
-                        : <span className="grid h-full w-full place-items-center bg-black text-white text-[11px]">Audio</span>}
-                  </button>)}
+                  {mediaItems.map((asset,index)=>{
+                    const videoThumb = asset.type==='video' ? (asset.poster_url || cldVideoPoster(asset.url,{w:112,h:96})) : ''
+                    const imgThumb = asset.type==='image' ? (cldImage(asset.url,{w:112,h:96}) || asset.url) : ''
+                    return <button key={asset.id||index} type="button"
+                      aria-label={'View media '+(index+1)+' of '+mediaItems.length}
+                      aria-pressed={index===mediaIndex}
+                      onClick={()=>selectMedia(index)}
+                      className={'relative h-14 w-16 shrink-0 overflow-hidden rounded-lg border-2 bg-[#14192A] '+(index===mediaIndex?'border-[#0A13E6]':'border-transparent')}>
+                      {asset.type==='video'
+                        ? (videoThumb
+                            ? <img src={videoThumb} alt="" referrerPolicy="no-referrer" onError={(e)=>{e.currentTarget.style.display='none'}} className="h-full w-full object-cover"/>
+                            : <span className="grid h-full w-full place-items-center text-white/80"><Play size={14} fill="currentColor"/></span>)
+                        : asset.type==='image'
+                          ? <img src={imgThumb} alt="" referrerPolicy="no-referrer" onError={(e)=>{e.currentTarget.style.display='none'}} className="h-full w-full object-cover"/>
+                          : <span className="grid h-full w-full place-items-center bg-black text-white text-[11px]">Audio</span>}
+                    </button>
+                  })}
                 </div>}
 
                 <div className="sr-actions flex items-center gap-0.5 px-2 md:px-3 border-b border-black/10">

@@ -17,10 +17,15 @@ export default function HomeVideoCover({
   const videoRef = useRef(null);
   const [inView, setInView] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [posterFailed, setPosterFailed] = useState(false);
 
   useEffect(() => {
     setFailed(false);
   }, [src]);
+
+  useEffect(() => {
+    setPosterFailed(false);
+  }, [poster]);
 
   useEffect(() => {
     const node = videoRef.current;
@@ -40,9 +45,17 @@ export default function HomeVideoCover({
   }, [src]);
 
   useEffect(() => {
+    const onVis = () => {
+      if (document.hidden) videoRef.current?.pause();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
+
+  useEffect(() => {
     const node = videoRef.current;
     if (!node || failed) return;
-    if (active && inView) {
+    if (active && inView && !document.hidden) {
       node.muted = true;
       const playPromise = node.play();
       if (playPromise && typeof playPromise.catch === 'function') {
@@ -57,7 +70,7 @@ export default function HomeVideoCover({
     const node = event.currentTarget;
     if (previewSeconds > 0 && node.currentTime >= previewSeconds) {
       node.currentTime = 0;
-      if (active && inView) {
+      if (active && inView && !document.hidden) {
         const playPromise = node.play();
         if (playPromise && typeof playPromise.catch === 'function') {
           playPromise.catch(() => {});
@@ -67,8 +80,15 @@ export default function HomeVideoCover({
   };
 
   if (!src || failed) {
-    return poster ? (
-      <img src={poster} alt={alt} className={className} loading="lazy" />
+    return poster && !posterFailed ? (
+      <img
+        src={poster}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        onError={() => setPosterFailed(true)}
+        className={className}
+        loading="lazy"
+      />
     ) : (
       <div className={`bg-[#10141C] flex items-center justify-center text-white/50 text-xs ${className}`}>
         Preview unavailable
@@ -80,7 +100,7 @@ export default function HomeVideoCover({
     <video
       ref={videoRef}
       src={src}
-      poster={poster || undefined}
+      poster={poster && !posterFailed ? poster : undefined}
       aria-label={alt}
       className={className}
       muted
@@ -91,7 +111,7 @@ export default function HomeVideoCover({
         const node = videoRef.current;
         if (!node) return;
         node.currentTime = 0;
-        if (active && inView) {
+        if (active && inView && !document.hidden) {
           const playPromise = node.play();
           if (playPromise && typeof playPromise.catch === 'function') {
             playPromise.catch(() => {});

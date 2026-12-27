@@ -20,6 +20,7 @@ function MediaInner({
   alt = '',
   playing = false,
   muted = false,
+  isDark = false,
   onMutedChange,
   onOpen,
   onDimensions,
@@ -30,38 +31,27 @@ function MediaInner({
   const isAudio = media?.type === 'audio' && !!url
   const isImage = !!url && !isVideo && !isAudio
   // Cloudinary's 'limit' transformation preserves the original aspect ratio.
-  const imageSrc = isImage ? cldImage(url, { w: width, crop: 'limit' }) : ''
-  const videoPoster = isVideo ? cldVideoPoster(url, { w: width, crop: 'limit' }) : ''
+  const imageSrc = isImage ? cldImage(url, { w: width, crop: 'limit' }) || url : ''
+  const videoPoster = isVideo ? (media?.poster_url || cldVideoPoster(url, { w: width, crop: 'limit' }) || undefined) : undefined
+  const videoSrc = isVideo ? cldVideo(url, { w: width }) || url : ''
 
   const elRef = useRef(null)
   const [status, setStatus] = useState(url ? 'loading' : 'empty') // loading | ready | error | empty
 
-  // Latest values for effects/handlers that must not re-run on every change.
   const mutedRef = useRef(muted)
   mutedRef.current = muted
   const onMutedChangeRef = useRef(onMutedChange)
   onMutedChangeRef.current = onMutedChange
 
-  // Manual playback only. The first video frame/poster may load, but
-  // neither scrolling to a post nor opening its detail may start playback.
-  // Scrolling away or opening a different post still pauses any user-played video.
-  useEffect(()=>{
-    if(!playing) elRef.current?.pause()
-  },[playing])
+  useEffect(() => {
+    if (!playing) elRef.current?.pause()
+  }, [playing])
 
-  // Mute preference changed elsewhere (e.g. on another post).
   useEffect(() => {
     const el = elRef.current
     if (el && el.muted !== muted) el.muted = muted
   }, [muted])
 
-  // Release the network connection and decoder when this item goes away
-  // (scrolled far off, modal closed, another related post picked).
-  // The pause is immediate (a detached <video> would otherwise keep playing
-  // audio); the source is only dropped once the element is really gone. In
-  // dev, React.StrictMode runs this cleanup against a still-mounted element
-  // and re-runs the effect straight after — dropping the source then would
-  // leave a live player blank.
   useEffect(() => {
     const el = elRef.current
     return () => {
@@ -80,17 +70,26 @@ function MediaInner({
     if (m !== mutedRef.current) onMutedChangeRef.current?.(m)
   }
 
+  const stageBg = isAudio
+    ? 'bg-[#0b0b0b]'
+    : isDark
+      ? 'bg-[#0F1522]'
+      : 'bg-[#F3EFE7]'
+  const pulseBg = isDark || isAudio ? 'bg-white/[0.08]' : 'bg-black/[0.06]'
+
   return (
-    <div className={`absolute inset-0 overflow-hidden ${isAudio ? 'bg-[#0b0b0b]' : 'bg-[#F7F3EB]'}`}>
-      {status === 'loading' && <div className="absolute inset-0 animate-pulse bg-white/[0.06]" aria-hidden="true" />}
+    <div className={`absolute inset-0 overflow-hidden ${stageBg}`}>
+      {status === 'loading' && (
+        <div className={`absolute inset-0 animate-pulse ${pulseBg}`} aria-hidden="true" />
+      )}
 
       {isVideo && (
         <video
           ref={elRef}
-          src={cldVideo(url, { w: width })}
+          src={videoSrc}
           poster={videoPoster}
           aria-label={alt || 'Video'}
-          className="absolute inset-0 w-full h-full object-contain object-center bg-[#F7F3EB]"
+          className={`absolute inset-0 h-full w-full object-contain object-center ${stageBg}`}
           controls
           playsInline
           preload="metadata"
@@ -98,6 +97,7 @@ function MediaInner({
             setStatus('ready')
             onDimensions?.({ w: e.currentTarget.videoWidth, h: e.currentTarget.videoHeight })
           }}
+          onCanPlay={() => setStatus((prev) => (prev === 'error' ? prev : 'ready'))}
           onError={() => setStatus('error')}
           onVolumeChange={handleVolumeChange}
         />
@@ -108,9 +108,13 @@ function MediaInner({
           src={imageSrc}
           alt={alt}
           decoding="async"
+          loading="lazy"
+          referrerPolicy="no-referrer"
           draggable={false}
           onClick={onOpen}
-          className={`absolute inset-0 w-full h-full object-contain object-center ${onOpen ? 'cursor-zoom-in' : ''}`}
+          className={`absolute inset-0 h-full w-full object-contain object-center transition-opacity duration-200 ${
+            status === 'loading' ? 'opacity-0' : 'opacity-100'
+          } ${onOpen ? 'cursor-zoom-in' : ''}`}
           onLoad={(e) => {
             setStatus('ready')
             onDimensions?.({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })
@@ -124,7 +128,7 @@ function MediaInner({
           <Music size={40} className="text-white/40" aria-hidden="true" />
           <audio
             ref={elRef}
-            src={cldVideo(url)}
+            src={cldVideo(url) || url}
             controls
             preload="metadata"
             aria-label={alt || 'Audio'}
@@ -136,7 +140,11 @@ function MediaInner({
       )}
 
       {status === 'empty' && (
-        <div className="absolute inset-0 flex items-center justify-center text-black/45 text-[13px] font-medium">
+        <div
+          className={`absolute inset-0 flex items-center justify-center text-[13px] font-medium ${
+            isDark ? 'text-white/50' : 'text-black/45'
+          }`}
+        >
           No media
         </div>
       )}
@@ -145,10 +153,12 @@ function MediaInner({
         <div
           role="img"
           aria-label="Media unavailable"
-          className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-white/50 text-[13px] font-medium bg-[#0b0b0b]"
+          className={`absolute inset-0 flex flex-col items-center justify-center gap-2 text-[13px] font-medium ${
+            isDark || isAudio ? 'bg-[#0F1522] text-white/55' : 'bg-[#EFEBE3] text-black/50'
+          }`}
         >
           <ImageOff size={28} aria-hidden="true" />
-          Media unavailable
+          <span>Media unavailable</span>
         </div>
       )}
     </div>
