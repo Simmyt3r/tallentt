@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowDown, ArrowRight, ArrowUpRight } from 'lucide-react'
+import { ArrowDown, ArrowRight, ArrowUpRight, BadgeCheck, Layers, Scale, ShieldCheck } from 'lucide-react'
 import AuthFormCard from '../components/AuthFormCard.jsx'
 import '../styles/guest.css'
 
@@ -58,6 +58,41 @@ const TRUST_FEATURES = [
     meta: 'Completed history · Peer endorsements · Verifiable proof',
     surface: 'bg-white',
     span: 'lg:col-span-6',
+  },
+]
+
+const HERO_TRUST_BADGES = [
+  {
+    id: 'escrow',
+    title: 'Milestone Escrow',
+    subtitle: 'Checkpoint fund release',
+    icon: ShieldCheck,
+    floatClass: 'ct-trust-float-a',
+    positionClass: 'xl:left-0 xl:top-[18%] lg:-left-2 lg:top-[11%]',
+  },
+  {
+    id: 'niche-pass',
+    title: 'Verified Niche Pass',
+    subtitle: 'Portable talent proof',
+    icon: BadgeCheck,
+    floatClass: 'ct-trust-float-b',
+    positionClass: 'xl:right-0 xl:top-[20%] lg:-right-2 lg:top-[12%]',
+  },
+  {
+    id: 'dispute',
+    title: 'Dispute Protection',
+    subtitle: 'Structured review',
+    icon: Scale,
+    floatClass: 'ct-trust-float-c',
+    positionClass: 'xl:left-2 xl:bottom-[17%] lg:left-0 lg:bottom-[8%]',
+  },
+  {
+    id: 'ecosystem',
+    title: '11 Engagement Types',
+    subtitle: 'One trusted ecosystem',
+    icon: Layers,
+    floatClass: 'ct-trust-float-d',
+    positionClass: 'xl:right-2 xl:bottom-[19%] lg:right-0 lg:bottom-[9%]',
   },
 ]
 
@@ -165,21 +200,41 @@ export default function Landing() {
       </header>
 
       <main className="mx-auto max-w-[1200px] px-4 sm:px-6">
-        {/* Centered Single-Column Welcome Hero */}
+        {/* Centered Single-Column Welcome Hero with Entrance Animations & Floating Trust Badges */}
         <section
           aria-label="Welcome to Chombutar"
-          className="flex min-h-[calc(100svh-4rem)] flex-col items-center justify-center py-16 text-center sm:py-24"
+          className="ct-hero-shell relative flex min-h-[calc(100svh-4rem)] flex-col items-center justify-center py-16 text-center sm:py-24"
         >
-          <div className="mx-auto max-w-[780px] space-y-6">
-            <h1 className="ct-welcome-headline">
+          <div className="ct-hero-ambient" aria-hidden="true" />
+
+          {/* Desktop floating trust badges flanking the centered hero without overlapping text or CTAs */}
+          <div className="pointer-events-none hidden lg:block" aria-hidden="true">
+            {HERO_TRUST_BADGES.map(({ id, title, subtitle, icon: Icon, floatClass, positionClass }) => (
+              <div
+                key={id}
+                className={`ct-trust-badge ${floatClass} pointer-events-auto absolute z-10 text-left ${positionClass}`}
+              >
+                <span className="ct-trust-badge-icon">
+                  <Icon size={17} aria-hidden="true" />
+                </span>
+                <div className="leading-tight">
+                  <p className="text-[12.5px] font-bold tracking-tight text-[#111827]">{title}</p>
+                  <p className="mt-0.5 text-[11px] font-medium text-[#4B5563]">{subtitle}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="relative z-20 mx-auto max-w-[740px] space-y-6">
+            <h1 className="ct-welcome-headline ct-hero-enter ct-hero-delay-1">
               Welcome to Chombutar - a platform where talents meet opportunities, potentials become reality, and endless possibilities come to life.
             </h1>
-            <p className="ct-hero-copy mx-auto max-w-[66ch]">
+            <p className="ct-hero-copy ct-hero-enter ct-hero-delay-2 mx-auto max-w-[64ch]">
               You can showcase, discover, sponsor, and hire exceptional talents and skills across every field. Connect with opportunities, unlock potentials, and turn abilities into value and lots more—all within a trusted ecosystem secured by milestone-based escrow protection and Verified Niche Pass.
             </p>
           </div>
 
-          <div className="mt-10 flex w-full max-w-[720px] flex-col items-stretch justify-center gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-3.5">
+          <div className="ct-hero-enter ct-hero-delay-3 relative z-20 mt-10 flex w-full max-w-[720px] flex-col items-stretch justify-center gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-3.5">
             <button
               type="button"
               onClick={() => openAuth('signup')}
@@ -206,11 +261,29 @@ export default function Landing() {
           <button
             type="button"
             onClick={scrollToLearnMore}
-            className="mt-6 inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap px-3 text-[14px] font-semibold text-[#0A13E6] underline underline-offset-4 transition-colors hover:text-[#080fb8]"
+            className="ct-hero-enter ct-hero-delay-4 relative z-20 mt-6 inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap px-3 text-[14px] font-semibold text-[#0A13E6] underline underline-offset-4 transition-colors hover:text-[#080fb8]"
           >
             Learn more
             <ArrowDown size={15} aria-hidden="true" />
           </button>
+
+          {/* Compact mobile/tablet trust badge grid below CTAs */}
+          <ul
+            aria-label="Platform trust highlights"
+            className="ct-hero-enter ct-hero-delay-5 relative z-20 mt-10 grid w-full max-w-[540px] grid-cols-1 gap-2.5 text-left sm:grid-cols-2 lg:hidden"
+          >
+            {HERO_TRUST_BADGES.map(({ id, title, subtitle, icon: Icon }) => (
+              <li key={id} className="ct-trust-badge w-full">
+                <span className="ct-trust-badge-icon">
+                  <Icon size={16} aria-hidden="true" />
+                </span>
+                <div className="min-w-0 leading-tight">
+                  <p className="truncate text-[12.5px] font-bold tracking-tight text-[#111827]">{title}</p>
+                  <p className="mt-0.5 truncate text-[11px] font-medium text-[#4B5563]">{subtitle}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
         </section>
 
         {/* Bottom Selected Platform Features (#learn-more) */}

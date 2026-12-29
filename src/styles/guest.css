@@ -270,3 +270,147 @@
   }
 }
 
+/* Landing hero subtle entrance animations & floating trust badges */
+.ct-hero-shell {
+  position: relative;
+  isolation: isolate;
+}
+
+.ct-hero-ambient {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.ct-hero-ambient::before,
+.ct-hero-ambient::after {
+  content: '';
+  position: absolute;
+  border-radius: 999px;
+  filter: blur(56px);
+  opacity: 0.42;
+}
+
+.ct-hero-ambient::before {
+  top: 8%;
+  left: 50%;
+  width: min(560px, 78vw);
+  height: 260px;
+  transform: translateX(-50%);
+  background: radial-gradient(circle, rgba(10, 19, 230, 0.14) 0%, rgba(10, 19, 230, 0) 72%);
+  animation: ctHeroGlowDrift 10s ease-in-out infinite alternate;
+}
+
+.ct-hero-ambient::after {
+  bottom: 12%;
+  right: 8%;
+  width: 260px;
+  height: 200px;
+  background: radial-gradient(circle, rgba(10, 19, 230, 0.09) 0%, rgba(247, 243, 235, 0) 72%);
+  animation: ctHeroGlowDriftRight 12s ease-in-out infinite alternate;
+}
+
+@keyframes ctHeroGlowDrift {
+  0% { transform: translateX(-50%) translateY(0) scale(1); }
+  100% { transform: translateX(-50%) translateY(-10px) scale(1.04); }
+}
+
+@keyframes ctHeroGlowDriftRight {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(-12px, -8px, 0) scale(1.05); }
+}
+
+.ct-hero-enter {
+  animation: ctHeroFadeUp 680ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ct-hero-delay-1 { animation-delay: 80ms; }
+.ct-hero-delay-2 { animation-delay: 160ms; }
+.ct-hero-delay-3 { animation-delay: 250ms; }
+.ct-hero-delay-4 { animation-delay: 340ms; }
+.ct-hero-delay-5 { animation-delay: 420ms; }
+
+@keyframes ctHeroFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ct-trust-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 16px;
+  border: 1px solid rgba(10, 19, 230, 0.13);
+  background: rgba(255, 255, 255, 0.9);
+  padding: 10px 14px;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 14px 34px -18px rgba(10, 19, 100, 0.22);
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), border-color 220ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ct-trust-badge:hover {
+  border-color: rgba(10, 19, 230, 0.34);
+  box-shadow: 0 18px 38px -18px rgba(10, 19, 160, 0.28);
+}
+
+.ct-trust-badge-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 10px;
+  background: rgba(10, 19, 230, 0.08);
+  color: #0A13E6;
+}
+
+.ct-trust-float-a {
+  animation: ctHeroFadeUp 700ms cubic-bezier(0.16, 1, 0.3, 1) 420ms both, ctTrustFloatA 6.4s ease-in-out 1120ms infinite;
+}
+
+.ct-trust-float-b {
+  animation: ctHeroFadeUp 700ms cubic-bezier(0.16, 1, 0.3, 1) 500ms both, ctTrustFloatB 7.2s ease-in-out 1200ms infinite;
+}
+
+.ct-trust-float-c {
+  animation: ctHeroFadeUp 700ms cubic-bezier(0.16, 1, 0.3, 1) 580ms both, ctTrustFloatB 6.8s ease-in-out 1280ms infinite;
+}
+
+.ct-trust-float-d {
+  animation: ctHeroFadeUp 700ms cubic-bezier(0.16, 1, 0.3, 1) 660ms both, ctTrustFloatA 7.6s ease-in-out 1360ms infinite;
+}
+
+@keyframes ctTrustFloatA {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-7px); }
+}
+
+@keyframes ctTrustFloatB {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(6px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ct-hero-ambient::before,
+  .ct-hero-ambient::after,
+  .ct-hero-enter,
+  .ct-trust-float-a,
+  .ct-trust-float-b,
+  .ct-trust-float-c,
+  .ct-trust-float-d {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+  .ct-trust-badge {
+    transition: none;
+  }
+}
