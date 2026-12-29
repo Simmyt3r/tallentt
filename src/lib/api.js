@@ -379,12 +379,12 @@ export const api = {
     }
     return request(`/api/showroom?${params.toString()}`, { cache: 'no-store' })
   },
-  getShowroom: (options = {}) => {
+  getShowroom: (options = {}, fetchOptions = {}) => {
     const params = new URLSearchParams()
     for (const key of ['view', 'category', 'search', 'cursor', 'creator']) {
       if (options[key]) params.set(key, String(options[key]))
     }
-    return request(`/api/showroom?${params.toString()}`)
+    return request(`/api/showroom?${params.toString()}`, fetchOptions)
   },
   removeOwnShowroomPost: (hat_id) => request('/api/showroom', {
     method: 'POST', body: JSON.stringify({ action: 'remove_own', hat_id }),
@@ -1013,6 +1013,47 @@ export const ecosystemApi = {
     request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'config_version_save', ...body }) }),
   getIntelligence: (scope = 'personal') =>
     request(`/api/ecosystem?action=intelligence&scope=${encodeURIComponent(scope)}`, { cache: 'no-store' }),
+  trackMatchEvent: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'track_match_event', ...body }) }),
+  getMatchTrafficAnalytics: (scope = 'personal') =>
+    request(`/api/ecosystem?action=match_traffic_analytics&scope=${encodeURIComponent(scope)}`, { cache: 'no-store' }),
+  createPersonalCalendarEntry: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'calendar_create_personal', ...body }) }),
+  moderateCalendarEvent: (body) =>
+    request('/api/ecosystem', { method: 'POST', body: JSON.stringify({ action: 'calendar_admin_moderate', ...body }) }),
+  getMyRankings: () => request('/api/ecosystem?action=my_rankings', { cache: 'no-store' }),
 }
 
-
+export const businessApi = {
+  listMine: () => request('/api/business?action=mine', { cache: 'no-store' }),
+  getDashboard: (businessId) =>
+    request(`/api/business?action=dashboard&business_id=${encodeURIComponent(businessId)}`, { cache: 'no-store' }),
+  getPublicProfile: (slugOrId) =>
+    request(`/api/business?action=public_profile&slug=${encodeURIComponent(slugOrId)}`, { cache: 'no-store' }),
+  getSponsoredPlacements: (surface = 'home', limit = 4) =>
+    request(`/api/business?action=sponsored_placements&surface=${encodeURIComponent(surface)}&limit=${limit}`, { cache: 'no-store' }),
+  recordSponsoredEvent: (campaignId, eventType = 'impression') =>
+    request('/api/business', { method: 'POST', body: JSON.stringify({ action: 'sponsored_event', campaign_id: campaignId, event_type: eventType }) }),
+  listTalentDiscovery: (businessId, q = '') =>
+    request(`/api/business?action=talent_discovery&business_id=${encodeURIComponent(businessId)}&q=${encodeURIComponent(q)}`, { cache: 'no-store' }),
+  create: (body) =>
+    request('/api/business', { method: 'POST', body: JSON.stringify({ action: 'create', ...body }) }),
+  switchContext: (businessId) =>
+    request('/api/business', { method: 'POST', body: JSON.stringify({ action: 'switch_context', business_account_id: businessId }) }),
+  updateProfile: (businessId, body) =>
+    request('/api/business', { method: 'POST', body: JSON.stringify({ action: 'update_profile', business_account_id: businessId, ...body }) }),
+  createCampaign: (businessId, body) =>
+    request('/api/business', { method: 'POST', body: JSON.stringify({ action: 'create_campaign', business_account_id: businessId, ...body }) }),
+  updateCampaignStatus: (businessId, campaignId, statusAction) =>
+    request('/api/business', { method: 'POST', body: JSON.stringify({ action: 'campaign_status', business_account_id: businessId, campaign_id: campaignId, status_action: statusAction }) }),
+  addMember: (businessId, body) =>
+    request('/api/business', { method: 'POST', body: JSON.stringify({ action: 'add_member', business_account_id: businessId, ...body }) }),
+  updateMemberRole: (businessId, userId, role) =>
+    request('/api/business', { method: 'POST', body: JSON.stringify({ action: 'update_member_role', business_account_id: businessId, user_id: userId, role }) }),
+  removeMember: (businessId, userId) =>
+    request('/api/business', { method: 'POST', body: JSON.stringify({ action: 'remove_member', business_account_id: businessId, user_id: userId }) }),
+  createMessage: (businessId, body) =>
+    request('/api/business', { method: 'POST', body: JSON.stringify({ action: 'create_message', business_account_id: businessId, ...body }) }),
+  createTransaction: (businessId, body) =>
+    request('/api/business', { method: 'POST', body: JSON.stringify({ action: 'create_transaction', business_account_id: businessId, ...body }) }),
+}

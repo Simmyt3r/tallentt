@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import DiscoverySearch from './DiscoverySearch.jsx'
 
@@ -32,7 +32,7 @@ export default function CompactPageHeader({
   const value = localSearch ? (searchValue ?? '') : globalSearch
   const change = localSearch ? onSearchChange : setGlobalSearch
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!fixed || !headerRef.current) return undefined
     const node = headerRef.current
     const update = () => {
@@ -44,7 +44,7 @@ export default function CompactPageHeader({
     const observer = new ResizeObserver(update)
     observer.observe(node)
     return () => observer.disconnect()
-  }, [fixed, title, showSearch, inlineSearch])
+  }, [fixed, title, showSearch, inlineSearch, status, rightSlot])
 
   function submitSearch(term) {
     const query = String(term || '').trim()

@@ -21,13 +21,16 @@ import {
 import { query } from '../_lib/db.js'
 import {
   addExternalCalendarEvent,
+  adminModerateCalendarEvent,
   createOdpInitiative,
   createPaidMatchingRequest,
+  createPersonalCalendarEntry,
   createProgramme,
   listGlobalCalendarEvents,
   listOdpInitiatives,
   listPaidMatchingRequests,
   listProgrammes,
+  syncOpportunityToCalendar,
   updateProgrammeWithHistory,
 } from '../_lib/ecosystemProgrammes.js'
 import {
@@ -36,13 +39,16 @@ import {
   submitEngagementRating,
   submitRatingAppeal,
 } from '../_lib/ecosystemRatings.js'
+import { accountOrbit } from '../_lib/accountOrbit.js'
 import {
   dispatchDeadlineReminders,
   getContextualRecommendations,
+  getMatchTrafficAnalytics,
   getMatchingPreferences,
   getMyMatches,
   getNotificationSettings,
   recordMatchFeedback,
+  recordMatchTrafficEvent,
   runMatchingForUser,
   saveMatchingPreferences,
   saveNotificationSettings,
@@ -79,7 +85,7 @@ export default async function handler(req, res) {
         return json(res, 200, await listProgrammes(req.query))
       }
       if (action === 'calendar') {
-        return json(res, 200, await listGlobalCalendarEvents(req.query))
+        return json(res, 200, await listGlobalCalendarEvents(req.query, userId))
       }
       if (action === 'hall_of_fame') {
         return json(res, 200, await listHallOfFameByCategories(req.query.category || null))
@@ -129,6 +135,46 @@ export default async function handler(req, res) {
       if (action === 'intelligence') {
         return json(res, 200, await getDataIntelligenceDashboards(userId, { scope: req.query.scope || 'personal' }))
       }
+      if (action === 'match_traffic_analytics') {
+        return json(res, 200, await getMatchTrafficAnalytics(userId, { scope: req.query.scope || 'personal' }))
+      }
+      if (action === 'my_rankings') {
+        // Reuses existing approved Orbit / Rating / Vault records without creating a duplicate scoring engine.
+        const [orbit, ratings, profileRes, vaultRes, hofRes] = await Promise.all([
+          accountOrbit(userId).catch(() => null),
+          getUserRatingSummary(userId, userId).catch(() => ({ categories: [], total_verified: 0 })),
+          query(
+            `SELECT id, full_name, username, avatar_url, role, country, lga FROM users WHERE id = $1 LIMIT 1`,
+            [userId],
+          ).catch(() => ({ rows: [] })),
+          query(
+            `SELECT COUNT(*)::int AS c FROM user_vault_items WHERE user_id = $1`,
+            [userId],
+          ).catch(() => ({ rows: [{ c: 0 }] })),
+          query(
+            `SELECT COUNT(*)::int AS c FROM hall_of_fame_awards WHERE user_id = $1`,
+            [userId],
+          ).catch(() => ({ rows: [{ c: 0 }] })),
+        ])
+        let activeNiches = 0
+        try {
+          const nRes = await query(`SELECT COUNT(*)::int AS c FROM subscriber_niches WHERE user_id = $1 AND archived_at IS NULL`, [userId])
+          activeNiches = Number(nRes.rows[0]?.c || 0)
+        } catch {
+          activeNiches = 0
+        }
+        return json(res, 200, {
+          user: profileRes.rows[0] || null,
+          orbit,
+          ratings,
+          stats: {
+            vault_items: Number(vaultRes.rows[0]?.c || 0),
+            hall_of_fame_awards: Number(hofRes.rows[0]?.c || 0),
+            active_niches: activeNiches,
+          },
+          source_note: 'Derived directly from existing Orbit, Work Pass, verified ratings, and recognition records.',
+        })
+      }
 
       return json(res, 400, { error: 'Unknown ecosystem GET action.' })
     } catch (err) {
@@ -146,12 +192,21 @@ export default async function handler(req, res) {
       if (action === 'opportunity_create') {
         const resData = await createOpportunity(userId, body)
         if (resData.opportunity?.status === 'published') {
+          await syncOpportunityToCalendar(resData.opportunity, userId).catch(() => {})
           await runMatchingForUser(userId).catch(() => {})
         }
         return json(res, 201, resData)
       }
-      if (action === 'opportunity_status') return json(res, 200, await updateOpportunityStatus(userId, body))
-      if (action === 'opportunity_edit') return json(res, 200, await editOpportunity(userId, body))
+      if (action === 'opportunity_status') {
+        const resData = await updateOpportunityStatus(userId, body)
+        if (resData.opportunity) await syncOpportunityToCalendar(resData.opportunity, userId).catch(() => {})
+        return json(res, 200, resData)
+      }
+      if (action === 'opportunity_edit') {
+        const resData = await editOpportunity(userId, body)
+        if (resData.opportunity) await syncOpportunityToCalendar(resData.opportunity, userId).catch(() => {})
+        return json(res, 200, resData)
+      }
       if (['save', 'express_interest', 'apply', 'withdraw', 'accept_invitation', 'decline_invitation'].includes(action)) {
         return json(res, 200, await recordParticipationAction(userId, body))
       }
@@ -166,6 +221,8 @@ export default async function handler(req, res) {
       if (action === 'programme_create') return json(res, 201, await createProgramme(userId, body))
       if (action === 'programme_update') return json(res, 200, await updateProgrammeWithHistory(userId, body))
       if (action === 'calendar_add_external') return json(res, 201, await addExternalCalendarEvent(userId, body))
+      if (action === 'calendar_create_personal') return json(res, 201, await createPersonalCalendarEntry(userId, body))
+      if (action === 'calendar_admin_moderate') return json(res, 200, await adminModerateCalendarEvent(userId, body))
       if (action === 'odp_create') return json(res, 201, await createOdpInitiative(userId, body))
       if (action === 'paid_matching_request') return json(res, 201, await createPaidMatchingRequest(userId, body))
 
@@ -174,10 +231,11 @@ export default async function handler(req, res) {
       if (action === 'rating_appeal_submit') return json(res, 201, await submitRatingAppeal(userId, body))
       if (action === 'admin_rating_appeal_resolve') return json(res, 200, await adminResolveRatingAppeal(userId, body))
 
-      // Stage 4: ODMS Preferences, Refresh, Feedback & Notifications
+      // Stage 4: ODMS Preferences, Refresh, Feedback, Traffic Analytics & Notifications
       if (action === 'matching_refresh') return json(res, 200, await runMatchingForUser(userId))
       if (action === 'matching_preferences_save') return json(res, 200, await saveMatchingPreferences(userId, body))
       if (action === 'match_feedback') return json(res, 200, await recordMatchFeedback(userId, body))
+      if (action === 'track_match_event') return json(res, 200, await recordMatchTrafficEvent(userId, body))
       if (action === 'notification_settings_save') return json(res, 200, await saveNotificationSettings(userId, body))
       if (action === 'dispatch_deadline_reminders') return json(res, 200, await dispatchDeadlineReminders())
 

@@ -199,6 +199,10 @@ async function routeApi(req, res, pathname, url) {
     const ecosystemHandler = await loadHandler('ecosystem', () => import('./api/ecosystem/index.js'))
     return ecosystemHandler(req, res)
   }
+  if (pathname === '/api/business') {
+    const businessHandler = await loadHandler('business', () => import('./api/business/index.js'))
+    return businessHandler(req, res)
+  }
 
   res.statusCode = 404
   res.setHeader('Content-Type', 'application/json; charset=utf-8')

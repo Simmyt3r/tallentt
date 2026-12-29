@@ -23,14 +23,14 @@ export const NAV_INTERFACES = [
   { to: '/showroom', icon: Store, label: 'Showroom' },
   { to: '/bento', icon: LayoutGrid, label: 'Bentofield' },
   { to: '/vibes', icon: MessageSquareHeart, label: 'Hits & Vibes' },
-  { to: '/monetization', icon: CircleDollarSign, label: 'Monetization' },
-  { to: '/advertise', icon: Megaphone, label: 'Advertise' },
-  { to: '/vault', icon: Crown, label: 'Vault & Ranking' },
+  { to: '/matches', icon: Crown, label: 'My Matches' },
+  { to: '/hall-of-fame', icon: Crown, label: 'Hall of Fame' },
 ]
 
 export const NAV_HOME_LINKS = [
   { to: '/home', icon: House, label: 'Home', end: true },
   { to: '/explore', icon: Compass, label: 'Explore' },
+  { to: '/desk', icon: Handshake, label: 'My Desk' },
   { to: '/wallet', icon: WalletIcon, label: 'Wallet' },
 ]
 
@@ -52,6 +52,13 @@ export const NAV_PRIMARY = NAV_HOME_LINKS
 const TITLES = [
   { test: (p) => p === '/' || p === '/home', title: 'Home' },
   { test: (p) => p.startsWith('/explore'), title: 'Explore' },
+  { test: (p) => p.startsWith('/desk'), title: 'My Desk' },
+  { test: (p) => p.startsWith('/rankings'), title: 'My Rankings' },
+  { test: (p) => p.startsWith('/business'), title: 'Business Dashboard' },
+  { test: (p) => p.startsWith('/matches'), title: 'My Matches' },
+  { test: (p) => p.startsWith('/opportunities'), title: 'Opportunities (EOMS)' },
+  { test: (p) => p.startsWith('/calendar'), title: 'Global Calendar' },
+  { test: (p) => p.startsWith('/hall-of-fame'), title: 'Hall of Fame' },
   { test: (p) => p === '/bento', title: 'Bentofield' },
   { test: (p) => p.startsWith('/vibes'), title: 'Hits & Vibes' },
   { test: (p) => p.startsWith('/inbox'), title: 'Chats' },
@@ -72,11 +79,11 @@ const TITLES = [
   { test: (p) => p.startsWith('/disputes'), title: 'Dispute Centre' },
   { test: (p) => p.startsWith('/live/competitions'), title: 'Stage Competitions' },
   { test: (p) => p.startsWith('/stage/games'), title: 'Stage Game Challenges' },
-  { test: (p) => p.startsWith('/vault'), title: 'Vault & Ranking' },
+  { test: (p) => p.startsWith('/vault'), title: 'My Vault' },
   { test: (p) => p.startsWith('/live'), title: 'Live Broadcast' },
   { test: (p) => p.startsWith('/admin'), title: 'Admin' },
   { test: (p) => p.startsWith('/talent/'), title: 'Talent Profile' },
-  { test: (p) => p.startsWith('/profile'), title: 'Profile' },
+  { test: (p) => p.startsWith('/profile'), title: 'My Profile' },
   { test: (p) => p.startsWith('/help'), title: 'Help & Guides' },
   { test: (p) => p.startsWith('/auth'), title: 'Sign in' },
 ]

@@ -176,9 +176,29 @@ export default async function handler(req, res) {
       if(!session?.sub) return json(res,401,{error:'Sign in to view your posts.'})
       return json(res,200,await galleryMine(session.sub))
     }
-    const {rows: hiddenStorage} = await query("SELECT to_regclass('showroom_hidden_hats') AS name, to_regclass('hat_presentation') AS hp_name")
-    const hasHiddenStorage = Boolean(hiddenStorage[0]?.name)
-    const hasHatPresentation = Boolean(hiddenStorage[0]?.hp_name)
+    const {rows: hiddenStorage} = await query(`SELECT
+      to_regclass('showroom_hidden_hats') AS name,
+      to_regclass('hat_presentation') AS hp_name,
+      to_regclass('showroom_review_state') AS review_name,
+      EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'hat_media' AND column_name = 'screening_status'
+      ) AS has_screening_status,
+      EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'users' AND column_name = 'company_suffix'
+      ) AS has_company_suffix,
+      EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'hats' AND column_name = 'engagement_niche'
+      ) AS has_engagement_niche`)
+    const schema = hiddenStorage[0] || {}
+    const hasHiddenStorage = Boolean(schema.name)
+    const hasHatPresentation = Boolean(schema.hp_name)
+    const hasReviewState = Boolean(schema.review_name)
+    const hasScreeningStatus = Boolean(schema.has_screening_status)
+    const hasCompanySuffix = Boolean(schema.has_company_suffix)
+    const hasEngagementNiche = Boolean(schema.has_engagement_niche)
     if (url.searchParams.get('action') === 'my_hidden') {
       if (!session?.sub) return json(res,401,{error:'Unauthorized'})
       if (!hasHiddenStorage) return json(res,200,{hatIds:[]})
@@ -206,6 +226,7 @@ export default async function handler(req, res) {
         categories,
         galleryPosts: [],
         galleryNextCursor: null,
+        homePosts: [],
         view,
         creatorProfile: null,
         nearbyAvailable: true,
@@ -242,7 +263,8 @@ export default async function handler(req, res) {
     const { rows: candidates } = await query(
       `WITH eligible AS (
          SELECT h.*, u.avatar_url AS owner_avatar, u.full_name AS owner_full_name,
-                u.role AS owner_role, u.company_suffix AS owner_company_suffix,
+                u.role AS owner_role,
+                ${hasCompanySuffix ? 'u.company_suffix' : 'NULL::text'} AS owner_company_suffix,
                 CASE WHEN $7 = 'new' THEN 0
                   WHEN $7 = 'trending' THEN
                     (LEAST(GREATEST(COALESCE(h.likes, 0), 0), 10000) * 5
@@ -260,16 +282,16 @@ export default async function handler(req, res) {
          WHERE h.active = true AND h.role = 'talent'
            AND EXISTS (SELECT 1 FROM hat_media m WHERE m.hat_id = h.id)
            ${hasHiddenStorage ? 'AND NOT EXISTS (SELECT 1 FROM showroom_hidden_hats hidden WHERE hidden.hat_id=h.id)' : ''}
-           AND NOT EXISTS (
+           ${hasScreeningStatus ? `AND NOT EXISTS (
              SELECT 1 FROM hat_media scanned WHERE scanned.hat_id = h.id
                AND scanned.screening_status IN ('pending', 'processing', 'held', 'rejected')
-           )
+           )` : ''}
            -- Flagged posts are paused from discovery pending exceptional review,
            -- but existing Hats/deals remain intact and can be appealed.
-           AND NOT EXISTS (
+           ${hasReviewState ? `AND NOT EXISTS (
              SELECT 1 FROM showroom_review_state s
              WHERE s.hat_id = h.id AND s.status IN ('flagged', 'restricted')
-           )
+           )` : ''}
            AND NOT (COALESCE(h.hat_title, '') || ' ' || COALESCE(h.hat_name, '') || ' ' || COALESCE(h.motto, '') ~* $8)
            AND NOT EXISTS (
              SELECT 1 FROM hat_media m
@@ -278,7 +300,7 @@ export default async function handler(req, res) {
            AND ($1::text IS NULL OR h.category = $1)
            AND ($2::text IS NULL OR h.hat_title ILIKE '%' || $2 || '%'
              OR COALESCE(h.hat_name, '') ILIKE '%' || $2 || '%'
-             OR COALESCE(h.engagement_niche, '') ILIKE '%' || $2 || '%'
+             ${hasEngagementNiche ? "OR COALESCE(h.engagement_niche, '') ILIKE '%' || $2 || '%'" : ''}
              OR h.username ILIKE '%' || $2 || '%'
              OR COALESCE(u.full_name, '') ILIKE '%' || $2 || '%'
              OR h.category ILIKE '%' || $2 || '%'
@@ -299,7 +321,8 @@ export default async function handler(req, res) {
     const mediaByHat = {}
     if (ids.length) {
       const { rows: media } = await query(
-        'SELECT id, hat_id, url, public_id, type, caption, screening_status FROM hat_media WHERE hat_id = ANY($1::uuid[]) ORDER BY created_at, id',
+        `SELECT id, hat_id, url, public_id, type, caption, ${hasScreeningStatus ? 'screening_status' : "'legacy'::text AS screening_status"}
+         FROM hat_media WHERE hat_id = ANY($1::uuid[]) ORDER BY created_at, id`,
         [ids],
       )
       for (const m of media) {
@@ -317,7 +340,12 @@ export default async function handler(req, res) {
       }
     }
 
-    const gallery = cursor ? {posts:[],nextCursor:null} : await galleryFeed(session?.sub,url)
+    const gallery = cursor
+      ? {posts:[],nextCursor:null}
+      : await galleryFeed(session?.sub,url).catch((error) => {
+          console.error('Showroom gallery lookup failed:', error)
+          return {posts:[],nextCursor:null}
+        })
     const homePosts = (!cursor && view !== 'top12' && !category)
       ? await listHomePosts({
           creatorUsername: creatorParam || '',
@@ -325,8 +353,8 @@ export default async function handler(req, res) {
           limit: 12,
         }).catch(() => [])
       : []
-    const vouchCounts=await associateVouchCounts([...hats.map(h=>h.user_id),...(gallery.posts||[]).map(p=>p.user_id)])
-    const { rows: categories } = await query('SELECT id, name FROM categories ORDER BY name')
+    const vouchCounts = await associateVouchCounts([...hats.map(h=>h.user_id),...(gallery.posts||[]).map(p=>p.user_id)]).catch(() => ({}))
+    const { rows: categories } = await query('SELECT id, name FROM categories ORDER BY name').catch(() => ({ rows: [] }))
     return json(res, 200, {
       hats: hats.map((h, index) => ({
         ...redactHatEngagement(h),

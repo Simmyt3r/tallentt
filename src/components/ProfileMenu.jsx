@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { BadgeCheck, ChevronDown, LogOut, Settings2, UserRound, Wallet } from 'lucide-react'
+import { BadgeCheck, Building2, ChevronDown, LogOut, Plus, Settings2, Trophy, UserRound, Wallet } from 'lucide-react'
 import { useAuth } from '../context/AuthContext.jsx'
+import { businessApi } from '../lib/api.js'
 import { cldImage } from '../lib/cloudinary.js'
 
-// The top avatar is the sole place for profile and account navigation.
-// Work Pass intentionally lives in the persistent navigation, not this menu.
+// The top avatar houses personal account navigation and a clearly separated
+// Business / Advertiser workspace switcher.
 const ITEMS = [
   { to: '/profile', label: 'My profile', icon: UserRound },
+  { to: '/rankings', label: 'My Rankings', icon: Trophy },
   { to: '/settings', label: 'Account settings', icon: Settings2 },
   { to: '/billing', label: 'My plans', icon: BadgeCheck },
   { to: '/wallet', label: 'Wallet', icon: Wallet },
@@ -17,12 +19,21 @@ export default function ProfileMenu() {
   const navigate = useNavigate()
   const location = useLocation()
   const [open, setOpen] = useState(false)
+  const [businesses, setBusinesses] = useState([])
   const [signingOut, setSigningOut] = useState(false)
   const [error, setError] = useState('')
   const rootRef = useRef(null)
   const triggerRef = useRef(null)
 
   useEffect(() => { setOpen(false) }, [location.pathname, location.search])
+  useEffect(() => {
+    if (!open || !user?.id) return undefined
+    let active = true
+    businessApi.listMine()
+      .then((res) => { if (active) setBusinesses(Array.isArray(res?.businesses) ? res.businesses : []) })
+      .catch(() => {})
+    return () => { active = false }
+  }, [open, user?.id])
   useEffect(() => {
     if (!open) return undefined
     function outside(event) {
@@ -90,6 +101,30 @@ export default function ProfileMenu() {
           <Icon size={17} aria-hidden="true" className="shrink-0 text-[#0A13E6]"/>
           {label}
         </Link>)}
+      </div>
+      <div className="border-t border-[#E4E6F3] bg-[#F7F3EB]/55 p-2 space-y-1">
+        <p className="px-3 pt-1 text-[10px] font-black uppercase tracking-wider text-[#5B6387]">Business / Advertiser</p>
+        {businesses.map((biz) => <Link key={biz.id} to={`/business/${biz.id}`}
+          onClick={() => {
+            setOpen(false)
+            businessApi.switchContext(biz.id).catch(() => {})
+          }}
+          className="flex min-h-10 items-center justify-between gap-2 rounded-xl px-3 text-[12px] font-bold text-[#192142] hover:bg-white hover:text-[#0A13E6]">
+          <span className="flex min-w-0 items-center gap-2.5">
+            <Building2 size={15} aria-hidden="true" className="shrink-0 text-[#0A13E6]"/>
+            <span className="truncate">{biz.business_name}</span>
+          </span>
+          <span className="shrink-0 text-[10px] font-semibold capitalize text-[#5B6387]">{biz.member_role}</span>
+        </Link>)}
+        <Link to="/business/new" onClick={() => setOpen(false)}
+          className="flex min-h-10 items-center gap-2.5 rounded-xl px-3 text-[12px] font-bold text-[#0A13E6] hover:bg-white">
+          <Plus size={15} aria-hidden="true" className="shrink-0"/>
+          Add Business Account
+        </Link>
+        {businesses.length > 0 && <Link to="/business" onClick={() => setOpen(false)}
+          className="flex min-h-9 items-center px-3 text-[11px] font-semibold text-[#5B6387] hover:text-[#0A13E6]">
+          Manage Workspaces
+        </Link>}
       </div>
       <div className="border-t border-[#E4E6F3] p-2">
         {error && <p role="alert" className="rounded-lg bg-red-50 p-2 text-[11px] text-red-700">{error}</p>}

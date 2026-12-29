@@ -37,12 +37,19 @@ function toFeed(row) {
   }
 }
 
-const PROJECTION = `SELECT p.*,u.username,u.full_name,u.avatar_url,u.role,u.company_suffix,
+async function galleryProjection() {
+  const {rows} = await query(`SELECT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'users' AND column_name = 'company_suffix'
+  ) AS has_company_suffix`)
+  const companySuffix = rows[0]?.has_company_suffix ? 'u.company_suffix' : 'NULL::text AS company_suffix'
+  return `SELECT p.*,u.username,u.full_name,u.avatar_url,u.role,${companySuffix},
  u.country,u.lga,
  (SELECT COUNT(*)::int FROM showroom_gallery_likes l WHERE l.post_id=p.id) AS likes,
  EXISTS(SELECT 1 FROM showroom_gallery_likes l WHERE l.post_id=p.id
    AND l.user_id=$1::uuid) AS liked_by_me
  FROM showroom_gallery_posts p JOIN users u ON u.id=p.author_id`
+}
 
 export async function galleryFeed(userId, url) {
   if (!await installed()) return {posts:[],nextCursor:null}
@@ -59,7 +66,8 @@ export async function galleryFeed(userId, url) {
     const {rows} = await query('SELECT lga FROM users WHERE id=$1',[userId])
     nearLga = rows[0]?.lga || null
   }
-  const {rows} = await query(`${PROJECTION}
+  const projection = await galleryProjection()
+  const {rows} = await query(`${projection}
    WHERE p.moderation_status='visible' AND p.deleted_at IS NULL
    AND ($2::uuid IS NULL OR (p.created_at,p.id) <
       (SELECT created_at,id FROM showroom_gallery_posts WHERE id=$2))
@@ -77,7 +85,8 @@ export async function galleryFeed(userId, url) {
 export async function galleryPost(userId, id) {
   requireId(id)
   await requireStorage()
-  const {rows} = await query(`${PROJECTION}
+  const projection = await galleryProjection()
+  const {rows} = await query(`${projection}
     WHERE p.id=$2 AND p.deleted_at IS NULL
       AND (p.moderation_status='visible' OR p.author_id=$1::uuid)`,
   [userId||null,id])

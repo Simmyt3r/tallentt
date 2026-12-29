@@ -36,15 +36,25 @@ export function selectGoldTop12(owners, weights, activityDays = new Map()) {
 export async function getGoldTop12(viewerId = null) {
   const { rows: tables } = await query(`SELECT
     to_regclass('showroom_hidden_hats') AS hidden,
+    to_regclass('showroom_review_state') AS review,
     to_regclass('vibes_posts') AS vibes,
-    to_regclass('showroom_gallery_posts') AS gallery`)
+    to_regclass('showroom_gallery_posts') AS gallery,
+    EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'hat_media' AND column_name = 'screening_status'
+    ) AS has_screening_status,
+    EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'users' AND column_name = 'company_suffix'
+    ) AS has_company_suffix`)
+  const meta = tables[0] || {}
   const eligible = `h.active = true AND h.role = 'talent'
     AND EXISTS (SELECT 1 FROM hat_media media WHERE media.hat_id=h.id)
-    ${tables[0]?.hidden ? 'AND NOT EXISTS (SELECT 1 FROM showroom_hidden_hats hidden WHERE hidden.hat_id=h.id)' : ''}
-    AND NOT EXISTS (SELECT 1 FROM hat_media scanned WHERE scanned.hat_id=h.id
-      AND scanned.screening_status IN ('pending','processing','held','rejected'))
-    AND NOT EXISTS (SELECT 1 FROM showroom_review_state state WHERE state.hat_id=h.id
-      AND state.status IN ('flagged','restricted'))
+    ${meta.hidden ? 'AND NOT EXISTS (SELECT 1 FROM showroom_hidden_hats hidden WHERE hidden.hat_id=h.id)' : ''}
+    ${meta.has_screening_status ? `AND NOT EXISTS (SELECT 1 FROM hat_media scanned WHERE scanned.hat_id=h.id
+      AND scanned.screening_status IN ('pending','processing','held','rejected'))` : ''}
+    ${meta.review ? `AND NOT EXISTS (SELECT 1 FROM showroom_review_state state WHERE state.hat_id=h.id
+      AND state.status IN ('flagged','restricted'))` : ''}
     AND NOT (COALESCE(h.hat_title,'') || ' ' || COALESCE(h.hat_name,'') || ' ' ||
       COALESCE(h.motto,'') ~* $1)
     AND NOT EXISTS (SELECT 1 FROM hat_media m WHERE m.hat_id=h.id
@@ -62,9 +72,9 @@ export async function getGoldTop12(viewerId = null) {
   const ids=owners.map(o=>o.id)
   const activitySql=[`SELECT user_id,created_at::date AS day FROM hats
     WHERE user_id=ANY($1::uuid[]) AND active=TRUE AND feed_visible=TRUE`]
-  if(tables[0]?.vibes)activitySql.push(`SELECT author_id AS user_id,created_at::date AS day FROM vibes_posts
+  if(meta.vibes)activitySql.push(`SELECT author_id AS user_id,created_at::date AS day FROM vibes_posts
     WHERE author_id=ANY($1::uuid[]) AND deleted_at IS NULL AND moderation_status='visible'`)
-  if(tables[0]?.gallery)activitySql.push(`SELECT author_id AS user_id,created_at::date AS day FROM showroom_gallery_posts
+  if(meta.gallery)activitySql.push(`SELECT author_id AS user_id,created_at::date AS day FROM showroom_gallery_posts
     WHERE author_id=ANY($1::uuid[]) AND deleted_at IS NULL AND moderation_status='visible'`)
   const [{rows:days},weights]=await Promise.all([
     query('SELECT DISTINCT user_id,day FROM ('+activitySql.join(' UNION ')+') workdays',[ids]),
@@ -79,7 +89,7 @@ export async function getGoldTop12(viewerId = null) {
   if(!top.length)return {hats:[],galleryPosts:[],nextCursor:null,view:'top12',categories:[]}
   const {rows:hats}=await query(`SELECT DISTINCT ON (h.user_id) h.*,
     u.avatar_url AS owner_avatar,u.full_name AS owner_full_name,
-    u.role AS owner_role,u.company_suffix AS owner_company_suffix
+    u.role AS owner_role,${meta.has_company_suffix ? 'u.company_suffix' : 'NULL::text'} AS owner_company_suffix
     FROM hats h JOIN users u ON u.id=h.user_id
     WHERE h.user_id=ANY($2::uuid[]) AND ${eligible}
     ORDER BY h.user_id,h.bookings DESC NULLS LAST,h.likes DESC NULLS LAST,h.created_at DESC,h.id DESC`,
@@ -89,7 +99,7 @@ export async function getGoldTop12(viewerId = null) {
   const hatIds=selected.map(x=>x.hat.id)
   const [presentation,mediaResult,likesResult,vouches]=await Promise.all([
     getHatPresentationMap(hatIds),
-    query(`SELECT id,hat_id,url,public_id,type,caption,screening_status FROM hat_media
+    query(`SELECT id,hat_id,url,public_id,type,caption,${meta.has_screening_status ? 'screening_status' : "'legacy'::text AS screening_status"} FROM hat_media
       WHERE hat_id=ANY($1::uuid[]) ORDER BY created_at,id`,[hatIds]),
     viewerId ? query('SELECT hat_id FROM hat_likes WHERE user_id=$1 AND hat_id=ANY($2::uuid[])',[viewerId,hatIds]) : Promise.resolve({rows:[]}),
     associateVouchCounts(selected.map(x=>x.hat.user_id)),

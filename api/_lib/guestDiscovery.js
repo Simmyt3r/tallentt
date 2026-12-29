@@ -29,7 +29,15 @@ async function socialCounts(ids){
   return map
 }
 
-async function decorate(hats){
+async function hasScreeningStatusColumn(){
+  const {rows}=await query(`SELECT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'hat_media' AND column_name = 'screening_status'
+  ) AS present`)
+  return Boolean(rows[0]?.present)
+}
+
+async function decorate(hats, hasScreening=true){
   const ids=[...new Set(hats.map(h=>h.user_id))]
   const [social,scores]=await Promise.all([
     socialCounts(ids),
@@ -40,7 +48,7 @@ async function decorate(hats){
   const media=new Map(idsForMedia.map(id=>[id,[]]))
   if(idsForMedia.length){
     const {rows}=await query(`SELECT hat_id,url,type,caption FROM hat_media
-      WHERE hat_id=ANY($1::uuid[]) AND screening_status IN ('legacy','passed')
+      WHERE hat_id=ANY($1::uuid[]) ${hasScreening ? "AND screening_status IN ('legacy','passed')" : ''}
         AND type IN ('image','video','audio')
       ORDER BY created_at,id`,[idsForMedia])
     for(const item of rows)media.get(item.hat_id)?.push({url:item.url,type:item.type,caption:item.caption||''})
@@ -62,12 +70,19 @@ async function decorate(hats){
 }
 
 async function guestHats({view,search,city,username,id,page}){
-  const {rows:tables}=await query("SELECT to_regclass('showroom_hidden_hats') AS hidden,to_regclass('showroom_review_state') AS review")
+  const [{rows:tables},hasScreening]=await Promise.all([
+    query("SELECT to_regclass('showroom_hidden_hats') AS hidden,to_regclass('showroom_review_state') AS review"),
+    hasScreeningStatusColumn(),
+  ])
   const hidden=tables[0]?.hidden?"AND NOT EXISTS (SELECT 1 FROM showroom_hidden_hats sh WHERE sh.hat_id=h.id)":''
   const review=tables[0]?.review?"AND NOT EXISTS (SELECT 1 FROM showroom_review_state s WHERE s.hat_id=h.id AND s.status IN ('flagged','restricted'))":''
   // Never make a hidden Bento Hat appear merely because its owner has another public Hat.
-  const approved="EXISTS (SELECT 1 FROM hat_media m WHERE m.hat_id=h.id AND m.screening_status IN ('legacy','passed'))"
-  const held="NOT EXISTS (SELECT 1 FROM hat_media m WHERE m.hat_id=h.id AND m.screening_status IN ('pending','processing','held','rejected'))"
+  const approved=hasScreening
+    ? "EXISTS (SELECT 1 FROM hat_media m WHERE m.hat_id=h.id AND m.screening_status IN ('legacy','passed'))"
+    : "EXISTS (SELECT 1 FROM hat_media m WHERE m.hat_id=h.id)"
+  const held=hasScreening
+    ? "NOT EXISTS (SELECT 1 FROM hat_media m WHERE m.hat_id=h.id AND m.screening_status IN ('pending','processing','held','rejected'))"
+    : 'TRUE'
   const filter=view==='bento'?"h.feed_visible=TRUE":approved
   const params=[search||null,city||null,username||null,id||null,SHOWROOM_SQL_CONTACT_PATTERN,NUMBER_OF_CARDS+1,Math.min(page,30)*NUMBER_OF_CARDS]
   const {rows}=await query(`SELECT h.id,h.user_id,h.username,h.hat_title,h.hat_name,h.category,h.role,
@@ -83,7 +98,7 @@ async function guestHats({view,search,city,username,id,page}){
       AND ($3::text IS NULL OR LOWER(h.username)=LOWER($3))
       AND ($4::uuid IS NULL OR h.id=$4)
     ORDER BY h.created_at DESC,h.id DESC LIMIT $6 OFFSET $7`,params)
-  const hats=await decorate(rows.slice(0,NUMBER_OF_CARDS))
+  const hats=await decorate(rows.slice(0,NUMBER_OF_CARDS),hasScreening)
   return {hats,nextPage:rows.length>NUMBER_OF_CARDS?page+1:null,mode:view}
 }
 

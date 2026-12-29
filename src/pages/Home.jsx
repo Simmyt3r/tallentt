@@ -6,7 +6,7 @@ import HomeMediaViewer from '../components/HomeMediaViewer.jsx'
 import HomeVideoCover from '../components/HomeVideoCover.jsx'
 import SubscriberNichesModal from '../components/SubscriberNichesModal.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
-import { api } from '../lib/api.js'
+import { api, businessApi } from '../lib/api.js'
 import { cldImage, cldVideo, cldVideoPoster } from '../lib/cloudinary.js'
 import { HOME_VIDEO_PREVIEW_SECONDS } from '../../shared/homePost.js'
 import { HOME_SUBSCRIBER_FILTERS } from '../../shared/homeSubscriber.js'
@@ -222,6 +222,8 @@ export default function Home() {
   const [viewerCard, setViewerCard] = useState(null)
   const [nichesModalCard, setNichesModalCard] = useState(null)
   const [reloadTick, setReloadTick] = useState(0)
+  const [sponsoredPlacements, setSponsoredPlacements] = useState([])
+  const impressedRef = useRef(new Set())
 
   const loadMoreRef = useRef(null)
   const mountedRef = useRef(true)
@@ -260,6 +262,26 @@ export default function Home() {
       saveSnapshot()
     }
   }, [saveSnapshot])
+
+  // Load approved, active Sponsored placements separately from subscriber Home Cards.
+  useEffect(() => {
+    let active = true
+    businessApi
+      .getSponsoredPlacements('home', 4)
+      .then((res) => {
+        if (!active) return
+        const items = Array.isArray(res?.placements) ? res.placements : []
+        setSponsoredPlacements(items)
+        items.forEach((item) => {
+          if (item?.id && !impressedRef.current.has(item.id)) {
+            impressedRef.current.add(item.id)
+            businessApi.recordSponsoredEvent(item.id, 'impression').catch(() => {})
+          }
+        })
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [reloadTick])
 
   // Refresh Home Cards whenever updated via the centralized bottom-nav Create gateway.
   useEffect(() => {
@@ -463,6 +485,96 @@ export default function Home() {
           )}
         </div>
       </section>
+
+      {sponsoredPlacements.length > 0 && (
+        <section
+          aria-label="Sponsored placements"
+          data-sponsored-section="true"
+          className="rounded-2xl border border-[#D9DFF9] bg-white p-3.5 sm:p-4 space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-black uppercase tracking-wider text-[#5B6387]">
+              Sponsored
+            </span>
+            <span className="text-[11px] font-medium text-black/45">
+              Paid business placements · separate from subscriber cards
+            </span>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {sponsoredPlacements.map((item) => {
+              const href = item.cta_url || (item.business_slug ? `/business` : '/home')
+              const isExternal = /^https?:\/\//i.test(href)
+              const handleClick = () => {
+                businessApi.recordSponsoredEvent(item.id, 'click').catch(() => {})
+              }
+              return (
+                <article
+                  key={item.id}
+                  data-sponsored-id={item.id}
+                  className="flex flex-col overflow-hidden rounded-xl border border-black/10 bg-[#F7F3EB]/45"
+                >
+                  {item.media_url && (
+                    <div className="aspect-[16/9] w-full overflow-hidden bg-[#14192A]">
+                      <img
+                        src={item.media_url}
+                        alt={item.title}
+                        loading="lazy"
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                  )}
+                  <div className="flex flex-1 flex-col gap-1.5 p-3">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {item.business_logo_url ? (
+                        <img
+                          src={item.business_logo_url}
+                          alt=""
+                          className="h-5 w-5 shrink-0 rounded-full object-cover border border-black/10"
+                        />
+                      ) : (
+                        <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[#0A13E6] text-[9px] font-black text-white">
+                          {(item.business_name || 'B').slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
+                      <span className="truncate text-[11px] font-bold text-[#101735]">
+                        {item.business_name}
+                      </span>
+                      <span className="ml-auto shrink-0 text-[10px] font-bold uppercase tracking-wide text-[#0A13E6]">
+                        Sponsored
+                      </span>
+                    </div>
+                    <h3 className="text-[13px] font-black leading-snug text-[#101735]">{item.title}</h3>
+                    {item.summary && (
+                      <p className="line-clamp-2 text-[12px] leading-snug text-black/65">{item.summary}</p>
+                    )}
+                    <div className="mt-auto pt-1.5">
+                      {isExternal ? (
+                        <a
+                          href={href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={handleClick}
+                          className="inline-flex min-h-8 items-center rounded-lg border border-[#0A13E6]/30 bg-white px-3 text-[11px] font-bold text-[#0A13E6] hover:border-[#0A13E6]"
+                        >
+                          {item.cta_label || 'Learn more'}
+                        </a>
+                      ) : (
+                        <Link
+                          to={href}
+                          onClick={handleClick}
+                          className="inline-flex min-h-8 items-center rounded-lg border border-[#0A13E6]/30 bg-white px-3 text-[11px] font-bold text-[#0A13E6] hover:border-[#0A13E6]"
+                        >
+                          {item.cta_label || 'Learn more'}
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        </section>
+      )}
 
       {error && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-700">

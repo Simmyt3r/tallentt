@@ -44,8 +44,16 @@ async function inspectSchema() {
       to_regclass('home_posts') IS NOT NULL AS has_home_posts,
       EXISTS (
         SELECT 1 FROM information_schema.columns
-        WHERE table_name = 'vibes_posts' AND column_name = 'auto_engagement_type'
-      ) AS has_vibes_auto_type
+        WHERE table_schema = current_schema() AND table_name = 'vibes_posts' AND column_name = 'auto_engagement_type'
+      ) AS has_vibes_auto_type,
+      EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'hat_media' AND column_name = 'screening_status'
+      ) AS has_screening_status,
+      EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'hats' AND column_name = 'engagement_niche'
+      ) AS has_engagement_niche
   `)
   return rows[0] || {}
 }
@@ -98,7 +106,7 @@ export async function getHomeFeed({ userId = null, engagement = '', search = '',
   queries.push(
     query(
       `SELECT h.id, h.user_id, h.role, h.username, h.hat_title, h.hat_name,
-              h.engagement_type, h.engagement_niche, h.category, h.feed_visible,
+              h.engagement_type, ${schema.has_engagement_niche ? 'h.engagement_niche' : 'NULL::text AS engagement_niche'}, h.category, h.feed_visible,
               COALESCE(h.orbit_score, 0)::int AS orbit_score,
               COALESCE(NULLIF(h.lga, ''), u.lga, '') AS lga,
               COALESCE(NULLIF(h.country, ''), u.country, '') AS country,
@@ -114,7 +122,7 @@ export async function getHomeFeed({ userId = null, engagement = '', search = '',
          SELECT id, url, type, caption
          FROM hat_media hm
          WHERE hm.hat_id = h.id
-           AND COALESCE(hm.screening_status, 'legacy') NOT IN ('pending', 'processing', 'held', 'rejected')
+           ${schema.has_screening_status ? "AND COALESCE(hm.screening_status, 'legacy') NOT IN ('pending', 'processing', 'held', 'rejected')" : ''}
          ORDER BY hm.created_at ASC, hm.id ASC
          LIMIT 1
        ) m ON TRUE
@@ -398,7 +406,7 @@ export async function getShowroomCascadeDirectory({ search = '', cursor = null, 
        LEFT JOIN LATERAL (
          SELECT url, type FROM hat_media hm
          WHERE hm.hat_id = h.id
-           AND COALESCE(hm.screening_status, 'legacy') NOT IN ('pending', 'processing', 'held', 'rejected')
+           ${schema.has_screening_status ? "AND COALESCE(hm.screening_status, 'legacy') NOT IN ('pending', 'processing', 'held', 'rejected')" : ''}
          ORDER BY hm.created_at ASC, hm.id ASC
          LIMIT 1
        ) m ON TRUE

@@ -16,10 +16,91 @@ import {
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
 const bad = (status, message) => Object.assign(new Error(message), { status })
 const cleanText = (v, max = 500) => String(v || '').trim().slice(0, max)
+const ACCESS_CLASSIFICATIONS = new Set(['public', 'restricted', 'private'])
 const toIsoOrNull = (v) => {
   if (!v) return null
   const d = new Date(v)
   return Number.isNaN(d.getTime()) ? null : d.toISOString()
+}
+
+let calendarExtPromise = null
+export async function ensureCalendarExtensions() {
+  if (calendarExtPromise) return calendarExtPromise
+  calendarExtPromise = (async () => {
+    try {
+      const { rows } = await query("SELECT to_regclass('global_calendar_events') IS NOT NULL AS ok")
+      if (!rows[0]?.ok) return false
+      await query(`ALTER TABLE global_calendar_events ADD COLUMN IF NOT EXISTS access_classification TEXT NOT NULL DEFAULT 'public'`).catch(() => {})
+      await query(`ALTER TABLE global_calendar_events ADD COLUMN IF NOT EXISTS owner_user_id UUID`).catch(() => {})
+      await query(`ALTER TABLE global_calendar_events ADD COLUMN IF NOT EXISTS allowed_user_ids TEXT[] NOT NULL DEFAULT ARRAY[]::text[]`).catch(() => {})
+      await query(`ALTER TABLE global_calendar_events ADD COLUMN IF NOT EXISTS eoms_opportunity_id UUID`).catch(() => {})
+      await query(`ALTER TABLE global_calendar_events ADD COLUMN IF NOT EXISTS moderation_status TEXT NOT NULL DEFAULT 'approved'`).catch(() => {})
+      await query(`ALTER TABLE global_calendar_events ADD COLUMN IF NOT EXISTS reminder_minutes INT`).catch(() => {})
+      return true
+    } catch {
+      calendarExtPromise = null
+      return false
+    }
+  })()
+  return calendarExtPromise
+}
+
+export async function syncOpportunityToCalendar(opp, actorId) {
+  if (!opp?.id) return false
+  try {
+    const ready = await ensureCalendarExtensions()
+    if (!ready) return false
+    const access = opp.visibility === 'invitation_only' ? 'private' : opp.visibility === 'restricted' ? 'restricted' : 'public'
+    const calStatus = opp.status === 'published' ? 'open' : opp.status === 'applications_closed' ? 'closed' : opp.status
+    const { rows: existing } = await query(
+      `SELECT id FROM global_calendar_events WHERE eoms_opportunity_id = $1 LIMIT 1`,
+      [opp.id],
+    )
+    const allowedUsers = Array.isArray(opp.restricted_group_ids) ? opp.restricted_group_ids.map(String) : []
+    if (existing.length) {
+      await query(
+        `UPDATE global_calendar_events
+         SET title = $2, description = $3, registration_status = $4, access_classification = $5,
+             application_deadline = $6, allowed_user_ids = $7::text[], updated_at = NOW()
+         WHERE id = $1`,
+        [existing[0].id, opp.title, opp.description || '', calStatus, access, opp.closes_at || null, allowedUsers],
+      )
+    } else if (opp.status !== 'draft') {
+      await query(
+        `INSERT INTO global_calendar_events (
+          listing_type, title, description, category, engagement_type, niche, organiser_name,
+          geographic_scope, country, location_label, delivery_mode, time_zone,
+          registration_status, registration_opens_at, application_deadline, starts_at,
+          access_classification, owner_user_id, allowed_user_ids, eoms_opportunity_id, moderation_status, created_by
+        ) VALUES ($1,$2,$3,'opportunity',$4,$5,$6,$7,$8,$9,$10,'Africa/Lagos',$11,$12,$13,$14,$15,$16,$17::text[],$18,'approved',$19)`,
+        [
+          opp.initiation_channel === 'chombutar' ? 'chombutar_owned' : opp.initiation_channel === 'hybrid' ? 'jointly_organised' : 'partner_led',
+          opp.title,
+          opp.description || '',
+          opp.engagement_type || null,
+          Array.isArray(opp.required_niches) ? opp.required_niches[0] || null : null,
+          'ChombuTar EOMS',
+          opp.geographic_scope || 'national',
+          opp.country || null,
+          opp.location_label || null,
+          opp.delivery_mode || 'hybrid',
+          calStatus,
+          opp.opens_at || opp.published_at || null,
+          opp.closes_at || null,
+          opp.opens_at || opp.published_at || new Date().toISOString(),
+          access,
+          opp.initiator_id || actorId || null,
+          allowedUsers,
+          opp.id,
+          actorId || opp.initiator_id || null,
+        ],
+      )
+    }
+    return true
+  } catch (err) {
+    console.error('syncOpportunityToCalendar failed:', err?.message || err)
+    return false
+  }
 }
 
 export async function listProgrammes(filters = {}) {
@@ -206,12 +287,35 @@ export async function updateProgrammeWithHistory(userId, body) {
   return { ok: true, programme: rows[0] }
 }
 
-// Single central Global Programmes & Events Calendar (Part II §8 — 9 filter dimensions)
-export async function listGlobalCalendarEvents(filters = {}) {
+// Single central Global Programmes & Events Calendar (Part II §8 — 9 filter dimensions + access classifications)
+export async function listGlobalCalendarEvents(filters = {}, viewerId = null) {
   await assertEcosystemReady()
+  await ensureCalendarExtensions()
+  const admin = viewerId && UUID.test(String(viewerId)) ? await isUserAdmin({ query }, viewerId) : false
   const clauses = []
   const params = []
 
+  // Strict server-side access classification enforcement: Public / Restricted / Private
+  if (!admin) {
+    clauses.push(`COALESCE(moderation_status, 'approved') = 'approved'`)
+    if (viewerId && UUID.test(String(viewerId))) {
+      params.push(viewerId)
+      const uIdx = params.length
+      clauses.push(`(
+        COALESCE(access_classification, 'public') = 'public'
+        OR owner_user_id = $${uIdx}
+        OR created_by = $${uIdx}
+        OR (COALESCE(access_classification, 'public') = 'restricted' AND $${uIdx}::text = ANY(COALESCE(allowed_user_ids, ARRAY[]::text[])))
+      )`)
+    } else {
+      clauses.push(`COALESCE(access_classification, 'public') = 'public'`)
+    }
+  }
+
+  if (filters.access_classification && ACCESS_CLASSIFICATIONS.has(filters.access_classification)) {
+    params.push(filters.access_classification)
+    clauses.push(`COALESCE(access_classification, 'public') = $${params.length}`)
+  }
   if (filters.geographic_scope && GEOGRAPHIC_SCOPE_KEYS.has(filters.geographic_scope)) {
     params.push(filters.geographic_scope)
     clauses.push(`geographic_scope = $${params.length}`)
@@ -265,11 +369,79 @@ export async function listGlobalCalendarEvents(filters = {}) {
   return {
     events: rows.map((e) => ({
       ...e,
+      access_classification: e.access_classification || 'public',
       external_disclaimer: e.listing_type === 'external_listing'
         ? 'Listed for discovery only. ChombuTar does not organise, endorse or warrant this external event.'
         : null,
     })),
   }
+}
+
+export async function createPersonalCalendarEntry(userId, body) {
+  await assertEcosystemReady()
+  await ensureCalendarExtensions()
+  const title = cleanText(body?.title, 160)
+  if (title.length < 3) throw bad(400, 'Enter an entry title.')
+  const admin = await isUserAdmin({ query }, userId)
+  const requestedAccess = ACCESS_CLASSIFICATIONS.has(body?.access_classification) ? body.access_classification : 'private'
+  // Non-admins creating personal entries default to private/restricted; public listings stay moderated unless admin.
+  const moderationStatus = requestedAccess === 'public' && !admin ? 'pending' : 'approved'
+  const allowedIds = Array.isArray(body?.allowed_user_ids)
+    ? body.allowed_user_ids.map((x) => String(x || '').trim()).filter((x) => UUID.test(x)).slice(0, 50)
+    : []
+  const reminderMinutes = body?.reminder_minutes != null && Number.isFinite(Number(body.reminder_minutes))
+    ? Math.max(5, Math.min(10080, Number(body.reminder_minutes)))
+    : null
+  const geoScope = GEOGRAPHIC_SCOPE_KEYS.has(body?.geographic_scope) ? body.geographic_scope : 'global_online'
+  const deliveryMode = DELIVERY_MODE_KEYS.has(body?.delivery_mode) ? body.delivery_mode : 'virtual'
+
+  const { rows } = await query(
+    `INSERT INTO global_calendar_events (
+      listing_type, title, description, category, engagement_type, niche, organiser_name,
+      geographic_scope, country, location_label, delivery_mode, time_zone,
+      registration_status, starts_at, ends_at, access_classification, owner_user_id,
+      allowed_user_ids, moderation_status, reminder_minutes, created_by
+    ) VALUES ($1,$2,$3,'personal',$4,$5,$6,$7,$8,$9,$10,$11,'confirmed',$12,$13,$14,$15,$16::text[],$17,$18,$15)
+    RETURNING *`,
+    [
+      'external_listing',
+      title,
+      cleanText(body?.description, 1500),
+      ENGAGEMENT_TYPE_KEYS.includes(body?.engagement_type) ? body.engagement_type : null,
+      cleanText(body?.niche, 80) || null,
+      cleanText(body?.organiser_name, 120) || 'Personal Entry',
+      geoScope,
+      cleanText(body?.country, 80) || null,
+      cleanText(body?.location_label, 120) || null,
+      deliveryMode,
+      cleanText(body?.time_zone, 64) || 'Africa/Lagos',
+      toIsoOrNull(body?.starts_at) || new Date().toISOString(),
+      toIsoOrNull(body?.ends_at),
+      requestedAccess,
+      userId,
+      allowedIds,
+      moderationStatus,
+      reminderMinutes,
+    ],
+  )
+  return { ok: true, event: rows[0] }
+}
+
+export async function adminModerateCalendarEvent(adminId, body) {
+  await assertEcosystemReady()
+  await ensureCalendarExtensions()
+  if (!(await isUserAdmin({ query }, adminId))) throw bad(403, 'Administrator access required.')
+  const eventId = String(body?.event_id || '').trim()
+  if (!UUID.test(eventId)) throw bad(400, 'Invalid calendar event ID.')
+  const status = ['approved', 'hidden', 'flagged', 'pending'].includes(body?.moderation_status)
+    ? body.moderation_status
+    : 'approved'
+  const { rows } = await query(
+    `UPDATE global_calendar_events SET moderation_status = $2, updated_at = NOW() WHERE id = $1 RETURNING *`,
+    [eventId, status],
+  )
+  if (!rows[0]) throw bad(404, 'Calendar event not found.')
+  return { ok: true, event: rows[0] }
 }
 
 export async function addExternalCalendarEvent(userId, body) {

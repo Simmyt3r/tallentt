@@ -301,6 +301,7 @@ export async function getHomeSubscriberGallery({
     FROM users u
     LEFT JOIN subscriber_home_profiles p ON p.user_id = u.id
     WHERE COALESCE(u.username, '') <> ''
+      AND COALESCE(to_jsonb(u)->>'account_kind', 'individual') <> 'business_only'
     ORDER BY u.created_at DESC
     LIMIT 600
   `)

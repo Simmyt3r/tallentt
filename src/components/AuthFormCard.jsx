@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, X } from 'lucide-react'
 import { useAuth } from '../context/AuthContext.jsx'
-import { api } from '../lib/api.js'
+import { api, businessApi } from '../lib/api.js'
 import { isGoogleAuthAvailable, signInWithGooglePopup } from '../lib/firebase.js'
 import { safeAuthReturnPath, parseGuestResume } from '../lib/guestIntent.js'
 import '../styles/auth.css'
@@ -70,6 +70,9 @@ export default function AuthFormCard({ initialMode = null, embedded = false, onC
   const [userStatus, setUserStatus] = useState(null) // checking | available | taken | invalid
   const [email, setEmail] = useState('')
   const [role, setRole] = useState('talent')
+  const [accountType, setAccountType] = useState('individual') // individual | business
+  const [businessName, setBusinessName] = useState('')
+  const [businessCategory, setBusinessCategory] = useState('Brand / Advertiser')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [showPass, setShowPass] = useState(false)
@@ -168,6 +171,11 @@ export default function AuthFormCard({ initialMode = null, embedded = false, onC
       return
     }
 
+    if (accountType === 'business' && businessName.trim().length < 2) {
+      setError('Enter your business or organisation name.')
+      return
+    }
+
     setSubmitting(true)
     try {
       await register({
@@ -175,13 +183,33 @@ export default function AuthFormCard({ initialMode = null, embedded = false, onC
         username: u,
         email: email.trim(),
         password,
-        role,
+        role: accountType === 'business' ? 'client' : role,
+        accountType,
+        ...(accountType === 'business'
+          ? { businessName: businessName.trim(), businessCategory: businessCategory.trim() || 'Brand / Advertiser' }
+          : {}),
         country: 'Nigeria',
       })
-      setSuccess(returningTo ? `Welcome! You are back with ^${returningTo.username}.` : 'Welcome! Claim your Bronze Niche Card.')
+      let targetPath = nextVibe || '/profile'
+      if (accountType === 'business') {
+        targetPath = '/business'
+        try {
+          const mine = await businessApi.listMine()
+          if (mine?.businesses?.[0]?.id) targetPath = `/business/${mine.businesses[0].id}`
+        } catch {
+          targetPath = '/business'
+        }
+      }
+      setSuccess(
+        accountType === 'business'
+          ? 'Welcome! Your Business / Advertiser workspace is ready.'
+          : returningTo
+            ? `Welcome! You are back with ^${returningTo.username}.`
+            : 'Welcome! Claim your Bronze Niche Card.',
+      )
       setTimeout(() => {
         onClose?.()
-        navigate(nextVibe || '/profile', { replace: true })
+        navigate(targetPath, { replace: true })
       }, 900)
     } catch (err) {
       setError(err.message || 'Could not create account.')
@@ -433,12 +461,49 @@ export default function AuthFormCard({ initialMode = null, embedded = false, onC
               </div>
 
               <div className="v9-field">
-                <label htmlFor="role">I am a</label>
-                <select id="role" value={role} onChange={(e) => setRole(e.target.value)} required>
-                  <option value="talent">Talent — showcase my work</option>
-                  <option value="client">Client — find and hire talent</option>
+                <label htmlFor="accountType">Account type</label>
+                <select
+                  id="accountType"
+                  value={accountType}
+                  onChange={(e) => setAccountType(e.target.value)}
+                  required
+                >
+                  <option value="individual">Individual / Talent Account</option>
+                  <option value="business">Business / Advertiser Account</option>
                 </select>
               </div>
+
+              {accountType === 'business' ? (
+                <>
+                  <div className="v9-field">
+                    <label htmlFor="businessName">Business or organisation name</label>
+                    <input
+                      id="businessName"
+                      placeholder="e.g. Lagos Soundworks Ltd"
+                      value={businessName}
+                      onChange={(e) => setBusinessName(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="v9-field">
+                    <label htmlFor="businessCategory">Business category</label>
+                    <input
+                      id="businessCategory"
+                      placeholder="Brand, Agency, Label, Sponsor"
+                      value={businessCategory}
+                      onChange={(e) => setBusinessCategory(e.target.value)}
+                    />
+                  </div>
+                </>
+              ) : (
+                <div className="v9-field">
+                  <label htmlFor="role">I am a</label>
+                  <select id="role" value={role} onChange={(e) => setRole(e.target.value)} required>
+                    <option value="talent">Talent — showcase my work</option>
+                    <option value="client">Client — find and hire talent</option>
+                  </select>
+                </div>
+              )}
 
               <div className="v9-field">
                 <label htmlFor="password">Password</label>

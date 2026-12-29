@@ -191,12 +191,13 @@ export async function listOpportunities(viewerId, filters = {}) {
   }
 
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''
+  let myPartCol = 'NULL'
+  if (viewerId && UUID.test(String(viewerId))) {
+    params.push(viewerId)
+    myPartCol = `(SELECT p.status FROM eoms_participations p WHERE p.opportunity_id = o.id AND p.user_id = $${params.length} LIMIT 1)`
+  }
   const limit = Math.min(100, Math.max(1, Number(filters.limit) || 40))
   params.push(limit)
-
-  const myPartCol = viewerId && UUID.test(String(viewerId))
-    ? `(SELECT p.status FROM eoms_participations p WHERE p.opportunity_id = o.id AND p.user_id = '${viewerId}' LIMIT 1)`
-    : 'NULL'
 
   const { rows } = await query(
     `SELECT o.*,
@@ -243,6 +244,13 @@ export async function getOpportunityDetail(viewerId, opportunityId) {
   }
 
   if (!canManage && opp.status === 'draft') throw bad(403, 'This opportunity is a private draft.')
+  if (!canManage && opp.visibility === 'restricted') {
+    const allowedGroups = Array.isArray(opp.restricted_group_ids) ? opp.restricted_group_ids.map(String) : []
+    const isAllowed = Boolean(viewerId && (allowedGroups.includes(String(viewerId)) || myParticipation))
+    if (!isAllowed) {
+      throw bad(403, 'This opportunity is restricted to authorised users.')
+    }
+  }
   if (!canManage && opp.visibility === 'invitation_only' && !myParticipation) {
     throw bad(403, 'This opportunity is invitation-only.')
   }

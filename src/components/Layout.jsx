@@ -30,7 +30,7 @@ export default function Layout({ children }) {
   useEffect(()=>{
     const primary=path=>{
       const root=String(path||'').split('/')[1]
-      return ['home','explore','showroom','bento','vibes','my-hats','deals','live'].includes(root)?root:null
+      return ['home','explore','desk','wallet','rankings','business','showroom','bento','vibes','my-hats','deals','live'].includes(root)?root:null
     }
     const previous=lastPath.current
     const from=primary(previous),to=primary(location.pathname)
@@ -44,17 +44,15 @@ export default function Layout({ children }) {
   const [homeCardManagerOpen, setHomeCardManagerOpen] = useState(false)
 
   const handleUniversalCreate = useCallback(() => {
-    if (navContext === 'home') {
-      setHomeCardManagerOpen(true)
-      return
-    }
     if (navContext === 'showroom') {
       window.dispatchEvent(new CustomEvent('chombutar:open-showroom-create'))
       return
     }
     if (navContext === 'bentofield') {
       navigate('/create')
+      return
     }
+    setHomeCardManagerOpen(true)
   }, [navContext, navigate])
 
   useEffect(() => {

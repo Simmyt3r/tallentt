@@ -23,6 +23,150 @@ const cleanArray = (v, max = 20) =>
 
 const normalizeToken = (v) => String(v || '').trim().toLowerCase()
 
+const TRAFFIC_EVENT_TYPES = new Set([
+  'presented',
+  'click',
+  'interface_visit',
+  'content_view',
+  'repeat_visit',
+  'engagement_action',
+  'conversion',
+])
+const TRAFFIC_SURFACES = new Set(['my_matches', 'showroom', 'bentofield', 'vibes'])
+
+const HOST_INTERFACE_MAP = {
+  collaboration: { host_interface: 'showroom', host_label: 'Showroom', host_path: '/showroom' },
+  audition_tryout: { host_interface: 'showroom', host_label: 'Showroom', host_path: '/showroom' },
+  exhibition_showcase: { host_interface: 'showroom', host_label: 'Showroom', host_path: '/showroom' },
+  paid_booking: { host_interface: 'bentofield', host_label: 'Bentofield', host_path: '/bento' },
+  hire: { host_interface: 'bentofield', host_label: 'Bentofield', host_path: '/bento' },
+  sponsorship: { host_interface: 'bentofield', host_label: 'Bentofield', host_path: '/bento' },
+  investment_partnership: { host_interface: 'bentofield', host_label: 'Bentofield', host_path: '/bento' },
+  mentor_coaching: { host_interface: 'vibes', host_label: 'Hits & Vibes', host_path: '/vibes' },
+  workshop_masterclass: { host_interface: 'vibes', host_label: 'Hits & Vibes', host_path: '/vibes' },
+  post_challenge: { host_interface: 'vibes', host_label: 'Hits & Vibes', host_path: '/vibes' },
+  volunteer_exposure: { host_interface: 'vibes', host_label: 'Hits & Vibes', host_path: '/vibes' },
+}
+
+export function resolveHostInterface(engagementType, sourceGateway = null) {
+  if (sourceGateway === 'showroom') return { host_interface: 'showroom', host_label: 'Showroom', host_path: '/showroom' }
+  if (sourceGateway === 'bentofield') return { host_interface: 'bentofield', host_label: 'Bentofield', host_path: '/bento' }
+  if (sourceGateway === 'hits_vibes' || sourceGateway === 'vibes') return { host_interface: 'vibes', host_label: 'Hits & Vibes', host_path: '/vibes' }
+  return HOST_INTERFACE_MAP[engagementType] || { host_interface: 'showroom', host_label: 'Showroom', host_path: '/showroom' }
+}
+
+let trafficSchemaPromise = null
+export async function ensureOdmsTrafficSchema() {
+  if (trafficSchemaPromise) return trafficSchemaPromise
+  trafficSchemaPromise = (async () => {
+    try {
+      await query(`
+        CREATE TABLE IF NOT EXISTS odms_traffic_events (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          user_id UUID,
+          opportunity_id UUID,
+          recommendation_id UUID,
+          event_type TEXT NOT NULL,
+          source_surface TEXT NOT NULL DEFAULT 'my_matches',
+          target_surface TEXT NOT NULL DEFAULT 'showroom',
+          view_duration_seconds INT NOT NULL DEFAULT 0,
+          is_repeat_visit BOOLEAN NOT NULL DEFAULT FALSE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `)
+      await query(`CREATE INDEX IF NOT EXISTS idx_odms_traffic_target ON odms_traffic_events (target_surface, event_type, created_at DESC)`)
+      return true
+    } catch {
+      trafficSchemaPromise = null
+      return false
+    }
+  })()
+  return trafficSchemaPromise
+}
+
+export async function recordMatchTrafficEvent(userId, payload = {}) {
+  const ready = await ensureOdmsTrafficSchema()
+  if (!ready) return { recorded: false }
+  const eventType = String(payload.event_type || '').trim().toLowerCase()
+  if (!TRAFFIC_EVENT_TYPES.has(eventType)) throw bad(400, 'Unsupported match traffic event type.')
+  const sourceSurface = TRAFFIC_SURFACES.has(String(payload.source_surface || 'my_matches').toLowerCase())
+    ? String(payload.source_surface || 'my_matches').toLowerCase()
+    : 'my_matches'
+  const targetSurface = TRAFFIC_SURFACES.has(String(payload.target_surface || 'showroom').toLowerCase())
+    ? String(payload.target_surface || 'showroom').toLowerCase()
+    : 'showroom'
+  const opportunityId = payload.opportunity_id && UUID.test(String(payload.opportunity_id)) ? payload.opportunity_id : null
+  const recommendationId = payload.recommendation_id && UUID.test(String(payload.recommendation_id)) ? payload.recommendation_id : null
+  const duration = Math.max(0, Math.min(36000, Math.round(Number(payload.view_duration_seconds || 0))))
+  let isRepeat = Boolean(payload.repeat_visit)
+  if (!isRepeat && userId && UUID.test(String(userId)) && (eventType === 'interface_visit' || eventType === 'content_view')) {
+    const { rows: prev } = await query(
+      `SELECT 1 FROM odms_traffic_events WHERE user_id = $1 AND target_surface = $2 AND event_type = $3 LIMIT 1`,
+      [userId, targetSurface, eventType],
+    )
+    isRepeat = prev.length > 0
+  }
+  await query(
+    `INSERT INTO odms_traffic_events
+       (user_id, opportunity_id, recommendation_id, event_type, source_surface, target_surface, view_duration_seconds, is_repeat_visit)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+    [userId && UUID.test(String(userId)) ? userId : null, opportunityId, recommendationId, eventType, sourceSurface, targetSurface, duration, isRepeat],
+  )
+  return { recorded: true, repeat_visit: isRepeat }
+}
+
+export async function getMatchTrafficAnalytics(userId, { scope = 'personal' } = {}) {
+  const ready = await ensureOdmsTrafficSchema()
+  if (!ready) return { scope, by_surface: [], totals: { presented: 0, clicks: 0, interface_visits: 0, content_views: 0, avg_view_seconds: 0, repeat_visits: 0, engagement_actions: 0, conversions: 0 } }
+
+  let isAdmin = false
+  if (userId && UUID.test(String(userId))) {
+    const { rows } = await query('SELECT is_admin FROM users WHERE id = $1 LIMIT 1', [userId])
+    isAdmin = Boolean(rows[0]?.is_admin)
+  }
+  const usePlatformScope = scope === 'platform' && isAdmin
+  const where = usePlatformScope ? '' : 'WHERE user_id = $1'
+  const params = usePlatformScope ? [] : [userId]
+
+  const { rows } = await query(
+    `SELECT
+       target_surface AS surface,
+       COUNT(*) FILTER (WHERE event_type = 'presented')::int AS presented,
+       COUNT(*) FILTER (WHERE event_type = 'click')::int AS clicks,
+       COUNT(*) FILTER (WHERE event_type = 'interface_visit')::int AS interface_visits,
+       COUNT(*) FILTER (WHERE event_type = 'content_view')::int AS content_views,
+       COALESCE(AVG(NULLIF(view_duration_seconds, 0)), 0)::numeric(10,1) AS avg_view_seconds,
+       COUNT(*) FILTER (WHERE is_repeat_visit = TRUE OR event_type = 'repeat_visit')::int AS repeat_visits,
+       COUNT(*) FILTER (WHERE event_type = 'engagement_action')::int AS engagement_actions,
+       COUNT(*) FILTER (WHERE event_type = 'conversion')::int AS conversions
+     FROM odms_traffic_events
+     ${where}
+     GROUP BY target_surface
+     ORDER BY target_surface`,
+    params,
+  )
+
+  const totals = rows.reduce(
+    (acc, r) => {
+      acc.presented += Number(r.presented || 0)
+      acc.clicks += Number(r.clicks || 0)
+      acc.interface_visits += Number(r.interface_visits || 0)
+      acc.content_views += Number(r.content_views || 0)
+      acc.repeat_visits += Number(r.repeat_visits || 0)
+      acc.engagement_actions += Number(r.engagement_actions || 0)
+      acc.conversions += Number(r.conversions || 0)
+      return acc
+    },
+    { presented: 0, clicks: 0, interface_visits: 0, content_views: 0, repeat_visits: 0, engagement_actions: 0, conversions: 0 },
+  )
+
+  return {
+    scope: usePlatformScope ? 'platform' : 'personal',
+    by_surface: rows.map((r) => ({ ...r, avg_view_seconds: Number(r.avg_view_seconds || 0) })),
+    totals,
+  }
+}
+
 export async function getActiveMatchThresholds(db = { query }) {
   try {
     const { rows } = await db.query(
@@ -302,10 +446,14 @@ export async function getMyMatches(userId, filters = {}) {
     [userId],
   )
 
-  const formatRec = (r) => ({
-    ...r,
-    match_category_label: MATCH_CATEGORY_LABELS[r.match_category] || 'Relevant Match',
-  })
+  const formatRec = (r) => {
+    const host = resolveHostInterface(r.engagement_type, r.source_gateway)
+    return {
+      ...r,
+      match_category_label: MATCH_CATEGORY_LABELS[r.match_category] || 'Relevant Match',
+      ...host,
+    }
+  }
 
   // Mark returned generated recs as delivered for funnel tracking
   const deliveredIds = recs.filter((r) => r.state === 'generated').map((r) => r.recommendation_id)

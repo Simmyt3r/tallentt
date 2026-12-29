@@ -41,6 +41,7 @@ import {
   sendOnboardingEmail,
   updateEmailPreferences,
 } from '../_lib/emailService.js'
+import { createBusinessAccount, ensureBusinessSchema } from '../_lib/businessAccounts.js'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const USERNAME_RE = /^[A-Za-z0-9._-]{3,30}$/
@@ -173,6 +174,7 @@ async function handleMe(req, res) {
       `SELECT id, full_name, username, email, role, is_admin, country, lga,
               avatar_url, bio, (to_jsonb(users)->>'profile_statement') AS profile_statement, location, phone, nin_hash, nin_last4,
               headline, skills, industry, company_suffix, website, (to_jsonb(users)->'talent_card') AS talent_card,
+              COALESCE(to_jsonb(users)->>'account_kind', 'individual') AS account_kind,
               bank_name, account_number, account_name, paystack_recipient_code,
               (SELECT balance FROM wallets WHERE wallets.user_id = users.id) as wallet_balance
        FROM users WHERE id = $1`,
@@ -180,7 +182,23 @@ async function handleMe(req, res) {
     )
     const row = result.rows[0]
     if (!row) return json(res, 401, { error: 'Not signed in' })
-    return json(res, 200, { user: toPublicUser(row) })
+    let businessCount = 0
+    try {
+      const bRes = await query(
+        `SELECT COUNT(*)::int AS c FROM business_members WHERE user_id = $1 AND status = 'active'`,
+        [session.sub],
+      )
+      businessCount = Number(bRes.rows[0]?.c || 0)
+    } catch {
+      businessCount = 0
+    }
+    return json(res, 200, {
+      user: {
+        ...toPublicUser(row),
+        account_kind: row.account_kind || 'individual',
+        business_count: businessCount,
+      },
+    })
   } catch (err) {
     console.error('me error:', err)
     return json(res, 500, { error: 'Something went wrong.' })
@@ -283,10 +301,15 @@ async function handleLogout(res) {
 // POST { action: 'register', fullName, username, email, password, country, lga, role }
 // ---------------------------------------------------------------------------
 async function handleRegister(body, res) {
-  const { fullName, username, email, password, country, lga, role } = body ?? {}
+  const { fullName, username, email, password, country, lga, role, accountType, businessName, businessCategory } = body ?? {}
+  const isBusinessSignup = accountType === 'business'
+  const effectiveRole = isBusinessSignup && !VALID_ROLES.includes(role) ? 'client' : role
 
   if (!fullName || typeof fullName !== 'string' || fullName.trim().length < 2) {
     return json(res, 400, { error: 'Enter your full name.' })
+  }
+  if (isBusinessSignup && (!businessName || typeof businessName !== 'string' || businessName.trim().length < 2)) {
+    return json(res, 400, { error: 'Enter your business or organisation name.' })
   }
   const cleanUsername = String(username ?? '').trim().replace(/^@/, '')
   if (!USERNAME_RE.test(cleanUsername)) {
@@ -298,7 +321,7 @@ async function handleRegister(body, res) {
   if (!password || String(password).length < 8) {
     return json(res, 400, { error: 'Password must be at least 8 characters.' })
   }
-  if (!VALID_ROLES.includes(role)) {
+  if (!VALID_ROLES.includes(effectiveRole)) {
     return json(res, 400, { error: 'Choose a valid role.' })
   }
   // A city/LGA is not a talent category. Registration must never put an
@@ -316,10 +339,28 @@ async function handleRegister(body, res) {
       `INSERT INTO users (full_name, username, email, password_hash, role, country, lga)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING id, full_name, username, email, role, is_admin, country, lga`,
-      [fullName.trim(), cleanUsername, String(email).trim().toLowerCase(), passwordHash, role, safeCountry, safeLga],
+      [fullName.trim(), cleanUsername, String(email).trim().toLowerCase(), passwordHash, effectiveRole, safeCountry, safeLga],
     )
 
     const user = toPublicUser(result.rows[0])
+    let createdBusiness = null
+    if (isBusinessSignup) {
+      await ensureBusinessSchema()
+      // Tag account_kind='business_only' so dedicated business accounts do not appear
+      // as ordinary talent cards in the Home Subscriber Discovery Gallery.
+      await query(
+        `UPDATE users SET account_kind = 'business_only' WHERE id = $1`,
+        [user.id],
+      ).catch(() => {})
+      createdBusiness = await createBusinessAccount(user.id, {
+        business_name: businessName.trim(),
+        category: typeof businessCategory === 'string' && businessCategory.trim() ? businessCategory.trim() : 'General Business',
+        contact_email: user.email,
+        country: safeCountry,
+        location: safeLga || '',
+      })
+    }
+
     const token = signSession({ sub: user.id })
     setSessionCookie(res, token)
     void sendOnboardingEmail({
@@ -329,7 +370,14 @@ async function handleRegister(body, res) {
       username: user.username,
       role: user.role,
     }).catch((err) => console.error('onboarding email failed:', err?.message || err))
-    return json(res, 201, { user })
+    return json(res, 201, {
+      user: {
+        ...user,
+        account_kind: isBusinessSignup ? 'business_only' : 'individual',
+        business_count: createdBusiness ? 1 : 0,
+      },
+      business: createdBusiness,
+    })
   } catch (err) {
     if (err.code === '23505') {
       const field = err.constraint?.includes('username') ? 'Username' : 'Email'

@@ -33,6 +33,7 @@ export default function GlobalCalendar() {
   const [filters, setFilters] = useState({
     geographic_scope: '', country: '', niche: '', engagement_type: '',
     delivery_mode: '', organiser: '', registration_status: '', listing_type: '',
+    access_classification: '',
   })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -41,6 +42,10 @@ export default function GlobalCalendar() {
     title: '', description: '', organiser_name: '', geographic_scope: 'global_online',
     country: '', location_label: '', delivery_mode: 'virtual', engagement_type: 'post_challenge',
     starts_at: '', application_deadline: '', external_url: '',
+  })
+  const [personalForm, setPersonalForm] = useState({
+    title: '', description: '', access_classification: 'private', delivery_mode: 'virtual',
+    starts_at: '', reminder_minutes: 60,
   })
   const [orgForm, setOrgForm] = useState({ organisation_name: '', organisation_type: 'organisation', contact_email: '', website: '' })
   const [progForm, setProgForm] = useState({
@@ -113,17 +118,43 @@ export default function GlobalCalendar() {
     }
   }
 
+  async function submitPersonalEntry(e) {
+    e.preventDefault()
+    setError('')
+    setNotice('')
+    try {
+      await ecosystemApi.createPersonalCalendarEntry(personalForm)
+      setNotice(`Personal entry saved (${personalForm.access_classification}).`)
+      setPersonalForm({ ...personalForm, title: '', description: '' })
+      await load()
+    } catch (err) {
+      setError(err.message || 'Could not save calendar entry.')
+    }
+  }
+
+  async function moderateEvent(eventId, moderationStatus) {
+    setError('')
+    setNotice('')
+    try {
+      await ecosystemApi.moderateCalendarEvent({ event_id: eventId, moderation_status: moderationStatus })
+      setNotice(`Event moderation updated to ${moderationStatus}.`)
+      await load()
+    } catch (err) {
+      setError(err.message || 'Could not update moderation status.')
+    }
+  }
+
   return (
     <main className="mx-auto max-w-[1060px] space-y-5 pb-16">
       <header className="space-y-2 border-b border-black/10 pb-4">
-        <Link to="/explore" className="inline-flex min-h-9 items-center gap-1.5 text-[12px] font-bold text-[#0A13E6] hover:underline">
-          <ArrowLeft size={14} /> Back to Explore
+        <Link to="/desk" className="inline-flex min-h-9 items-center gap-1.5 text-[12px] font-bold text-[#0A13E6] hover:underline">
+          <ArrowLeft size={14} /> Back to My Desk
         </Link>
         <h1 className="flex items-center gap-2 text-[24px] font-black tracking-tight sm:text-[28px]">
           <CalendarDays size={24} className="text-[#0A13E6]" /> Global Programmes &amp; Events Calendar
         </h1>
         <p className="max-w-[68ch] text-[13px] text-black/65">
-          One central calendar covering ChombuTar-owned, jointly organised, partner-led programmes, and external discovery listings across physical, virtual, and hybrid formats.
+          One central calendar covering Public, Restricted, and Private schedules synced from EOMS and ChombuTar programmes across physical, virtual, and hybrid formats.
         </p>
       </header>
 
@@ -179,6 +210,12 @@ export default function GlobalCalendar() {
               <option value="confirmed">Confirmed</option>
               <option value="closed">Closed</option>
             </select>
+            <select value={filters.access_classification} onChange={(e) => setFilters((f) => ({ ...f, access_classification: e.target.value }))} className="min-h-10 rounded-xl border border-black/15 bg-white px-3 text-[12px]">
+              <option value="">All access levels</option>
+              <option value="public">Public</option>
+              <option value="restricted">Restricted</option>
+              <option value="private">Private</option>
+            </select>
           </section>
 
           {loading ? (
@@ -193,9 +230,14 @@ export default function GlobalCalendar() {
                 <article key={ev.id} className="space-y-2 rounded-2xl border border-black/15 bg-white p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold">
                     <span className="text-[#0A13E6]">{ev.listing_type.replace(/_/g, ' ')}</span>
-                    <span className={`rounded-full border px-2.5 py-0.5 text-[10px] ${STATUS_STYLE[ev.registration_status] || 'bg-black/5'}`}>
-                      {ev.registration_status.replace(/_/g, ' ')}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="rounded-full border border-black/10 bg-[#FAFAF8] px-2 py-0.5 text-[10px] uppercase text-black/70">
+                        {ev.access_classification || 'public'}
+                      </span>
+                      <span className={`rounded-full border px-2.5 py-0.5 text-[10px] ${STATUS_STYLE[ev.registration_status] || 'bg-black/5'}`}>
+                        {ev.registration_status.replace(/_/g, ' ')}
+                      </span>
+                    </div>
                   </div>
                   <h2 className="text-[16px] font-black text-black">{ev.title}</h2>
                   <p className="text-[12px] text-black/65">{ev.description}</p>
@@ -207,14 +249,43 @@ export default function GlobalCalendar() {
                   {ev.external_disclaimer && (
                     <p className="rounded-lg bg-amber-50 p-2 text-[10.5px] font-medium text-amber-900">{ev.external_disclaimer}</p>
                   )}
+                  {user?.isAdmin && (
+                    <div className="flex flex-wrap gap-2 pt-1 border-t border-black/10">
+                      <button type="button" onClick={() => moderateEvent(ev.id, 'approved')} className="text-[11px] font-bold text-emerald-700 hover:underline">Approve</button>
+                      <button type="button" onClick={() => moderateEvent(ev.id, 'flagged')} className="text-[11px] font-bold text-amber-700 hover:underline">Flag</button>
+                      <button type="button" onClick={() => moderateEvent(ev.id, 'hidden')} className="text-[11px] font-bold text-red-700 hover:underline">Hide</button>
+                    </div>
+                  )}
                 </article>
               ))}
             </div>
           )}
 
           {user && (
+            <form onSubmit={submitPersonalEntry} className="space-y-3 rounded-2xl border border-black/15 bg-white p-5">
+              <h2 className="flex items-center gap-1.5 text-[15px] font-black"><Plus size={16} /> Add personal or restricted schedule entry</h2>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <input required placeholder="Entry title" value={personalForm.title} onChange={(e) => setPersonalForm((f) => ({ ...f, title: e.target.value }))} className="min-h-10 rounded-xl border border-black/15 px-3 text-[12px]" />
+                <select value={personalForm.access_classification} onChange={(e) => setPersonalForm((f) => ({ ...f, access_classification: e.target.value }))} className="min-h-10 rounded-xl border border-black/15 bg-white px-3 text-[12px]">
+                  <option value="private">Private (only me)</option>
+                  <option value="restricted">Restricted (authorised users)</option>
+                  <option value="public">Public (requires approval if non-admin)</option>
+                </select>
+                <input type="datetime-local" value={personalForm.starts_at} onChange={(e) => setPersonalForm((f) => ({ ...f, starts_at: e.target.value }))} className="min-h-10 rounded-xl border border-black/15 px-3 text-[12px]" />
+                <select value={personalForm.reminder_minutes} onChange={(e) => setPersonalForm((f) => ({ ...f, reminder_minutes: Number(e.target.value) }))} className="min-h-10 rounded-xl border border-black/15 bg-white px-3 text-[12px]">
+                  <option value={15}>Reminder: 15 minutes before</option>
+                  <option value={60}>Reminder: 1 hour before</option>
+                  <option value={1440}>Reminder: 24 hours before</option>
+                </select>
+              </div>
+              <textarea rows={2} placeholder="Schedule notes" value={personalForm.description} onChange={(e) => setPersonalForm((f) => ({ ...f, description: e.target.value }))} className="w-full rounded-xl border border-black/15 p-3 text-[12px]" />
+              <button type="submit" className="min-h-10 rounded-full bg-[#0A13E6] px-5 text-[12px] font-bold text-white">Save schedule entry</button>
+            </form>
+          )}
+
+          {user && (
             <form onSubmit={submitExternalEvent} className="space-y-3 rounded-2xl border border-black/15 bg-white p-5">
-              <h2 className="flex items-center gap-1.5 text-[15px] font-black"><Plus size={16} /> Submit event to Global Calendar</h2>
+              <h2 className="flex items-center gap-1.5 text-[15px] font-black"><Plus size={16} /> Submit external event to Global Calendar</h2>
               <div className="grid gap-2.5 sm:grid-cols-2">
                 <input required placeholder="Event title" value={eventForm.title} onChange={(e) => setEventForm((f) => ({ ...f, title: e.target.value }))} className="min-h-10 rounded-xl border border-black/15 px-3 text-[12px]" />
                 <input placeholder="Organiser name" value={eventForm.organiser_name} onChange={(e) => setEventForm((f) => ({ ...f, organiser_name: e.target.value }))} className="min-h-10 rounded-xl border border-black/15 px-3 text-[12px]" />

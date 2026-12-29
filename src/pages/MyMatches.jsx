@@ -73,6 +73,29 @@ export default function MyMatches() {
     }
   }, [prefsOpen, prefs])
 
+  useEffect(() => {
+    const currentItems = data.sections?.[section] || []
+    currentItems.slice(0, 8).forEach((item) => {
+      ecosystemApi.trackMatchEvent({
+        event_type: 'presented',
+        source_surface: 'my_matches',
+        target_surface: item.host_interface || 'showroom',
+        opportunity_id: item.opportunity_id,
+        recommendation_id: item.recommendation_id || null,
+      }).catch(() => {})
+    })
+  }, [data.sections, section])
+
+  function trackVisit(item, eventType = 'interface_visit', surfaceOverride = null) {
+    ecosystemApi.trackMatchEvent({
+      event_type: eventType,
+      source_surface: 'my_matches',
+      target_surface: surfaceOverride || item?.host_interface || 'showroom',
+      opportunity_id: item?.opportunity_id || null,
+      recommendation_id: item?.recommendation_id || null,
+    }).catch(() => {})
+  }
+
   function selectSection(key) {
     setSection(key)
     const next = new URLSearchParams(params)
@@ -86,6 +109,7 @@ export default function MyMatches() {
     setNotice('')
     try {
       await ecosystemApi.participationAction(action, { opportunity_id: item.opportunity_id })
+      trackVisit(item, action === 'apply' ? 'conversion' : 'engagement_action')
       const labels = {
         save: 'Saved to your bookmarks.',
         express_interest: 'Preliminary interest sent (not a formal application).',
@@ -179,8 +203,24 @@ export default function MyMatches() {
           <Sparkles size={22} className="text-[#0A13E6]" /> My Matches
         </h1>
         <p className="max-w-[66ch] text-[13px] text-black/65">
-          Personalised recommendations across all 11 engagement types. Eligibility and suitability are evaluated separately, and declining or ignoring never affects your Orbit Score.
+          Personalised recommendations across all 11 engagement types. Jump directly into Showroom, Bentofield, or Hits &amp; Vibes whenever you want to explore the full environment.
         </p>
+        <div className="flex flex-wrap gap-2 pt-1">
+          {[
+            ['/showroom', 'showroom', 'Open Showroom'],
+            ['/bento', 'bentofield', 'Open Bentofield'],
+            ['/vibes', 'vibes', 'Open Hits & Vibes'],
+          ].map(([href, key, label]) => (
+            <Link
+              key={key}
+              to={href}
+              onClick={() => trackVisit(null, 'interface_visit', key)}
+              className="inline-flex min-h-8 items-center rounded-full border border-black/15 bg-white px-3 text-[11.5px] font-bold text-black/80 hover:border-[#0A13E6] hover:text-[#0A13E6]"
+            >
+              {label}
+            </Link>
+          ))}
+        </div>
       </header>
 
       <nav aria-label="My Matches sections" className="flex flex-wrap gap-2">
@@ -304,10 +344,20 @@ export default function MyMatches() {
                 <div className="flex flex-wrap gap-2">
                   <Link
                     to={`/opportunities?id=${encodeURIComponent(item.opportunity_id)}`}
+                    onClick={() => trackVisit(item, 'click')}
                     className="inline-flex min-h-9 items-center rounded-full border border-black/15 px-3.5 text-[11.5px] font-bold hover:border-[#0A13E6]"
                   >
                     View Details
                   </Link>
+                  {item.host_path && (
+                    <Link
+                      to={item.host_path}
+                      onClick={() => trackVisit(item, 'interface_visit', item.host_interface)}
+                      className="inline-flex min-h-9 items-center rounded-full border border-[#0A13E6]/25 bg-[#EEF1FF] px-3 text-[11.5px] font-bold text-[#0A13E6] hover:bg-[#0A13E6] hover:text-white transition-colors"
+                    >
+                      In {item.host_label || 'Showroom'}
+                    </Link>
+                  )}
                   {section === 'invitations' ? (
                     <>
                       <button

@@ -46,6 +46,9 @@ import HallOfFame from './pages/HallOfFame.jsx'
 import MyMatches from './pages/MyMatches.jsx'
 import Opportunities from './pages/Opportunities.jsx'
 import GlobalCalendar from './pages/GlobalCalendar.jsx'
+import MyDesk from './pages/MyDesk.jsx'
+import MyRankings from './pages/MyRankings.jsx'
+import BusinessDashboard from './pages/BusinessDashboard.jsx'
 import Help from './pages/Help.jsx'
 import { decideLanding } from './lib/landing.js'
 import { safeVibeReturnPath } from './lib/vibeSharing.js'
@@ -160,6 +163,11 @@ export default function App() {
     <Route path="/matches" element={<ProtectedRoute><MyMatches /></ProtectedRoute>} />
     <Route path="/opportunities" element={<GuestOrMemberRoute guest={<Opportunities />}><Opportunities /></GuestOrMemberRoute>} />
     <Route path="/calendar" element={<GuestOrMemberRoute guest={<GlobalCalendar />}><GlobalCalendar /></GuestOrMemberRoute>} />
+    <Route path="/desk" element={<ProtectedRoute><MyDesk /></ProtectedRoute>} />
+    <Route path="/rankings" element={<ProtectedRoute><MyRankings /></ProtectedRoute>} />
+    <Route path="/business" element={<ProtectedRoute><BusinessDashboard /></ProtectedRoute>} />
+    <Route path="/business/new" element={<ProtectedRoute><BusinessDashboard mode="new" /></ProtectedRoute>} />
+    <Route path="/business/:businessId" element={<ProtectedRoute><BusinessDashboard /></ProtectedRoute>} />
     <Route path="/live/stage" element={<Navigate to="/live" replace />} />
     <Route path="/live/arena/:id?" element={<Navigate to="/live" replace />} />
     <Route path="/guest-resume" element={<ProtectedRoute><GuestResume/></ProtectedRoute>} />

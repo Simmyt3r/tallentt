@@ -1,11 +1,13 @@
 // Path: src/components/Sidebar.jsx
 import { NavLink, useLocation } from 'react-router-dom'
-import { House, Compass, PlusCircle, Wallet, ShieldCheck, X } from 'lucide-react'
+import { House, Compass, PlusCircle, Briefcase, Wallet, Building2, ShieldCheck, X } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { NAV_WORKFLOW_LINKS, NAV_SECONDARY } from '../lib/nav'
-import { resolveNavContext, canCreateInContext } from '../../shared/homePost.js'
+import { resolveNavContext } from '../../shared/homePost.js'
 
-function SidebarLink({ to, icon: Icon, label, end, collapsed, onNavigate }) {
+function SidebarLink({ to, icon: Icon, label, end, collapsed, onNavigate, matchPrefixes = [] }) {
+  const location = useLocation()
+  const extraActive = matchPrefixes.some((prefix) => location.pathname.startsWith(prefix))
   return (
     <NavLink
       to={to}
@@ -16,7 +18,7 @@ function SidebarLink({ to, icon: Icon, label, end, collapsed, onNavigate }) {
         `group relative flex items-center gap-3 rounded-[12px] px-3 py-2.5 text-[13.5px] font-semibold transition-colors ${
           collapsed ? 'justify-center' : ''
         } ${
-          isActive
+          isActive || extraActive
             ? 'bg-[#0A13E6] text-white'
             : 'text-black/70 hover:bg-black/[0.05] hover:text-black'
         }`
@@ -55,17 +57,16 @@ function SidebarAction({ icon: Icon, label, collapsed, onClick }) {
 }
 
 /**
- * Dynamic sidebar navigation mirroring the exact active-interface matrix:
- * - Home: Home · Explore · Create · Wallet (no Niche Card)
- * - Showroom / Bentofield: Home · Explore · Create · Chats · Deals · Negotiation Centre · Dispute Centre
- * - Hits & Vibes / Advertise / Vault & Ranking / Other Explore: Home · Explore · Wallet (no Create button)
+ * Consistent desktop & mobile drawer navigation mirroring the exact 5 primary
+ * destinations in order: Home, Explore, Create, My Desk, Wallet.
+ * Contextual workspace tools (Chats, Deals, Negotiations, Disputes) remain
+ * available below when working inside Showroom, Bentofield, or My Desk.
  */
 function SidebarContent({ collapsed, onNavigate, onCreate }) {
   const { user } = useAuth()
   const location = useLocation()
   const navContext = resolveNavContext(location.pathname)
-  const isWorkflow = navContext === 'showroom' || navContext === 'bentofield'
-  const showCreate = canCreateInContext(navContext)
+  const isWorkflow = navContext === 'showroom' || navContext === 'bentofield' || location.pathname.startsWith('/desk')
 
   const handleCreateClick = () => {
     onNavigate?.()
@@ -77,24 +78,35 @@ function SidebarContent({ collapsed, onNavigate, onCreate }) {
       <div className="space-y-1">
         {!collapsed && (
           <p className="px-3 pb-1 text-[10.5px] font-bold uppercase tracking-widest text-black/40">
-            Navigation
+            Primary
           </p>
         )}
         <SidebarLink to="/home" end icon={House} label="Home" collapsed={collapsed} onNavigate={onNavigate} />
-        <SidebarLink to="/explore" icon={Compass} label="Explore" collapsed={collapsed} onNavigate={onNavigate} />
-        {showCreate && (
-          <SidebarAction icon={PlusCircle} label="Create" collapsed={collapsed} onClick={handleCreateClick} />
-        )}
-        {!isWorkflow && (
-          <SidebarLink to="/wallet" icon={Wallet} label="Wallet" collapsed={collapsed} onNavigate={onNavigate} />
-        )}
+        <SidebarLink
+          to="/explore"
+          icon={Compass}
+          label="Explore"
+          collapsed={collapsed}
+          onNavigate={onNavigate}
+          matchPrefixes={['/showroom', '/bento', '/vibes', '/matches', '/hall-of-fame']}
+        />
+        <SidebarAction icon={PlusCircle} label="Create" collapsed={collapsed} onClick={handleCreateClick} />
+        <SidebarLink
+          to="/desk"
+          icon={Briefcase}
+          label="My Desk"
+          collapsed={collapsed}
+          onNavigate={onNavigate}
+          matchPrefixes={['/opportunities', '/calendar']}
+        />
+        <SidebarLink to="/wallet" icon={Wallet} label="Wallet" collapsed={collapsed} onNavigate={onNavigate} />
       </div>
 
       {isWorkflow && (
         <div className="space-y-1">
           {!collapsed && (
             <p className="px-3 pb-1 text-[10.5px] font-bold uppercase tracking-widest text-black/40">
-              {navContext === 'showroom' ? 'Showroom' : 'Bentofield'}
+              Workspace
             </p>
           )}
           {NAV_WORKFLOW_LINKS.map((item) => (
@@ -103,39 +115,32 @@ function SidebarContent({ collapsed, onNavigate, onCreate }) {
         </div>
       )}
 
-      {!showCreate && navContext === 'vibes' && !collapsed && (
-        <p className="px-3 text-[11.5px] leading-relaxed text-black/50">
-          Use &ldquo;Say something…&rdquo; in Hits &amp; Vibes to share an update.
-        </p>
-      )}
-
-      {navContext !== 'home' && (
-        <div className="space-y-1">
-          {!collapsed && (
-            <p className="px-3 pb-1 text-[10.5px] font-bold uppercase tracking-widest text-black/40">
-              Account
-            </p>
-          )}
-          {NAV_SECONDARY.map((item) => (
-            <SidebarLink key={item.to} {...item} collapsed={collapsed} onNavigate={onNavigate} />
-          ))}
-          {user?.isAdmin && (
-            <NavLink
-              to="/admin"
-              onClick={onNavigate}
-              title={collapsed ? 'Admin' : undefined}
-              className={({ isActive }) =>
-                `group relative flex items-center gap-3 rounded-[12px] px-3 py-2.5 text-[13.5px] font-semibold transition-colors ${
-                  collapsed ? 'justify-center' : ''
-                } ${isActive ? 'bg-black text-white' : 'text-black/70 hover:bg-black/[0.05] hover:text-black'}`
-              }
-            >
-              <ShieldCheck size={18} className="shrink-0" />
-              {!collapsed && <span className="truncate">Admin</span>}
-            </NavLink>
-          )}
-        </div>
-      )}
+      <div className="space-y-1">
+        {!collapsed && (
+          <p className="px-3 pb-1 text-[10.5px] font-bold uppercase tracking-widest text-black/40">
+            Account
+          </p>
+        )}
+        <SidebarLink to="/business" icon={Building2} label="Business Workspace" collapsed={collapsed} onNavigate={onNavigate} />
+        {NAV_SECONDARY.map((item) => (
+          <SidebarLink key={item.to} {...item} collapsed={collapsed} onNavigate={onNavigate} />
+        ))}
+        {user?.isAdmin && (
+          <NavLink
+            to="/admin"
+            onClick={onNavigate}
+            title={collapsed ? 'Admin' : undefined}
+            className={({ isActive }) =>
+              `group relative flex items-center gap-3 rounded-[12px] px-3 py-2.5 text-[13.5px] font-semibold transition-colors ${
+                collapsed ? 'justify-center' : ''
+              } ${isActive ? 'bg-black text-white' : 'text-black/70 hover:bg-black/[0.05] hover:text-black'}`
+            }
+          >
+            <ShieldCheck size={18} className="shrink-0" />
+            {!collapsed && <span className="truncate">Admin</span>}
+          </NavLink>
+        )}
+      </div>
     </nav>
   )
 }

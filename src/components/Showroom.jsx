@@ -244,7 +244,7 @@ export default function Showroom() {
     if (!append || data.nextCursor !== undefined) setNextCursor(data.nextCursor || null)
     if (!append || data.galleryNextCursor !== undefined) setGalleryCursor(data.galleryNextCursor || null)
     setNearbyAvailable(data.nearbyAvailable !== false)
-    if (data.categories) setCategories(data.categories)
+    if (Array.isArray(data.categories) && data.categories.length > 0) setCategories(data.categories)
     if (!append && Array.isArray(data.homePosts)) setHomePosts(data.homePosts)
     if (!append && data.creatorProfile !== undefined) setCreatorProfile(data.creatorProfile || null)
   }, [])
@@ -261,7 +261,7 @@ export default function Showroom() {
     if (!miniCreatorUsername) setCreatorProfile(null)
 
     api
-      .getShowroom(filters)
+      .getShowroom(filters, reloadTick > 0 ? { cache: 'no-store' } : undefined)
       .then((data) => {
         if (cancelled) return
         applyShowroomList(data)
@@ -281,7 +281,7 @@ export default function Showroom() {
   const refreshFeed = useCallback(async () => {
     if (isCascadeDirectory) return
     try {
-      const data = await api.getShowroom(filters)
+      const data = await api.getShowroom(filters, { cache: 'no-store' })
       applyShowroomList(data)
     } catch (error) {
       console.error(error)
@@ -1034,7 +1034,7 @@ export default function Showroom() {
 
       {!isCascadeDirectory && (
         <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-1">
-          <nav className="ct-filter-tabs min-w-0 flex-1 overflow-x-auto no-scrollbar gap-3 border-b-0 px-0" aria-label="Showroom discovery views">
+          <nav className="ct-filter-tabs min-w-0 w-full basis-full sm:w-auto sm:basis-auto flex-1 overflow-x-auto no-scrollbar gap-3 border-b-0 px-0" aria-label="Showroom discovery views">
             {[
               ['for_you', 'For You'],
               ['top12', '🏆 Top 12 · Gold+'],

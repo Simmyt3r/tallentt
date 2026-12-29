@@ -224,6 +224,41 @@ export default function ProfileView({
         orbit={orbit}
       />
 
+      <section aria-label="Profile hubs" className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+        <Link
+          to="/rankings"
+          className="flex items-center justify-between rounded-2xl border border-black/10 bg-white px-4 py-3 text-left transition hover:border-[#0A13E6]"
+        >
+          <div>
+            <p className="text-[13px] font-black text-black">My Rankings</p>
+            <p className="text-[11px] text-black/55">Standing, score &amp; ratings</p>
+          </div>
+          <span className="text-[13px] font-black text-[#0A13E6]">
+            {orbit?.total_score ?? orbit?.score ?? 'View'}
+          </span>
+        </Link>
+        <Link
+          to={isOwner ? '/vault' : `/vault/${encodeURIComponent(profileUser.username)}`}
+          className="flex items-center justify-between rounded-2xl border border-black/10 bg-white px-4 py-3 text-left transition hover:border-[#0A13E6]"
+        >
+          <div>
+            <p className="text-[13px] font-black text-black">My Vault</p>
+            <p className="text-[11px] text-black/55">Trophies &amp; achievements</p>
+          </div>
+          <span className="text-[12px] font-bold text-[#0A13E6]">Open →</span>
+        </Link>
+        <Link
+          to={`/work-pass/${encodeURIComponent(profileUser.username)}`}
+          className="flex items-center justify-between rounded-2xl border border-black/10 bg-white px-4 py-3 text-left transition hover:border-[#0A13E6]"
+        >
+          <div>
+            <p className="text-[13px] font-black text-black">Niche Card</p>
+            <p className="text-[11px] text-black/55">Portable identity card</p>
+          </div>
+          <span className="text-[12px] font-bold text-[#0A13E6]">Open →</span>
+        </Link>
+      </section>
+
       <SectionNav tabs={tabs} activeTab={selectedTab} onSelect={setActiveTab} />
 
       {tabs.map(({ id }) => (
