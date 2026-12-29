@@ -17,6 +17,10 @@
   },
   "rewrites": [
     {
+      "source": "/api/business",
+      "destination": "/api/ecosystem?domain=business"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }

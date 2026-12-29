@@ -1,6 +1,7 @@
 // Single consolidated serverless handler for ChombuTar Ecosystem (Stages 1–5).
 // Keeps Vercel serverless function count lean while reusing existing DB, auth & notifications.
 import { getSessionUser } from '../_lib/auth.js'
+import { handleBusinessRequest } from '../_lib/businessHandler.js'
 import { json, methodNotAllowed, readBody } from '../_lib/http.js'
 import {
   adminAssignOrganiserPermission,
@@ -67,6 +68,12 @@ import {
 } from '../_lib/ecosystemGovernance.js'
 
 export default async function handler(req, res) {
+  const isBusinessQuery = String(req.query?.domain || '').toLowerCase() === 'business'
+    || String(req.url || '').startsWith('/api/business')
+  if (isBusinessQuery) {
+    return handleBusinessRequest(req, res)
+  }
+
   const session = getSessionUser(req)
   const userId = session?.sub || null
 
@@ -184,8 +191,11 @@ export default async function handler(req, res) {
 
   if (req.method === 'POST') {
     try {
-      if (!userId) return json(res, 401, { error: 'Sign in required.' })
       const body = await readBody(req)
+      if (String(body?.domain || '').toLowerCase() === 'business') {
+        return handleBusinessRequest(req, res, body)
+      }
+      if (!userId) return json(res, 401, { error: 'Sign in required.' })
       const action = String(body?.action || '').trim()
 
       // Stage 1: EOMS & Roles & External Organisers

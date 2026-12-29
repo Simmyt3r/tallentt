@@ -1,5 +1,5 @@
-import { getSessionUser } from '../_lib/auth.js'
-import { json, methodNotAllowed, readBody } from '../_lib/http.js'
+import { getSessionUser } from './auth.js'
+import { json, methodNotAllowed, readBody } from './http.js'
 import {
   addBusinessTeamMember,
   createBusinessAccount,
@@ -17,23 +17,24 @@ import {
   updateBusinessCampaignStatus,
   updateBusinessProfile,
   updateBusinessTeamMemberRole,
-} from '../_lib/businessAccounts.js'
+} from './businessAccounts.js'
 
-export default async function handler(req, res) {
-  const url = new URL(req.url || '/api/business', `http://${req.headers.host || 'localhost'}`)
+export async function handleBusinessRequest(req, res, parsedBody = undefined) {
+  const url = new URL(req.url || '/api/ecosystem?domain=business', `http://${req.headers.host || 'localhost'}`)
   const session = getSessionUser(req)
 
   if (req.method === 'GET') {
-    const action = url.searchParams.get('action') || 'mine'
+    const action = String(req.query?.action || url.searchParams.get('action') || 'mine')
     try {
       if (action === 'sponsored_placements') {
-        const surface = url.searchParams.get('surface') || 'home'
-        const limit = Number(url.searchParams.get('limit') || 4)
+        const surface = req.query?.surface || url.searchParams.get('surface') || 'home'
+        const limit = Number(req.query?.limit || url.searchParams.get('limit') || 4)
         const placements = await listSponsoredPlacements(surface, limit)
         return json(res, 200, { placements })
       }
       if (action === 'public_profile') {
-        const data = await getPublicBusinessProfile(url.searchParams.get('id') || url.searchParams.get('slug'))
+        const idOrSlug = req.query?.id || req.query?.slug || url.searchParams.get('id') || url.searchParams.get('slug')
+        const data = await getPublicBusinessProfile(idOrSlug)
         return json(res, 200, data)
       }
       if (!session?.sub) return json(res, 401, { error: 'Sign in to access your business workspaces.' })
@@ -43,14 +44,14 @@ export default async function handler(req, res) {
         return json(res, 200, { businesses })
       }
       if (action === 'dashboard') {
-        const businessId = url.searchParams.get('business_id')
+        const businessId = req.query?.business_id || url.searchParams.get('business_id')
         const data = await getBusinessDashboard(businessId, session.sub)
         return json(res, 200, data)
       }
       if (action === 'talent_discovery') {
-        const businessId = url.searchParams.get('business_id')
-        const q = url.searchParams.get('q') || ''
-        const limit = Number(url.searchParams.get('limit') || 18)
+        const businessId = req.query?.business_id || url.searchParams.get('business_id')
+        const q = req.query?.q || url.searchParams.get('q') || ''
+        const limit = Number(req.query?.limit || url.searchParams.get('limit') || 18)
         const talents = await listAuthorizedTalentDiscovery(businessId, session.sub, { q, limit })
         return json(res, 200, { talents })
       }
@@ -62,11 +63,13 @@ export default async function handler(req, res) {
   }
 
   if (req.method === 'POST') {
-    let body
-    try {
-      body = await readBody(req)
-    } catch {
-      return json(res, 400, { error: 'Invalid request body.' })
+    let body = parsedBody
+    if (body === undefined) {
+      try {
+        body = await readBody(req)
+      } catch {
+        return json(res, 400, { error: 'Invalid request body.' })
+      }
     }
     const action = body?.action || ''
 

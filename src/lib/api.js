@@ -1025,35 +1025,35 @@ export const ecosystemApi = {
 }
 
 export const businessApi = {
-  listMine: () => request('/api/business?action=mine', { cache: 'no-store' }),
+  listMine: () => request('/api/ecosystem?domain=business&action=mine', { cache: 'no-store' }),
   getDashboard: (businessId) =>
-    request(`/api/business?action=dashboard&business_id=${encodeURIComponent(businessId)}`, { cache: 'no-store' }),
+    request(`/api/ecosystem?domain=business&action=dashboard&business_id=${encodeURIComponent(businessId)}`, { cache: 'no-store' }),
   getPublicProfile: (slugOrId) =>
-    request(`/api/business?action=public_profile&slug=${encodeURIComponent(slugOrId)}`, { cache: 'no-store' }),
+    request(`/api/ecosystem?domain=business&action=public_profile&slug=${encodeURIComponent(slugOrId)}`, { cache: 'no-store' }),
   getSponsoredPlacements: (surface = 'home', limit = 4) =>
-    request(`/api/business?action=sponsored_placements&surface=${encodeURIComponent(surface)}&limit=${limit}`, { cache: 'no-store' }),
+    request(`/api/ecosystem?domain=business&action=sponsored_placements&surface=${encodeURIComponent(surface)}&limit=${limit}`, { cache: 'no-store' }),
   recordSponsoredEvent: (campaignId, eventType = 'impression') =>
-    request('/api/business', { method: 'POST', body: JSON.stringify({ action: 'sponsored_event', campaign_id: campaignId, event_type: eventType }) }),
+    request('/api/ecosystem?domain=business', { method: 'POST', body: JSON.stringify({ domain: 'business', action: 'sponsored_event', campaign_id: campaignId, event_type: eventType }) }),
   listTalentDiscovery: (businessId, q = '') =>
-    request(`/api/business?action=talent_discovery&business_id=${encodeURIComponent(businessId)}&q=${encodeURIComponent(q)}`, { cache: 'no-store' }),
+    request(`/api/ecosystem?domain=business&action=talent_discovery&business_id=${encodeURIComponent(businessId)}&q=${encodeURIComponent(q)}`, { cache: 'no-store' }),
   create: (body) =>
-    request('/api/business', { method: 'POST', body: JSON.stringify({ action: 'create', ...body }) }),
+    request('/api/ecosystem?domain=business', { method: 'POST', body: JSON.stringify({ domain: 'business', action: 'create', ...body }) }),
   switchContext: (businessId) =>
-    request('/api/business', { method: 'POST', body: JSON.stringify({ action: 'switch_context', business_account_id: businessId }) }),
+    request('/api/ecosystem?domain=business', { method: 'POST', body: JSON.stringify({ domain: 'business', action: 'switch_context', business_account_id: businessId }) }),
   updateProfile: (businessId, body) =>
-    request('/api/business', { method: 'POST', body: JSON.stringify({ action: 'update_profile', business_account_id: businessId, ...body }) }),
+    request('/api/ecosystem?domain=business', { method: 'POST', body: JSON.stringify({ domain: 'business', action: 'update_profile', business_account_id: businessId, ...body }) }),
   createCampaign: (businessId, body) =>
-    request('/api/business', { method: 'POST', body: JSON.stringify({ action: 'create_campaign', business_account_id: businessId, ...body }) }),
+    request('/api/ecosystem?domain=business', { method: 'POST', body: JSON.stringify({ domain: 'business', action: 'create_campaign', business_account_id: businessId, ...body }) }),
   updateCampaignStatus: (businessId, campaignId, statusAction) =>
-    request('/api/business', { method: 'POST', body: JSON.stringify({ action: 'campaign_status', business_account_id: businessId, campaign_id: campaignId, status_action: statusAction }) }),
+    request('/api/ecosystem?domain=business', { method: 'POST', body: JSON.stringify({ domain: 'business', action: 'campaign_status', business_account_id: businessId, campaign_id: campaignId, status_action: statusAction }) }),
   addMember: (businessId, body) =>
-    request('/api/business', { method: 'POST', body: JSON.stringify({ action: 'add_member', business_account_id: businessId, ...body }) }),
+    request('/api/ecosystem?domain=business', { method: 'POST', body: JSON.stringify({ domain: 'business', action: 'add_member', business_account_id: businessId, ...body }) }),
   updateMemberRole: (businessId, userId, role) =>
-    request('/api/business', { method: 'POST', body: JSON.stringify({ action: 'update_member_role', business_account_id: businessId, user_id: userId, role }) }),
+    request('/api/ecosystem?domain=business', { method: 'POST', body: JSON.stringify({ domain: 'business', action: 'update_member_role', business_account_id: businessId, user_id: userId, role }) }),
   removeMember: (businessId, userId) =>
-    request('/api/business', { method: 'POST', body: JSON.stringify({ action: 'remove_member', business_account_id: businessId, user_id: userId }) }),
+    request('/api/ecosystem?domain=business', { method: 'POST', body: JSON.stringify({ domain: 'business', action: 'remove_member', business_account_id: businessId, user_id: userId }) }),
   createMessage: (businessId, body) =>
-    request('/api/business', { method: 'POST', body: JSON.stringify({ action: 'create_message', business_account_id: businessId, ...body }) }),
+    request('/api/ecosystem?domain=business', { method: 'POST', body: JSON.stringify({ domain: 'business', action: 'create_message', business_account_id: businessId, ...body }) }),
   createTransaction: (businessId, body) =>
-    request('/api/business', { method: 'POST', body: JSON.stringify({ action: 'create_transaction', business_account_id: businessId, ...body }) }),
+    request('/api/ecosystem?domain=business', { method: 'POST', body: JSON.stringify({ domain: 'business', action: 'create_transaction', business_account_id: businessId, ...body }) }),
 }
