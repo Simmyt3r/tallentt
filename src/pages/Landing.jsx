@@ -267,13 +267,13 @@ export default function Landing() {
             <ArrowDown size={15} aria-hidden="true" />
           </button>
 
-          {/* Compact mobile/tablet trust badge grid below CTAs */}
+          {/* Compact mobile/tablet trust badge grid below CTAs — per-card staggered wave */}
           <ul
             aria-label="Platform trust highlights"
-            className="ct-hero-enter ct-hero-delay-5 relative z-20 mt-10 grid w-full max-w-[540px] grid-cols-1 gap-2.5 text-left sm:grid-cols-2 lg:hidden"
+            className="relative z-20 mt-8 grid w-full max-w-[540px] grid-cols-1 gap-2.5 text-left sm:grid-cols-2 lg:hidden"
           >
-            {HERO_TRUST_BADGES.map(({ id, title, subtitle, icon: Icon }) => (
-              <li key={id} className="ct-trust-badge w-full">
+            {HERO_TRUST_BADGES.map(({ id, title, subtitle, icon: Icon }, idx) => (
+              <li key={id} className={`ct-trust-badge ct-trust-mobile-card ct-trust-mobile-${idx} w-full`}>
                 <span className="ct-trust-badge-icon">
                   <Icon size={16} aria-hidden="true" />
                 </span>
