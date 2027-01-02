@@ -192,17 +192,17 @@ export default function AuthFormCard({ initialMode = null, embedded = false, onC
       })
       let targetPath = nextVibe || '/profile'
       if (accountType === 'business') {
-        targetPath = '/business'
+        targetPath = '/corporate'
         try {
           const mine = await businessApi.listMine()
-          if (mine?.businesses?.[0]?.id) targetPath = `/business/${mine.businesses[0].id}`
+          if (mine?.businesses?.[0]?.id) targetPath = `/corporate/${mine.businesses[0].id}`
         } catch {
-          targetPath = '/business'
+          targetPath = '/corporate'
         }
       }
       setSuccess(
         accountType === 'business'
-          ? 'Welcome! Your Business / Advertiser workspace is ready.'
+          ? 'Welcome! Your Corporate Account is ready.'
           : returningTo
             ? `Welcome! You are back with ^${returningTo.username}.`
             : 'Welcome! Claim your Bronze Niche Card.',
@@ -468,15 +468,15 @@ export default function AuthFormCard({ initialMode = null, embedded = false, onC
                   onChange={(e) => setAccountType(e.target.value)}
                   required
                 >
-                  <option value="individual">Individual / Talent Account</option>
-                  <option value="business">Business / Advertiser Account</option>
+                  <option value="individual">Individual Account</option>
+                  <option value="business">Corporate Account</option>
                 </select>
               </div>
 
               {accountType === 'business' ? (
                 <>
                   <div className="v9-field">
-                    <label htmlFor="businessName">Business or organisation name</label>
+                    <label htmlFor="businessName">Organisation / corporate name</label>
                     <input
                       id="businessName"
                       placeholder="e.g. Lagos Soundworks Ltd"
@@ -486,10 +486,10 @@ export default function AuthFormCard({ initialMode = null, embedded = false, onC
                     />
                   </div>
                   <div className="v9-field">
-                    <label htmlFor="businessCategory">Business category</label>
+                    <label htmlFor="businessCategory">Sector / category</label>
                     <input
                       id="businessCategory"
-                      placeholder="Brand, Agency, Label, Sponsor"
+                      placeholder="Production, Agency, Label, Sponsor"
                       value={businessCategory}
                       onChange={(e) => setBusinessCategory(e.target.value)}
                     />

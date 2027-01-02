@@ -30,7 +30,6 @@ export const NAV_INTERFACES = [
 export const NAV_HOME_LINKS = [
   { to: '/home', icon: House, label: 'Home', end: true },
   { to: '/explore', icon: Compass, label: 'Explore' },
-  { to: '/desk', icon: Handshake, label: 'My Desk' },
   { to: '/wallet', icon: WalletIcon, label: 'Wallet' },
 ]
 
@@ -54,7 +53,8 @@ const TITLES = [
   { test: (p) => p.startsWith('/explore'), title: 'Explore' },
   { test: (p) => p.startsWith('/desk'), title: 'My Desk' },
   { test: (p) => p.startsWith('/rankings'), title: 'My Rankings' },
-  { test: (p) => p.startsWith('/business'), title: 'Business Dashboard' },
+  { test: (p) => p.startsWith('/asoo'), title: 'Asoo AI' },
+  { test: (p) => p.startsWith('/corporate') || p.startsWith('/business'), title: 'Corporate Dashboard' },
   { test: (p) => p.startsWith('/matches'), title: 'My Matches' },
   { test: (p) => p.startsWith('/opportunities'), title: 'Opportunities (EOMS)' },
   { test: (p) => p.startsWith('/calendar'), title: 'Global Calendar' },

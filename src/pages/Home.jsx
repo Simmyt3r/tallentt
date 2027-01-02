@@ -10,6 +10,7 @@ import { api, businessApi } from '../lib/api.js'
 import { cldImage, cldVideo, cldVideoPoster } from '../lib/cloudinary.js'
 import { HOME_VIDEO_PREVIEW_SECONDS } from '../../shared/homePost.js'
 import { HOME_SUBSCRIBER_FILTERS } from '../../shared/homeSubscriber.js'
+import { ENGAGEMENT_TYPES } from '../../shared/engagementTypes.js'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
@@ -212,6 +213,7 @@ export default function Home() {
   })
 
   const [identity, setIdentity] = useState(() => restored?.identity || 'all')
+  const [engagement, setEngagement] = useState(() => restored?.engagement || '')
   const [search, setSearch] = useState(() => restored?.search || '')
   const [serverSearch, setServerSearch] = useState(() => restored?.serverSearch || '')
   const [homeCards, setHomeCards] = useState(() => restored?.homeCards || [])
@@ -235,6 +237,7 @@ export default function Home() {
     homeCards,
     nextCursor,
     identity,
+    engagement,
     search,
     serverSearch,
   }
@@ -309,7 +312,7 @@ export default function Home() {
     setLoadingMore(false)
     setError('')
     api
-      .getHomeCards({ identity, search: serverSearch, limit: 24 })
+      .getHomeCards({ identity, engagement, search: serverSearch, limit: 24 })
       .then((data) => {
         if (reqId !== requestIdRef.current || !mountedRef.current) return
         const rawCards = Array.isArray(data?.homeCards)
@@ -330,6 +333,7 @@ export default function Home() {
           homeCards: deduped,
           nextCursor: data?.nextCursor || null,
           identity,
+          engagement,
           search,
           serverSearch,
           scrollY: 0,
@@ -344,17 +348,19 @@ export default function Home() {
         if (reqId === requestIdRef.current && mountedRef.current) setLoading(false)
       })
     return undefined
-  }, [identity, serverSearch, reloadTick, user?.id])
+  }, [identity, engagement, serverSearch, reloadTick, user?.id])
 
   const loadMore = useCallback(async () => {
     if (!nextCursor || loading || loadingMore) return
     const reqId = requestIdRef.current
     const activeIdentity = identity
+    const activeEngagement = engagement
     const activeSearch = serverSearch
     setLoadingMore(true)
     try {
       const data = await api.getHomeCards({
         identity: activeIdentity,
+        engagement: activeEngagement,
         search: activeSearch,
         cursor: nextCursor,
         limit: 24,
@@ -378,7 +384,7 @@ export default function Home() {
     } finally {
       if (mountedRef.current && reqId === requestIdRef.current) setLoadingMore(false)
     }
-  }, [nextCursor, loading, loadingMore, identity, serverSearch])
+  }, [nextCursor, loading, loadingMore, identity, engagement, serverSearch])
 
   // Continuous infinite scrolling on window.
   useEffect(() => {
@@ -415,6 +421,13 @@ export default function Home() {
     window.scrollTo({ top: 0, behavior: 'instant' })
   }
 
+  const selectEngagement = (next) => {
+    const value = next === engagement ? '' : next
+    setEngagement(value)
+    setNextCursor(null)
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }
+
   const handleOpenMedia = (selected) => {
     saveSnapshot()
     trackNicheSignal(selected, 'view')
@@ -445,10 +458,10 @@ export default function Home() {
         innerClassName="mx-auto max-w-[1440px]"
       />
 
-      {/* Plural subscriber-type filter bar: All · Talents · Clients · Guests + Clear (no Home Card manager here) */}
+      {/* Sticky filter bar: subscriber types + 11 horizontal engagement filter chips + Clear */}
       <section
-        aria-label="Filter Home Cards by subscriber type"
-        className={`sticky z-10 -mx-4 border-b border-black/10 bg-[#F7F3EB]/95 px-4 py-2 backdrop-blur-md md:mx-0 md:px-0 ${
+        aria-label="Filter Home Cards"
+        className={`sticky z-10 -mx-4 border-b border-black/10 bg-[#F7F3EB]/95 px-4 py-2 backdrop-blur-md space-y-1.5 md:mx-0 md:px-0 ${
           isMember ? 'top-[116px] md:top-[124px]' : 'top-[56px] md:top-[64px]'
         }`}
       >
@@ -461,7 +474,7 @@ export default function Home() {
                 type="button"
                 onClick={() => selectIdentity(filter.id)}
                 aria-pressed={active}
-                className={`min-h-9 shrink-0 whitespace-nowrap rounded-full border px-3.5 text-[12px] font-bold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0A13E6] ${
+                className={`min-h-8 shrink-0 whitespace-nowrap rounded-full border px-3 text-[12px] font-bold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0A13E6] ${
                   active
                     ? 'border-[#0A13E6] bg-[#0A13E6] text-white'
                     : 'border-black/15 bg-white text-black/75 hover:border-black/40 hover:text-black'
@@ -472,17 +485,47 @@ export default function Home() {
             )
           })}
 
-          {identity !== 'all' && (
+          {(identity !== 'all' || engagement) && (
             <button
               type="button"
-              onClick={() => selectIdentity('all')}
+              onClick={() => {
+                setIdentity('all')
+                setEngagement('')
+                setNextCursor(null)
+                window.scrollTo({ top: 0, behavior: 'instant' })
+              }}
               aria-label="Clear filter"
-              className="inline-flex min-h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[12px] font-bold text-black/60 hover:bg-black/[0.06] hover:text-black"
+              className="inline-flex min-h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[12px] font-bold text-black/60 hover:bg-black/[0.06] hover:text-black"
             >
               <X size={13} aria-hidden="true" />
               Clear
             </button>
           )}
+        </div>
+
+        <div
+          role="group"
+          aria-label="Filter by engagement category"
+          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+        >
+          {ENGAGEMENT_TYPES.map((type) => {
+            const active = engagement === type
+            return (
+              <button
+                key={type}
+                type="button"
+                onClick={() => selectEngagement(type)}
+                aria-pressed={active}
+                className={`min-h-7 shrink-0 whitespace-nowrap rounded-full border px-2.5 text-[11px] font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0A13E6] ${
+                  active
+                    ? 'border-[#0A13E6] bg-[#E9ECFF] text-[#0A13E6]'
+                    : 'border-black/10 bg-white/90 text-black/65 hover:border-black/30 hover:text-black'
+                }`}
+              >
+                {type}
+              </button>
+            )
+          })}
         </div>
       </section>
 
@@ -497,7 +540,7 @@ export default function Home() {
               Sponsored
             </span>
             <span className="text-[11px] font-medium text-black/45">
-              Paid business placements · separate from subscriber cards
+              Paid corporate advertising · separate from subscriber cards
             </span>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -612,11 +655,12 @@ export default function Home() {
                 ? 'No Home Cards in the discovery gallery yet.'
                 : `No ${activeFilterLabel} Home Cards found yet.`}
           </p>
-          {(identity !== 'all' || serverSearch) && (
+          {(identity !== 'all' || engagement || serverSearch) && (
             <button
               type="button"
               onClick={() => {
                 setIdentity('all')
+                setEngagement('')
                 setSearch('')
                 setServerSearch('')
               }}

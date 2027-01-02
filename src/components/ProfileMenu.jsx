@@ -9,6 +9,7 @@ import { cldImage } from '../lib/cloudinary.js'
 // Business / Advertiser workspace switcher.
 const ITEMS = [
   { to: '/profile', label: 'My profile', icon: UserRound },
+  { to: '/desk', label: 'My Desk', icon: BadgeCheck },
   { to: '/rankings', label: 'My Rankings', icon: Trophy },
   { to: '/settings', label: 'Account settings', icon: Settings2 },
   { to: '/billing', label: 'My plans', icon: BadgeCheck },
@@ -103,8 +104,8 @@ export default function ProfileMenu() {
         </Link>)}
       </div>
       <div className="border-t border-[#E4E6F3] bg-[#F7F3EB]/55 p-2 space-y-1">
-        <p className="px-3 pt-1 text-[10px] font-black uppercase tracking-wider text-[#5B6387]">Business / Advertiser</p>
-        {businesses.map((biz) => <Link key={biz.id} to={`/business/${biz.id}`}
+        <p className="px-3 pt-1 text-[10px] font-black uppercase tracking-wider text-[#5B6387]">Corporate Accounts</p>
+        {businesses.map((biz) => <Link key={biz.id} to={`/corporate/${biz.id}`}
           onClick={() => {
             setOpen(false)
             businessApi.switchContext(biz.id).catch(() => {})
@@ -116,14 +117,14 @@ export default function ProfileMenu() {
           </span>
           <span className="shrink-0 text-[10px] font-semibold capitalize text-[#5B6387]">{biz.member_role}</span>
         </Link>)}
-        <Link to="/business/new" onClick={() => setOpen(false)}
+        <Link to="/corporate/new" onClick={() => setOpen(false)}
           className="flex min-h-10 items-center gap-2.5 rounded-xl px-3 text-[12px] font-bold text-[#0A13E6] hover:bg-white">
           <Plus size={15} aria-hidden="true" className="shrink-0"/>
-          Add Business Account
+          Add Corporate Account
         </Link>
-        {businesses.length > 0 && <Link to="/business" onClick={() => setOpen(false)}
+        {businesses.length > 0 && <Link to="/corporate" onClick={() => setOpen(false)}
           className="flex min-h-9 items-center px-3 text-[11px] font-semibold text-[#5B6387] hover:text-[#0A13E6]">
-          Manage Workspaces
+          Manage Corporate Accounts
         </Link>}
       </div>
       <div className="border-t border-[#E4E6F3] p-2">

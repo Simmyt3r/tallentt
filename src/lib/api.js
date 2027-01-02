@@ -294,7 +294,7 @@ export const api = {
   // Home Card Discovery Gallery & Multiple Niches Management
   getHomeCards: (options = {}) => {
     const params = new URLSearchParams({ action: 'home_cards' })
-    for (const key of ['identity', 'search', 'cursor', 'limit']) {
+    for (const key of ['identity', 'engagement', 'search', 'cursor', 'limit']) {
       if (options[key] != null && options[key] !== '') {
         params.set(key, String(options[key]))
       }
@@ -303,7 +303,7 @@ export const api = {
   },
   getHomeSubscribers: (options = {}) => {
     const params = new URLSearchParams({ action: 'home_cards' })
-    for (const key of ['identity', 'search', 'cursor', 'limit']) {
+    for (const key of ['identity', 'engagement', 'search', 'cursor', 'limit']) {
       if (options[key] != null && options[key] !== '') {
         params.set(key, String(options[key]))
       }
@@ -1057,3 +1057,19 @@ export const businessApi = {
   createTransaction: (businessId, body) =>
     request('/api/ecosystem?domain=business', { method: 'POST', body: JSON.stringify({ domain: 'business', action: 'create_transaction', business_account_id: businessId, ...body }) }),
 }
+
+export const asooApi = {
+  getOverview: () =>
+    request('/api/ecosystem?domain=asoo&action=overview', { cache: 'no-store' }),
+  getConversation: (conversationId) =>
+    request(`/api/ecosystem?domain=asoo&action=conversation&id=${encodeURIComponent(conversationId)}`, { cache: 'no-store' }),
+  getAuditMatrix: () =>
+    request('/api/ecosystem?domain=asoo&action=audit_matrix', { cache: 'no-store' }),
+  getUsage: () =>
+    request('/api/ecosystem?domain=asoo&action=usage', { cache: 'no-store' }),
+  chat: (body) =>
+    request('/api/ecosystem?domain=asoo', { method: 'POST', body: JSON.stringify({ domain: 'asoo', action: 'chat', ...body }) }),
+  deleteConversation: (conversationId) =>
+    request('/api/ecosystem?domain=asoo', { method: 'POST', body: JSON.stringify({ domain: 'asoo', action: 'delete_conversation', conversation_id: conversationId }) }),
+}
+

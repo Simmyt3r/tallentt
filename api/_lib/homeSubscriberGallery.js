@@ -60,9 +60,11 @@ export async function ensureHomeSubscriberSchema() {
           client_cover_video_poster_url TEXT,
           trending_niche_id UUID,
           trending_niche_evaluated_at TIMESTAMPTZ,
+          preferred_niche_id UUID,
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `)
+      await query(`ALTER TABLE subscriber_home_profiles ADD COLUMN IF NOT EXISTS preferred_niche_id UUID`).catch(() => {})
       await query(`
         CREATE TABLE IF NOT EXISTS subscriber_niches (
           id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -278,6 +280,7 @@ function buildEffectiveNiches(registeredNiches, activeTalentHats, metricMap, use
 export async function getHomeSubscriberGallery({
   userId = null,
   identity = 'all',
+  engagement = '',
   search = '',
   cursor = null,
   limit = DEFAULT_LIMIT,
@@ -286,6 +289,10 @@ export async function getHomeSubscriberGallery({
   const aux = await inspectAuxTables()
   const viewer = await loadViewerContext(userId)
   const filterIdentity = normalizeSubscriberFilter(identity)
+  const rawEngagement = String(engagement || '').trim()
+  const filterEngagement = rawEngagement && ENGAGEMENT_TYPES.some((t) => t.toLowerCase() === rawEngagement.toLowerCase())
+    ? normalizeEngagementType(rawEngagement)
+    : ''
   const searchTerm = String(search || '').trim().slice(0, 100).toLowerCase()
   const normalizedSearch = cleanUsername(searchTerm)
   const offset = safeOffset(cursor)
@@ -297,7 +304,7 @@ export async function getHomeSubscriberGallery({
       p.preferred_media_kind, p.cover_photo_url, p.cover_video_url, p.cover_video_poster_url,
       p.client_identity_enabled, p.client_display_name,
       p.client_preferred_media_kind, p.client_cover_photo_url, p.client_cover_video_url, p.client_cover_video_poster_url,
-      p.trending_niche_id, p.trending_niche_evaluated_at, p.updated_at AS profile_updated_at
+      p.trending_niche_id, p.trending_niche_evaluated_at, p.preferred_niche_id, p.updated_at AS profile_updated_at
     FROM users u
     LEFT JOIN subscriber_home_profiles p ON p.user_id = u.id
     WHERE COALESCE(u.username, '') <> ''
@@ -426,13 +433,23 @@ export async function getHomeSubscriberGallery({
 
     for (const identityType of identities) {
       if (identityType === 'talent') {
-        const { trendingNiche, additionalCount } = computeTrendingNiche(effectiveNiches, {
+        const computed = computeTrendingNiche(effectiveNiches, {
           previousPrimaryNicheId: u.trending_niche_id,
           config: TRENDING_NICHE_CONFIG,
           nowMs,
         })
+        const fixedPreferred = u.preferred_niche_id
+          ? effectiveNiches.find((n) => String(n.id) === String(u.preferred_niche_id))
+          : null
+        const trendingNiche = fixedPreferred || computed.trendingNiche
+        const additionalCount = Math.max(0, effectiveNiches.length - (trendingNiche ? 1 : 0))
         const trendingEngagementType = selectTrendingEngagementType(trendingNiche)
-        // Trending niche cover overrides Home Card cover if a dedicated cover exists for that niche.
+        const allEngagementTypes = Array.from(
+          new Set(
+            effectiveNiches.flatMap((n) => (Array.isArray(n.engagement_types) ? n.engagement_types : [])),
+          ),
+        )
+        // Trending or preferred niche cover overrides Home Card cover if a dedicated cover exists for that niche.
         const media = resolveCardMedia({
           preferredKind: trendingNiche?.cover_video_url || trendingNiche?.cover_photo_url
             ? trendingNiche.preferred_media_kind
@@ -462,6 +479,7 @@ export async function getHomeSubscriberGallery({
           trending_engagement_type: trendingEngagementType,
           additional_niches_count: additionalCount,
           all_niche_titles: effectiveNiches.map((n) => n.display_title),
+          all_engagement_types: allEngagementTypes,
           lga: u.lga || '',
           country: u.country || '',
           orbit_score: talentOrbitByUser.get(uid) || 0,
@@ -540,6 +558,14 @@ export async function getHomeSubscriberGallery({
 
   const filtered = cards.filter((card) => {
     if (filterIdentity !== 'all' && card.identity !== filterIdentity) return false
+    if (filterEngagement) {
+      const types = Array.isArray(card.all_engagement_types) ? card.all_engagement_types : []
+      const matchesPrimary =
+        card.trending_engagement_type &&
+        card.trending_engagement_type.toLowerCase() === filterEngagement.toLowerCase()
+      const matchesAny = types.some((t) => String(t).toLowerCase() === filterEngagement.toLowerCase())
+      if (!matchesPrimary && !matchesAny) return false
+    }
     if (searchTerm) {
       const hay = [
         card.display_name,
@@ -569,8 +595,10 @@ export async function getHomeSubscriberGallery({
       return String(b.card_id).localeCompare(String(a.card_id))
     })
 
-  // Strip internal search helper array while keeping rank_score out of public payload.
-  const pageCards = ranked.slice(offset, offset + pageSize).map(({ all_niche_titles: _unused, rank_score: _score, ...clean }) => clean)
+  // Strip internal search helper arrays while keeping rank_score out of public payload.
+  const pageCards = ranked
+    .slice(offset, offset + pageSize)
+    .map(({ all_niche_titles: _unused, all_engagement_types: _unusedEng, rank_score: _score, ...clean }) => clean)
   const nextCursor = offset + pageCards.length < ranked.length ? String(offset + pageCards.length) : null
 
   return {
@@ -579,6 +607,7 @@ export async function getHomeSubscriberGallery({
     nextCursor,
     total: ranked.length,
     activeIdentity: filterIdentity,
+    activeEngagement: filterEngagement,
   }
 }
 
@@ -783,6 +812,23 @@ export async function saveHomeCardMedia(userId, payload = {}) {
         poster,
         payload.clear_cover_video === true,
       ],
+    )
+  }
+
+  if (payload.preferred_niche_id !== undefined) {
+    const fixedId = payload.preferred_niche_id && UUID_RE.test(String(payload.preferred_niche_id))
+      ? String(payload.preferred_niche_id)
+      : null
+    if (fixedId) {
+      const { rows: owns } = await query(
+        'SELECT id FROM subscriber_niches WHERE id = $1 AND user_id = $2 AND archived_at IS NULL LIMIT 1',
+        [fixedId, userId],
+      )
+      if (!owns.length) throw bad(404, 'Selected niche not found.')
+    }
+    await query(
+      `UPDATE subscriber_home_profiles SET preferred_niche_id = $2, updated_at = NOW() WHERE user_id = $1`,
+      [userId, fixedId],
     )
   }
 

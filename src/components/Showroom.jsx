@@ -1036,7 +1036,7 @@ export default function Showroom() {
         <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-1">
           <nav className="ct-filter-tabs min-w-0 w-full basis-full sm:w-auto sm:basis-auto flex-1 overflow-x-auto no-scrollbar gap-3 border-b-0 px-0" aria-label="Showroom discovery views">
             {[
-              ['for_you', 'For You'],
+              ['for_you', 'All'],
               ['top12', '🏆 Top 12 · Gold+'],
               ['trending', 'Trending'],
               ['new', 'New & Rising'],
@@ -1078,19 +1078,6 @@ export default function Showroom() {
               <Clapperboard size={15} aria-hidden="true" />
               <span>Reels</span>
             </button>
-
-            {user?.id && (
-              <button
-                type="button"
-                onClick={() => setShowAdd(true)}
-                aria-label="Add to Showroom"
-                title="Add to Showroom"
-                className="inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#0A13E6] px-3.5 text-[12px] font-bold text-white border-[1.5px] border-black shadow-sm hover:bg-black transition active:scale-95"
-              >
-                <Plus size={15} aria-hidden="true" />
-                <span>Post</span>
-              </button>
-            )}
           </div>
         </div>
       )}

@@ -1,6 +1,7 @@
 // Single consolidated serverless handler for ChombuTar Ecosystem (Stages 1–5).
 // Keeps Vercel serverless function count lean while reusing existing DB, auth & notifications.
 import { getSessionUser } from '../_lib/auth.js'
+import { handleAsooRequest } from '../_lib/asooAi.js'
 import { handleBusinessRequest } from '../_lib/businessHandler.js'
 import { json, methodNotAllowed, readBody } from '../_lib/http.js'
 import {
@@ -72,6 +73,11 @@ export default async function handler(req, res) {
     || String(req.url || '').startsWith('/api/business')
   if (isBusinessQuery) {
     return handleBusinessRequest(req, res)
+  }
+  const isAsooQuery = String(req.query?.domain || '').toLowerCase() === 'asoo'
+    || String(req.url || '').startsWith('/api/asoo')
+  if (isAsooQuery) {
+    return handleAsooRequest(req, res)
   }
 
   const session = getSessionUser(req)
@@ -194,6 +200,9 @@ export default async function handler(req, res) {
       const body = await readBody(req)
       if (String(body?.domain || '').toLowerCase() === 'business') {
         return handleBusinessRequest(req, res, body)
+      }
+      if (String(body?.domain || '').toLowerCase() === 'asoo') {
+        return handleAsooRequest(req, res, body)
       }
       if (!userId) return json(res, 401, { error: 'Sign in required.' })
       const action = String(body?.action || '').trim()

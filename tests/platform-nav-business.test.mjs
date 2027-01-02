@@ -21,12 +21,12 @@ import { resolveHostInterface } from '../api/_lib/ecosystemOdms.js'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 
-test('BottomNav renders exact 5 primary tabs in exact locked order', () => {
+test('BottomNav follows CICR-001: 4 tabs on Home (My Desk separate) and 3 tabs on Showroom', () => {
   const src = read('src/components/BottomNav.jsx')
   const navStart = src.indexOf('aria-label="Primary"')
   assert.ok(navStart !== -1, 'BottomNav must render Primary nav')
   const rendered = src.slice(navStart)
-  const labels = ['label="Home"', 'label="Explore"', 'label="Create"', 'label="My Desk"', 'label="Wallet"']
+  const labels = ['label="Home"', 'label="Explore"', 'label="Create"', 'label="Wallet"']
   const positions = labels.map((label) => {
     const idx = rendered.indexOf(label)
     assert.ok(idx !== -1, `BottomNav missing rendered ${label}`)
@@ -38,14 +38,16 @@ test('BottomNav renders exact 5 primary tabs in exact locked order', () => {
       `BottomNav order mismatch: "${labels[i]}" should appear after "${labels[i - 1]}"`,
     )
   }
+  assert.equal(rendered.includes('label="My Desk"'), false, 'My Desk must remain separate from Home bottom nav')
+  assert.equal(rendered.includes('Niche Card'), false, 'Niche Card must not appear in bottom nav')
+  assert.match(rendered, /!isShowroom\s*&&.*label="Wallet"/, 'Showroom bottom nav must contain only Home, Explore, Create')
   assert.match(rendered, /to="\/home"/)
   assert.match(rendered, /to="\/explore"/)
-  assert.match(rendered, /to="\/desk"/)
   assert.match(rendered, /to="\/wallet"/)
   assert.match(rendered, /onCreate=\{onCreate\}/)
 })
 
-test('Explore contains exactly 5 destinations and no misplaced modules', () => {
+test('Explore contains exactly 5 clickable destinations without Back to Home or redundant Open links', () => {
   const src = read('src/pages/Explore.jsx')
   const start = src.indexOf('const EXPLORE_DESTINATIONS')
   const end = src.indexOf('export default function Explore')
@@ -54,6 +56,32 @@ test('Explore contains exactly 5 destinations and no misplaced modules', () => {
   const entries = [...destBlock.matchAll(/\btitle:\s*'([^']+)'/g)].map((m) => m[1])
   assert.deepEqual(entries, ['Showroom', 'Bentofield', 'Hits & Vibes', 'My Matches', 'Hall of Fame'])
   assert.equal(/\/monetization|\/advertise|\/opportunities|\/calendar|\/vault/.test(destBlock), false)
+  assert.equal(src.includes('Back to Home'), false, 'Explore must not include redundant Back to Home link')
+  assert.equal(/Open Showroom|Open Bentofield|Open Hits & Vibes/.test(src), false, 'Explore cards must not include redundant Open labels')
+  assert.match(src, /exploreScrollY/)
+})
+
+test('Showroom renames For You to All and removes inline Create/Post button; Home adds 11 engagement filters and CICR-001 Card Manager', () => {
+  const showroomSrc = read('src/components/Showroom.jsx')
+  assert.match(showroomSrc, /\['for_you', 'All'\]/)
+  assert.equal(showroomSrc.includes("['for_you', 'For You']"), false)
+  assert.equal(showroomSrc.includes('aria-label="Add to Showroom"'), false, 'Create must remain only in bottom nav')
+
+  const homeSrc = read('src/pages/Home.jsx')
+  assert.match(homeSrc, /ENGAGEMENT_TYPES\.map/)
+  assert.equal(homeSrc.includes('Engagement Type'), false, 'Home cards must never display the literal label Engagement Type')
+
+  const modalSrc = read('src/components/HomeCardManagerModal.jsx')
+  assert.match(modalSrc, /Select Home Card/)
+  assert.match(modalSrc, /Select Niche/)
+  assert.match(modalSrc, /Fix this niche as my preferred Home Card niche/)
+  assert.match(modalSrc, /Add Niche/)
+  assert.match(modalSrc, /Save Changes/)
+  assert.match(modalSrc, /Dedicated Niche Cover Visual/)
+  assert.match(modalSrc, /Home Media Selection/)
+  assert.match(modalSrc, /Profile Picture/)
+  assert.match(modalSrc, /Cover Picture/)
+  assert.match(modalSrc, /Cover Video/)
 })
 
 test('My Desk houses EOMS & Global Calendar; My Profile houses My Rankings, My Vault & Niche Card', () => {
@@ -70,24 +98,26 @@ test('My Desk houses EOMS & Global Calendar; My Profile houses My Rankings, My V
   assert.match(profileSrc, /Niche Card/)
 })
 
-test('AuthFormCard, ProfileMenu, Home, and App wire Business environment & Sponsored placements', () => {
+test('AuthFormCard, ProfileMenu, Home, and App wire Corporate Accounts & labelled Sponsored placements', () => {
   const authSrc = read('src/components/AuthFormCard.jsx')
-  assert.match(authSrc, /Individual \/ Talent Account/)
-  assert.match(authSrc, /Business \/ Advertiser Account/)
+  assert.match(authSrc, /Individual Account/)
+  assert.match(authSrc, /Corporate Account/)
   assert.match(authSrc, /businessName/)
 
   const menuSrc = read('src/components/ProfileMenu.jsx')
-  assert.match(menuSrc, /Add Business Account/)
-  assert.match(menuSrc, /\/business\/new/)
-  assert.match(menuSrc, /Business \/ Advertiser/)
+  assert.match(menuSrc, /Add Corporate Account/)
+  assert.match(menuSrc, /\/corporate\/new/)
+  assert.match(menuSrc, /Corporate Accounts/)
+  assert.match(menuSrc, /\/desk/)
 
   const homeSrc = read('src/pages/Home.jsx')
   assert.match(homeSrc, /getSponsoredPlacements\('home'/)
   assert.match(homeSrc, /data-sponsored-section="true"/)
   assert.match(homeSrc, /Sponsored/)
+  assert.match(homeSrc, /Paid corporate advertising/)
 
   const appSrc = read('src/App.jsx')
-  for (const route of ['/desk', '/rankings', '/business', '/business/new', '/business/:businessId', '/monetization', '/advertise', '/opportunities', '/calendar', '/vault', '/matches', '/hall-of-fame', '/showroom', '/bento', '/vibes']) {
+  for (const route of ['/desk', '/rankings', '/corporate', '/corporate/new', '/corporate/:businessId', '/business', '/business/new', '/business/:businessId', '/monetization', '/advertise', '/opportunities', '/calendar', '/vault', '/matches', '/hall-of-fame', '/showroom', '/bento', '/vibes']) {
     assert.ok(appSrc.includes(`path="${route}"`) || appSrc.includes(`path="/showroom/:postId?"`), `Missing route ${route}`)
   }
 })

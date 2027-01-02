@@ -9,6 +9,8 @@ import { useAuth } from '../context/AuthContext'
 import NotificationsMenu from './NotificationsMenu.jsx'
 import ProfileMenu from './ProfileMenu.jsx'
 import HomeCardManagerModal from './HomeCardManagerModal.jsx'
+import AsooAiLauncher from './AsooAiLauncher.jsx'
+import AsooAiIcon from './AsooAiIcon.jsx'
 import { resolveNavContext, canCreateInContext } from '../../shared/homePost.js'
 
 // Facebook-style quick actions without any role-based browsing switch.
@@ -30,7 +32,7 @@ export default function Layout({ children }) {
   useEffect(()=>{
     const primary=path=>{
       const root=String(path||'').split('/')[1]
-      return ['home','explore','desk','wallet','rankings','business','showroom','bento','vibes','my-hats','deals','live'].includes(root)?root:null
+      return ['home','explore','desk','wallet','rankings','corporate','business','asoo','showroom','bento','vibes','my-hats','deals','live'].includes(root)?root:null
     }
     const previous=lastPath.current
     const from=primary(previous),to=primary(location.pathname)
@@ -152,6 +154,9 @@ export default function Layout({ children }) {
           <div className="flex shrink-0 items-center gap-0.5 sm:gap-1 md:gap-2">
             <nav className="flex shrink-0 items-center gap-1 md:gap-2" aria-label="Quick actions">
 
+              <Link to="/asoo" aria-label="Open Asoo AI" title="Asoo AI" className={QUICK_ACTION}>
+                <AsooAiIcon size={22} />
+              </Link>
               <Link to="/live" aria-label="Live" title="Watch live" className={QUICK_ACTION}>
                 <Radio size={19} aria-hidden="true" />
               </Link>
@@ -187,6 +192,7 @@ export default function Layout({ children }) {
         />
       )}
       <BottomNav onCreate={handleUniversalCreate} />
+      <AsooAiLauncher />
       <PageTour />
 
       <main

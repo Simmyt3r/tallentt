@@ -1,6 +1,6 @@
 // Path: src/components/BottomNav.jsx
 import { NavLink, useLocation } from 'react-router-dom'
-import { House, Compass, Plus, Briefcase, Wallet } from 'lucide-react'
+import { House, Compass, Plus, Wallet } from 'lucide-react'
 import { resolveNavContext } from '../../shared/homePost.js'
 
 function BottomNavLink({ to, end, icon: Icon, label, matchPrefixes = [] }) {
@@ -39,16 +39,15 @@ function CreateNavButton({ onCreate, label = 'Create' }) {
 }
 
 /**
- * Locked primary bottom navigation — EXACTLY 5 tabs in this exact order:
- * 1. Home
- * 2. Explore
- * 3. Create
- * 4. My Desk
- * 5. Wallet
+ * CICR-001 primary bottom navigation:
+ * - Home / subscriber surfaces (4 items): Home, Explore, Create, Wallet
+ * - Showroom (3 items): Home, Explore, Create
+ * My Desk remains a separate destination outside the bottom navigation.
  */
 export default function BottomNav({ onCreate }) {
   const location = useLocation()
   const navContext = resolveNavContext(location.pathname)
+  const isShowroom = navContext === 'showroom'
 
   return (
     <nav
@@ -65,13 +64,7 @@ export default function BottomNav({ onCreate }) {
         matchPrefixes={['/showroom', '/bento', '/vibes', '/matches', '/hall-of-fame']}
       />
       <CreateNavButton onCreate={onCreate} label="Create" />
-      <BottomNavLink
-        to="/desk"
-        icon={Briefcase}
-        label="My Desk"
-        matchPrefixes={['/opportunities', '/calendar']}
-      />
-      <BottomNavLink to="/wallet" icon={Wallet} label="Wallet" />
+      {!isShowroom && <BottomNavLink to="/wallet" icon={Wallet} label="Wallet" />}
     </nav>
   )
 }

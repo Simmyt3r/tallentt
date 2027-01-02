@@ -103,6 +103,7 @@ export default async function handler(req, res) {
       return json(res,200,await getHomeSubscriberGallery({
         userId: session?.sub || null,
         identity: url.searchParams.get('identity') || 'all',
+        engagement: url.searchParams.get('engagement') || '',
         search: url.searchParams.get('search') || '',
         cursor: url.searchParams.get('cursor') || null,
         limit: url.searchParams.get('limit') || 24,

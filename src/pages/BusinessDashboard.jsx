@@ -480,24 +480,24 @@ export default function BusinessDashboard({ mode = null }) {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
             <p className="text-[11px] font-black uppercase tracking-wider text-[#0A13E6]">
-              Business / Advertiser Environment
+              Corporate Account Environment
             </p>
             <h1 className="text-[22px] font-black tracking-tight text-[#101735]">
-              {showCreateForm ? 'Add Business Account' : business?.business_name || 'Business Workspaces'}
+              {showCreateForm ? 'Add Corporate Account' : business?.business_name || 'Corporate Accounts'}
             </h1>
             <p className="max-w-[68ch] text-[12px] text-[#5B6387]">
-              Personal subscriber data, Home Cards, and privileges remain strictly separate from business records, team permissions, billing, and Sponsored campaigns.
+              Personal subscriber data, Home Cards, and privileges remain strictly separate from corporate records, officer permissions, billing, and labelled advertising campaigns.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {businesses.length > 0 && (
               <select
-                aria-label="Switch business workspace"
+                aria-label="Switch corporate account"
                 value={showCreateForm ? '' : selectedId}
                 onChange={(e) => e.target.value && handleSelectBusiness(e.target.value)}
                 className="min-h-10 rounded-xl border border-[#D9DFF9] bg-[#F7F3EB] px-3 text-[12px] font-bold text-[#101735]"
               >
-                {showCreateForm && <option value="">Select workspace…</option>}
+                {showCreateForm && <option value="">Select corporate account…</option>}
                 {businesses.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.business_name} ({b.member_role})
@@ -514,7 +514,7 @@ export default function BusinessDashboard({ mode = null }) {
               className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[#0A13E6] px-4 text-[12px] font-bold text-white hover:bg-[#0810BF]"
             >
               {showCreateForm ? <X size={15} /> : <Plus size={15} />}
-              {showCreateForm ? 'Close form' : 'Add Business Account'}
+              {showCreateForm ? 'Close form' : 'Add Corporate Account'}
             </button>
           </div>
         </div>
@@ -531,18 +531,18 @@ export default function BusinessDashboard({ mode = null }) {
         </div>
       )}
 
-      {/* Create Business Account Form */}
+      {/* Create Corporate Account Form */}
       {(showCreateForm || (!listLoading && businesses.length === 0 && !selectedId)) && (
         <section className="rounded-2xl border border-black/10 bg-white p-5">
           <div className="mb-4 space-y-1">
-            <h2 className="text-[16px] font-black text-[#101735]">Create an isolated Business / Advertiser account</h2>
+            <h2 className="text-[16px] font-black text-[#101735]">Create an isolated Corporate Account</h2>
             <p className="text-[12px] text-black/60">
-              Each business maintains its own profile, campaigns, team RBAC, billing history, and audit log. You can manage multiple separate businesses from one login.
+              Each organisation owns its Corporate Profile, campaigns, authorised officers, RBAC, billing history, and audit log. You can manage multiple corporate accounts from one login.
             </p>
           </div>
           <form onSubmit={handleCreateBusiness} className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1 text-[12px] font-bold text-[#101735]">
-              Business or organisation name *
+              Organisation / corporate name *
               <input
                 required
                 value={newBiz.business_name}
@@ -552,11 +552,11 @@ export default function BusinessDashboard({ mode = null }) {
               />
             </label>
             <label className="space-y-1 text-[12px] font-bold text-[#101735]">
-              Category
+              Sector / category
               <input
                 value={newBiz.category}
                 onChange={(e) => setNewBiz((p) => ({ ...p, category: e.target.value }))}
-                placeholder="Brand, Agency, Record Label, Event Sponsor"
+                placeholder="Production, Agency, Label, Event Sponsor"
                 className="w-full rounded-xl border border-black/15 px-3 py-2 text-[13px] font-normal"
               />
             </label>

@@ -21,6 +21,10 @@
       "destination": "/api/ecosystem?domain=business"
     },
     {
+      "source": "/api/asoo",
+      "destination": "/api/ecosystem?domain=asoo"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }

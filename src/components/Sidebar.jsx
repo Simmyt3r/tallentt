@@ -4,6 +4,11 @@ import { House, Compass, PlusCircle, Briefcase, Wallet, Building2, ShieldCheck, 
 import { useAuth } from '../context/AuthContext'
 import { NAV_WORKFLOW_LINKS, NAV_SECONDARY } from '../lib/nav'
 import { resolveNavContext } from '../../shared/homePost.js'
+import AsooAiIcon from './AsooAiIcon.jsx'
+
+function SidebarAsooIcon({ size = 18, className = '' }) {
+  return <AsooAiIcon size={size} className={`shrink-0 ${className}`} />
+}
 
 function SidebarLink({ to, icon: Icon, label, end, collapsed, onNavigate, matchPrefixes = [] }) {
   const location = useLocation()
@@ -57,10 +62,9 @@ function SidebarAction({ icon: Icon, label, collapsed, onClick }) {
 }
 
 /**
- * Consistent desktop & mobile drawer navigation mirroring the exact 5 primary
- * destinations in order: Home, Explore, Create, My Desk, Wallet.
- * Contextual workspace tools (Chats, Deals, Negotiations, Disputes) remain
- * available below when working inside Showroom, Bentofield, or My Desk.
+ * Desktop & mobile drawer navigation aligned to CICR-001:
+ * Primary: Home, Explore, Create, Wallet.
+ * My Desk stays available as a separate destination alongside Account tools.
  */
 function SidebarContent({ collapsed, onNavigate, onCreate }) {
   const { user } = useAuth()
@@ -91,6 +95,15 @@ function SidebarContent({ collapsed, onNavigate, onCreate }) {
           matchPrefixes={['/showroom', '/bento', '/vibes', '/matches', '/hall-of-fame']}
         />
         <SidebarAction icon={PlusCircle} label="Create" collapsed={collapsed} onClick={handleCreateClick} />
+        <SidebarLink to="/wallet" icon={Wallet} label="Wallet" collapsed={collapsed} onNavigate={onNavigate} />
+      </div>
+
+      <div className="space-y-1">
+        {!collapsed && (
+          <p className="px-3 pb-1 text-[10.5px] font-bold uppercase tracking-widest text-black/40">
+            Workspace
+          </p>
+        )}
         <SidebarLink
           to="/desk"
           icon={Briefcase}
@@ -99,21 +112,18 @@ function SidebarContent({ collapsed, onNavigate, onCreate }) {
           onNavigate={onNavigate}
           matchPrefixes={['/opportunities', '/calendar']}
         />
-        <SidebarLink to="/wallet" icon={Wallet} label="Wallet" collapsed={collapsed} onNavigate={onNavigate} />
-      </div>
-
-      {isWorkflow && (
-        <div className="space-y-1">
-          {!collapsed && (
-            <p className="px-3 pb-1 text-[10.5px] font-bold uppercase tracking-widest text-black/40">
-              Workspace
-            </p>
-          )}
-          {NAV_WORKFLOW_LINKS.map((item) => (
+        <SidebarLink
+          to="/asoo"
+          icon={SidebarAsooIcon}
+          label="Asoo AI"
+          collapsed={collapsed}
+          onNavigate={onNavigate}
+        />
+        {isWorkflow &&
+          NAV_WORKFLOW_LINKS.map((item) => (
             <SidebarLink key={item.to} {...item} collapsed={collapsed} onNavigate={onNavigate} />
           ))}
-        </div>
-      )}
+      </div>
 
       <div className="space-y-1">
         {!collapsed && (
@@ -121,7 +131,14 @@ function SidebarContent({ collapsed, onNavigate, onCreate }) {
             Account
           </p>
         )}
-        <SidebarLink to="/business" icon={Building2} label="Business Workspace" collapsed={collapsed} onNavigate={onNavigate} />
+        <SidebarLink
+          to="/corporate"
+          icon={Building2}
+          label="Corporate Accounts"
+          collapsed={collapsed}
+          onNavigate={onNavigate}
+          matchPrefixes={['/business']}
+        />
         {NAV_SECONDARY.map((item) => (
           <SidebarLink key={item.to} {...item} collapsed={collapsed} onNavigate={onNavigate} />
         ))}
